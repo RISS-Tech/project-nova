@@ -1326,6 +1326,52 @@ export class AudioManager {
   }
 
   /**
+   * Satisfying Sci-Fi ship upgrade confirmation (hydraulic lock thump + rising cyan-gold chime).
+   */
+  playUpgradeSuccess() {
+    if (!this._canPlay()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    // Tactile servo-lock bass pulse
+    const lock = ctx.createOscillator();
+    const lockGain = ctx.createGain();
+    lock.type = 'sine';
+    lock.frequency.setValueAtTime(140, t);
+    lock.frequency.exponentialRampToValueAtTime(58, t + 0.14);
+    lockGain.gain.setValueAtTime(0.0001, t);
+    lockGain.gain.linearRampToValueAtTime(0.16, t + 0.01);
+    lockGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    lock.connect(lockGain);
+    lockGain.connect(this.sfxGain);
+    lock.start(t);
+    lock.stop(t + 0.20);
+
+    // Rising futuristic harmonic triad
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(3200, t);
+    filter.connect(this.sfxGain);
+
+    [440, 554.37, 659.25, 880, 1108.73].forEach((freq, idx) => {
+      const st = t + 0.03 + idx * 0.052;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx < 3 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, st);
+
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.linearRampToValueAtTime(0.085 - idx * 0.008, st + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.34);
+
+      osc.connect(g);
+      g.connect(filter);
+      osc.start(st);
+      osc.stop(st + 0.38);
+    });
+  }
+
+  /**
    * Rapidly fades out Stage 1 BGM (0.4s) -> plays 2.5s Boss Warning Siren ->
    * automatically switches into bgm_boss (gracefully skips if bgm_boss.mp3 is absent).
    */

@@ -185,6 +185,8 @@ class ProjectNovaApp {
       onRetryStage1: () => this.retryStage1(),
       onPlayAgain: () => this.retryStage1(),
       onToggleAutoFire: () => this.toggleGameplayAutoFire(),
+      onUpgradeStat: (statKey) => this.handleShipUpgrade(statKey),
+      onToggleFullscreen: () => this.toggleFullscreen(),
     });
 
     // Connect GameState lifecycle events to AudioManager (Master Mute, Sliders, Ambience & 4-Track BGM)
@@ -195,6 +197,10 @@ class ProjectNovaApp {
     this.gameState.on('volumeChange', ({ musicVolume, fxVolume }) => {
       this.audio.setMusicVolume(musicVolume);
       this.audio.setFxVolume(fxVolume);
+    });
+
+    this.gameState.on('progressionChange', ({ stage1Cleared }) => {
+      this.hangarScene.setStage1TrophyUnlocked(stage1Cleared);
     });
 
     this.gameState.on('screenChange', ({ prevScreen, screen }) => {
@@ -258,6 +264,7 @@ class ProjectNovaApp {
       await this.assetLoader.preloadCoreAssets();
       this.titleScene.initHeroShip();
       this.hangarScene.initAssets();
+      this.hangarScene.setStage1TrophyUnlocked(this.gameState.stage1Cleared);
       this.hangarScene.hideAll();
       this.gameplayScene.initAssets();
       this.ui.hideLoader();
@@ -307,6 +314,13 @@ class ProjectNovaApp {
 
   startFlyThrough() {
     if (this.gameState.screen !== SCREENS.TITLE) return;
+
+    // On mobile/touch devices, non-blockingly request fullscreen when player taps START
+    const isMobileViewport =
+      window.matchMedia('(pointer: coarse)').matches || window.innerHeight <= 540;
+    if (isMobileViewport && !(document.fullscreenElement || document.webkitFullscreenElement)) {
+      this.requestFullscreenSafe();
+    }
 
     this.gameState.setScreen(SCREENS.FLY_THROUGH);
     this.controls.enabled = false;
@@ -382,7 +396,11 @@ class ProjectNovaApp {
     this.camera.position.copy(this.gameplayScene.cameraBasePos);
     this.camera.lookAt(this.gameplayScene.cameraBaseLook);
 
-    this.gameplayScene.enter(this.camera, this.gameState.autoFire);
+    this.gameplayScene.enter(
+      this.camera,
+      this.gameState.autoFire,
+      this.gameState.getEffectiveStats()
+    );
     this.gameState.enterGameplay();
   }
 
@@ -411,6 +429,48 @@ class ProjectNovaApp {
   toggleGameplayAutoFire() {
     const next = this.gameState.toggleAutoFire();
     this.gameplayScene.setAutoFire(next);
+  }
+
+  handleShipUpgrade(statKey) {
+    const res = this.gameState.upgradeStat(statKey);
+    if (res.ok) {
+      this.audio.playUpgradeSuccess();
+      this.hangarScene.triggerUpgradePulse();
+    } else {
+      this.audio.playLockedBeep();
+    }
+  }
+
+  requestFullscreenSafe() {
+    try {
+      const el = document.documentElement;
+      const fn = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+      if (typeof fn === 'function') {
+        const res = fn.call(el);
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
+      }
+    } catch {
+      // Safely ignore on unsupported platforms (e.g. iOS Safari)
+    }
+  }
+
+  toggleFullscreen() {
+    try {
+      const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      if (isFs) {
+        const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+        if (typeof exitFn === 'function') {
+          const res = exitFn.call(document);
+          if (res && typeof res.catch === 'function') res.catch(() => {});
+        }
+      } else {
+        this.requestFullscreenSafe();
+      }
+    } catch {
+      // Ignore safely
+    }
   }
 
   retryStage1() {
@@ -559,14 +619,15 @@ class ProjectNovaApp {
           this.selectShipInHangar('VELOCITY');
         } else {
           const v = SHIP_CLASSES.VELOCITY;
+          const st = this.gameState.getEffectiveStats();
           this.ui.openInfoModal(
             'CLASS 01 // VELOCITY INTERCEPTOR',
             `
               <div class="modal-row"><span>CLASS DESIGNATION</span><strong style="color:#00e5ff;">${v.name} (HYBRID V2)</strong></div>
-              <div class="modal-row"><span>DIMENSIONS (W × H × L)</span><strong>9.71m × 3.21m × 11.60m</strong></div>
-              <div class="modal-row"><span>LANDING GEAR</span><strong style="color:#ffb300;">3-POINT RETRACTABLE (LOCKED ON PAD)</strong></div>
-              <div class="modal-row"><span>PRIMARY ARMAMENT</span><span>TWIN UNDER-WING LASER CANNONS</span></div>
-              <div class="modal-row"><span>PROPULSION</span><strong style="color:#00e5ff;">DUAL NOVA-CYAN VECTOR THRUSTERS</strong></div>
+              <div class="modal-row"><span>HULL ARMOR (LV.${st.hullLevel})</span><strong style="color:#00ff88;">${st.maxHp} HP</strong></div>
+              <div class="modal-row"><span>LASER OUTPUT (LV.${st.weaponLevel})</span><strong style="color:#00e5ff;">${st.laserDamage} DMG / BOLT</strong></div>
+              <div class="modal-row"><span>THRUSTER DRIVE (LV.${st.thrusterLevel})</span><strong style="color:#ffb300;">${st.thrusterMult.toFixed(2)}x FLIGHT SPEED</strong></div>
+              <div class="modal-row"><span>LANDING GEAR</span><span>3-POINT RETRACTABLE (LOCKED ON PAD)</span></div>
             `
           );
         }
@@ -600,14 +661,23 @@ class ProjectNovaApp {
       }
 
       case 'TROPHY_STAND': {
+        const cleared = this.gameState.stage1Cleared;
+        const bestStr = String(this.gameState.highScore || 0).padStart(6, '0');
         this.ui.openInfoModal(
-          'TROPHY_STAND // PILOT HONORS',
-          `
-            <div class="modal-row"><span>PILOT CALLSIGN</span><strong style="color:#ffb300;">NOVA-01</strong></div>
-            <div class="modal-row"><span>FEATURED TROPHY</span><strong style="color:#00e5ff;">VANGUARD LAUNCH COMMENDATION</strong></div>
-            <div class="modal-row"><span>CAMPAIGN PROGRESS</span><span>STAGE 1 SORTIE ARMED</span></div>
-            <div class="modal-row"><span>COLLECTIBLES</span><span>1 / 12 HANGAR MEDALS UNLOCKED</span></div>
-          `
+          cleared ? 'TROPHY_STAND // STAGE 1 VICTORY' : 'TROPHY_STAND // PILOT HONORS',
+          cleared
+            ? `
+              <div class="modal-row"><span>ACHIEVEMENT STATUS</span><strong style="color:#00ff88;">STAGE 1 CLEARED // VOID HARBINGER VANQUISHED</strong></div>
+              <div class="modal-row"><span>DISPLAY TROPHY</span><strong style="color:#ffb300;">VOID HARBINGER VANQUISHER CREST (3D UNLOCKED)</strong></div>
+              <div class="modal-row"><span>STAGE 1 HIGH SCORE</span><strong style="color:#00e5ff;">${bestStr}</strong></div>
+              <div class="modal-row"><span>PILOT CREDITS</span><strong style="color:#ffe28a;">${this.gameState.credits.toLocaleString()} CR</strong></div>
+            `
+            : `
+              <div class="modal-row"><span>ACHIEVEMENT STATUS</span><strong style="color:#ff8a7a;">LOCKED // DEFEAT VOID HARBINGER IN STAGE 1</strong></div>
+              <div class="modal-row"><span>PILOT CALLSIGN</span><strong style="color:#ffb300;">NOVA-01</strong></div>
+              <div class="modal-row"><span>STAGE 1 HIGH SCORE</span><strong style="color:#00e5ff;">${bestStr}</strong></div>
+              <div class="modal-row"><span>PILOT CREDITS</span><strong style="color:#ffe28a;">${this.gameState.credits.toLocaleString()} CR</strong></div>
+            `
         );
         break;
       }
@@ -626,13 +696,15 @@ class ProjectNovaApp {
       }
 
       case 'BANNER_SLOT_02': {
+        const bestStr = String(this.gameState.highScore || 0).padStart(6, '0');
+        const st = this.gameState.getEffectiveStats();
         this.ui.openInfoModal(
           'BANNER_SLOT_02 // COMBAT RECORD',
           `
-            <div class="modal-row"><span>ACTIVE FLIGHT FRAME</span><strong style="color:#00e5ff;">VELOCITY (SPEED / HIGH AGILITY)</strong></div>
-            <div class="modal-row"><span>CREDITS / CHIPS</span><strong style="color:#ffb300;">2,450 CR &bull; 50 NOVA CHIPS</strong></div>
-            <div class="modal-row"><span>HOLOGRAM SLOT</span><span>RIGHT BAY BULKHEAD — ACTIVE</span></div>
-            <div class="modal-row"><span>STATUS</span><span>READY FOR MISSION DEPLOYMENT</span></div>
+            <div class="modal-row"><span>STAGE 1 STATUS</span><strong style="color:${this.gameState.stage1Cleared ? '#00ff88' : '#ffb300'};">${this.gameState.stage1Cleared ? 'CLEARED // BOSS VANQUISHED' : 'ACTIVE SORTIE'}</strong></div>
+            <div class="modal-row"><span>HIGH SCORE</span><strong style="color:#00e5ff;">${bestStr}</strong></div>
+            <div class="modal-row"><span>PILOT CREDITS</span><strong style="color:#ffe28a;">${this.gameState.credits.toLocaleString()} CR</strong></div>
+            <div class="modal-row"><span>VELOCITY UPGRADES</span><span>HULL LV.${st.hullLevel} &bull; LASER LV.${st.weaponLevel} &bull; THRUST LV.${st.thrusterLevel}</span></div>
           `
         );
         break;
@@ -683,7 +755,7 @@ class ProjectNovaApp {
   }
 
   _bindWindowEvents() {
-    window.addEventListener('resize', () => {
+    const handleViewportResize = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
       this.camera.aspect = w / h;
@@ -692,7 +764,12 @@ class ProjectNovaApp {
       this.composer.setSize(w, h);
       this.bloomPass.setSize(w, h);
       this.gameplayScene.updateViewportBounds(this.camera);
-    });
+    };
+
+    window.addEventListener('resize', handleViewportResize);
+    window.addEventListener('orientationchange', () => setTimeout(handleViewportResize, 120));
+    document.addEventListener('fullscreenchange', () => setTimeout(handleViewportResize, 80));
+    document.addEventListener('webkitfullscreenchange', () => setTimeout(handleViewportResize, 80));
 
     // Keyboard controls for Stage 1 Horizontal Gameplay (WASD, Arrows, Spacebar, F for Auto-Fire)
     window.addEventListener('keydown', (e) => {

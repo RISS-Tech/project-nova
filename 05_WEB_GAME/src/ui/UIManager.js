@@ -8,7 +8,7 @@
  *   bottom-center 28-segment Nano-Assembly LED bar, and bottom-right gold-cyan CONFIRM & LAUNCH.
  */
 
-import { SCREENS, SHIP_CLASSES } from '../core/GameState.js';
+import { SCREENS, SHIP_CLASSES, UPGRADE_CONFIG } from '../core/GameState.js';
 
 const SEGMENT_COUNT = 28;
 
@@ -49,6 +49,7 @@ export class UIManager {
     this._bindEvents();
     this._subscribeState();
     this._syncAudioUI();
+    this._syncProgressionUI();
     this._syncUI();
   }
 
@@ -162,9 +163,14 @@ export class UIManager {
           </div>
 
           <div class="title-top-right">
-            <button class="corner-action-btn" id="btn-title-settings" type="button">
-              <span>[ &#9881; SETTINGS ]</span>
-            </button>
+            <div class="title-top-actions">
+              <button class="corner-action-btn" id="btn-title-settings" type="button">
+                <span>[ &#9881; SETTINGS ]</span>
+              </button>
+              <button class="icon-square-btn btn-fullscreen-toggle" id="btn-title-fullscreen" type="button" title="Toggle Fullscreen">
+                <span class="fs-icon">&#x26F6;</span>
+              </button>
+            </div>
             <span class="version-pill">V1.0</span>
           </div>
         </header>
@@ -285,29 +291,35 @@ export class UIManager {
           </div>
 
           <div class="hangar-top-right">
-            <div class="currency-pill gold" title="Nova Credits">
+            <div class="currency-pill gold" title="Pilot Credits (Earned in Stage 1)">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
                 <circle cx="12" cy="12" r="9.5" fill="#f0b840" stroke="#ffe599" stroke-width="1.6"/>
                 <circle cx="12" cy="12" r="6" stroke="#8a5a08" stroke-width="1.4"/>
                 <path d="M12 8.2 V15.8 M10 10.2 H13.8 M10 13.8 H13.8" stroke="#664003" stroke-width="1.5" stroke-linecap="round"/>
               </svg>
-              <span>2,450</span>
+              <span id="hangar-credits-val">0 CR</span>
             </div>
 
-            <div class="currency-pill chips" title="Nova Chips">
+            <div class="currency-pill chips" title="Stage 1 High Score">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                <rect x="6" y="6" width="12" height="12" rx="2" fill="#0d3c5c" stroke="#3ae8ff" stroke-width="1.6"/>
-                <rect x="9.5" y="9.5" width="5" height="5" fill="#3ae8ff"/>
-                <path d="M9 3 V6 M15 3 V6 M9 18 V21 M15 18 V21 M3 9 H6 M3 15 H6 M18 9 H21 M18 15 H21" stroke="#3ae8ff" stroke-width="1.5" stroke-linecap="round"/>
+                <path d="M12 3 L14.8 8.7 L21 9.6 L16.5 14 L17.6 20.2 L12 17.3 L6.4 20.2 L7.5 14 L3 9.6 L9.2 8.7 Z" fill="#0d3c5c" stroke="#3ae8ff" stroke-width="1.6" stroke-linejoin="round"/>
               </svg>
-              <span>50 NOVA CHIPS</span>
+              <span id="hangar-highscore-val">BEST 000000</span>
             </div>
+
+            <button class="corner-action-btn btn-mobile-upgrades" id="btn-toggle-upgrades" type="button" title="Ship Upgrades">
+              <span>&#9889; UPGRADES</span>
+            </button>
 
             <button class="icon-square-btn" id="btn-hangar-settings" type="button" title="Settings">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <circle cx="12" cy="12" r="3.2"/>
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
               </svg>
+            </button>
+
+            <button class="icon-square-btn btn-fullscreen-toggle" id="btn-hangar-fullscreen" type="button" title="Toggle Fullscreen">
+              <span class="fs-icon">&#x26F6;</span>
             </button>
           </div>
         </header>
@@ -317,6 +329,39 @@ export class UIManager {
           <span class="locked-badge-title">&#128274; BLUEPRINT LOCKED</span>
           <span class="locked-badge-sub" id="locked-badge-sub">CLASS 02 TITAN &bull; HOLOGRAPHIC PREVIEW</span>
         </div>
+
+        <!-- Ship_Velocity Compact Upgrade Panel (Right Side of Hangar; drawer on Mobile Landscape) -->
+        <aside class="ship-upgrades-panel" id="ship-upgrades-panel">
+          <div class="upg-panel-head">
+            <span class="upg-panel-title">SHIP UPGRADES</span>
+            <span class="upg-panel-sub">VELOCITY MK-I</span>
+            <button class="upg-mobile-close" id="btn-close-upgrades" type="button" aria-label="Close Upgrades">[X]</button>
+          </div>
+          <div class="upg-list">
+            ${Object.values(UPGRADE_CONFIG.stats)
+              .map(
+                (st) => `
+              <div class="upg-row" data-stat="${st.key}">
+                <div class="upg-row-top">
+                  <span class="upg-stat-name">${st.label}</span>
+                  <span class="upg-stat-val" id="upg-val-${st.key}">--</span>
+                </div>
+                <div class="upg-row-bottom">
+                  <div class="upg-pips" id="upg-pips-${st.key}">
+                    <span class="upg-pip" data-lv="1"></span>
+                    <span class="upg-pip" data-lv="2"></span>
+                    <span class="upg-pip" data-lv="3"></span>
+                  </div>
+                  <button class="btn-upgrade-stat" id="btn-upg-${st.key}" data-stat="${st.key}" type="button">
+                    300 CR
+                  </button>
+                </div>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        </aside>
 
         <!-- Bottom 3-Zone Command Dock -->
         <footer class="hangar-bottom-bar">
@@ -409,6 +454,9 @@ export class UIManager {
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
               </svg>
             </button>
+            <button class="icon-square-btn gp-settings-btn btn-fullscreen-toggle" id="btn-gameplay-fullscreen" type="button" title="Toggle Fullscreen">
+              <span class="fs-icon">&#x26F6;</span>
+            </button>
           </div>
         </header>
 
@@ -479,6 +527,11 @@ export class UIManager {
           <div class="gameover-eyebrow">HULL INTEGRITY CRITICAL // SIGNAL LOST</div>
           <h2 class="gameover-title">MISSION FAILED</h2>
 
+          <div class="run-rewards-ribbon">
+            <span class="reward-cr-badge" id="go-credits-earned">+0 CR EARNED</span>
+            <span class="reward-hs-badge" id="go-new-highscore">&#9733; NEW HIGH SCORE!</span>
+          </div>
+
           <div class="gameover-stats-grid">
             <div class="go-stat-box">
               <span class="go-stat-label">FINAL SCORE</span>
@@ -512,6 +565,11 @@ export class UIManager {
         <div class="stageclear-card">
           <div class="stageclear-eyebrow">MISSION ACCOMPLISHED // STAGE 1 CLEARED</div>
           <h2 class="stageclear-title">VOID HARBINGER DESTROYED</h2>
+
+          <div class="run-rewards-ribbon">
+            <span class="reward-cr-badge" id="sc-credits-earned">+200 CR EARNED</span>
+            <span class="reward-hs-badge" id="sc-new-highscore">&#9733; NEW HIGH SCORE!</span>
+          </div>
 
           <div class="gameover-stats-grid">
             <div class="go-stat-box">
@@ -578,6 +636,17 @@ export class UIManager {
       gpPickupToast: this.container.querySelector('#gp-pickup-toast'),
       scFinalScore: this.container.querySelector('#sc-final-score'),
       scHostiles: this.container.querySelector('#sc-hostiles'),
+      goCreditsEarned: this.container.querySelector('#go-credits-earned'),
+      goNewHighScore: this.container.querySelector('#go-new-highscore'),
+      scCreditsEarned: this.container.querySelector('#sc-credits-earned'),
+      scNewHighScore: this.container.querySelector('#sc-new-highscore'),
+      hangarCreditsVal: this.container.querySelector('#hangar-credits-val'),
+      hangarHighScoreVal: this.container.querySelector('#hangar-highscore-val'),
+      shipUpgradesPanel: this.container.querySelector('#ship-upgrades-panel'),
+      btnToggleUpgrades: this.container.querySelector('#btn-toggle-upgrades'),
+      btnCloseUpgrades: this.container.querySelector('#btn-close-upgrades'),
+      fullscreenBtns: Array.from(this.container.querySelectorAll('.btn-fullscreen-toggle')),
+      upgradeBtns: Array.from(this.container.querySelectorAll('.btn-upgrade-stat')),
       btnPlayAgain: this.container.querySelector('#btn-play-again'),
       btnClearHangar: this.container.querySelector('#btn-clear-hangar'),
       gpStageText: this.container.querySelector('#gp-stage-text'),
@@ -658,6 +727,7 @@ export class UIManager {
       '.icon-square-btn',
       '.ship-card',
       '.btn-confirm-launch',
+      '.btn-upgrade-stat',
       '.gp-action-btn',
       '.go-btn',
       '.nova-modal-close',
@@ -711,6 +781,48 @@ export class UIManager {
       if (this.audio) this.audio.playClick();
       if (this.callbacks.onReturnToHangar) this.callbacks.onReturnToHangar();
     });
+
+    for (const btn of this.els.upgradeBtns) {
+      btn.addEventListener('click', () => {
+        if (btn.disabled) return;
+        if (this.callbacks.onUpgradeStat) {
+          this.callbacks.onUpgradeStat(btn.dataset.stat);
+        }
+      });
+    }
+
+    // Mobile landscape compact Upgrades drawer toggle
+    if (this.els.btnToggleUpgrades && this.els.shipUpgradesPanel) {
+      this.els.btnToggleUpgrades.addEventListener('click', () => {
+        if (this.audio) this.audio.playClick();
+        this.els.shipUpgradesPanel.classList.toggle('mobile-open');
+      });
+    }
+    if (this.els.btnCloseUpgrades && this.els.shipUpgradesPanel) {
+      this.els.btnCloseUpgrades.addEventListener('click', () => {
+        if (this.audio) this.audio.playClick();
+        this.els.shipUpgradesPanel.classList.remove('mobile-open');
+      });
+    }
+
+    // Fullscreen toggle buttons across Title, Hangar & Gameplay HUD
+    for (const fsBtn of this.els.fullscreenBtns) {
+      fsBtn.addEventListener('click', () => {
+        if (this.audio) this.audio.playClick();
+        if (this.callbacks.onToggleFullscreen) this.callbacks.onToggleFullscreen();
+      });
+    }
+
+    const syncFullscreenBtns = () => {
+      const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      for (const fsBtn of this.els.fullscreenBtns) {
+        fsBtn.classList.toggle('is-fullscreen', isFs);
+        fsBtn.title = isFs ? 'Exit Fullscreen' : 'Enter Fullscreen';
+      }
+    };
+    document.addEventListener('fullscreenchange', syncFullscreenBtns);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenBtns);
+    syncFullscreenBtns();
 
     for (const card of this.els.shipCards) {
       card.addEventListener('click', () => {
@@ -925,6 +1037,7 @@ export class UIManager {
     this.gameState.on('gameplayStatsChange', () => this._syncGameplayHUD());
     this.gameState.on('bossChange', () => this._syncBossHUD());
     this.gameState.on('buffsChange', () => this._syncBuffsHUD());
+    this.gameState.on('progressionChange', () => this._syncProgressionUI());
     this.gameState.on('pickupToast', ({ type, text }) => this._showPickupToast(type, text));
     this.gameState.on('resetToTitle', () => {
       this._hideLaunchToast();
@@ -967,6 +1080,24 @@ export class UIManager {
     for (const card of this.els.shipCards) {
       card.classList.toggle('selected', card.dataset.ship === selectedShip);
     }
+
+    // Show Ship Upgrades panel whenever Hangar is displaying VELOCITY (standby, assembling, or ready)
+    if (this.els.shipUpgradesPanel) {
+      const showUpgrades =
+        (screen === SCREENS.HANGAR || screen === SCREENS.ASSEMBLING || screen === SCREENS.READY) &&
+        (!selectedShip || selectedShip === 'VELOCITY');
+      this.els.shipUpgradesPanel.classList.toggle('visible', showUpgrades);
+      if (!showUpgrades) {
+        this.els.shipUpgradesPanel.classList.remove('mobile-open');
+      }
+    }
+    if (this.els.btnToggleUpgrades) {
+      const canUpgrade =
+        (screen === SCREENS.HANGAR || screen === SCREENS.ASSEMBLING || screen === SCREENS.READY) &&
+        (!selectedShip || selectedShip === 'VELOCITY');
+      this.els.btnToggleUpgrades.style.display = canUpgrade ? '' : 'none';
+    }
+    this._syncProgressionUI();
 
     if (!selectedShip) {
       // Standby in Hangar
@@ -1079,7 +1210,7 @@ export class UIManager {
       this.els.gpHpFill.classList.toggle('danger', pct <= 25);
     }
     if (this.els.gpHpText) {
-      this.els.gpHpText.textContent = `${pct}%`;
+      this.els.gpHpText.textContent = `${Math.round(hullHp)} / ${Math.round(hullMaxHp)}`;
     }
     if (this.els.gpScoreValue) {
       this.els.gpScoreValue.textContent = String(Math.floor(score)).padStart(6, '0');
@@ -1093,7 +1224,7 @@ export class UIManager {
   }
 
   _syncGameOverSummary() {
-    const { score, enemiesDestroyed, waveNumber } = this.gameState;
+    const { score, enemiesDestroyed, waveNumber, lastRunRewards } = this.gameState;
     if (this.els.goFinalScore) {
       this.els.goFinalScore.textContent = String(Math.floor(score)).padStart(6, '0');
     }
@@ -1102,6 +1233,13 @@ export class UIManager {
     }
     if (this.els.goWave) {
       this.els.goWave.textContent = `WAVE ${String(Math.max(1, waveNumber)).padStart(2, '0')}`;
+    }
+    if (this.els.goCreditsEarned) {
+      const cr = lastRunRewards?.creditsEarned ?? 0;
+      this.els.goCreditsEarned.textContent = `+${cr.toLocaleString()} CR EARNED`;
+    }
+    if (this.els.goNewHighScore) {
+      this.els.goNewHighScore.classList.toggle('visible', Boolean(lastRunRewards?.isNewHighScore));
     }
   }
 
@@ -1130,12 +1268,66 @@ export class UIManager {
   }
 
   _syncStageClearSummary() {
-    const { score, enemiesDestroyed } = this.gameState;
+    const { score, enemiesDestroyed, lastRunRewards } = this.gameState;
     if (this.els.scFinalScore) {
       this.els.scFinalScore.textContent = String(Math.floor(score)).padStart(6, '0');
     }
     if (this.els.scHostiles) {
       this.els.scHostiles.textContent = String(enemiesDestroyed || 0);
+    }
+    if (this.els.scCreditsEarned) {
+      const cr = lastRunRewards?.creditsEarned ?? 0;
+      this.els.scCreditsEarned.textContent = `+${cr.toLocaleString()} CR EARNED`;
+    }
+    if (this.els.scNewHighScore) {
+      this.els.scNewHighScore.classList.toggle('visible', Boolean(lastRunRewards?.isNewHighScore));
+    }
+  }
+
+  _syncProgressionUI() {
+    const { credits, highScore, upgrades } = this.gameState;
+    if (this.els.hangarCreditsVal) {
+      this.els.hangarCreditsVal.textContent = `${credits.toLocaleString()} CR`;
+    }
+    if (this.els.hangarHighScoreVal) {
+      this.els.hangarHighScoreVal.textContent = `BEST ${String(highScore).padStart(6, '0')}`;
+    }
+
+    for (const stat of Object.values(UPGRADE_CONFIG.stats)) {
+      const lv = upgrades[stat.key] ?? 1;
+      const val = stat.values[lv - 1];
+      const cost = this.gameState.getUpgradeCost(stat.key);
+
+      const valEl = this.container.querySelector(`#upg-val-${stat.key}`);
+      if (valEl) {
+        const formatted = stat.key === 'thruster' ? `${val.toFixed(2)}x` : `${val} ${stat.unit}`;
+        valEl.textContent = `LV.${lv} • ${formatted}`;
+      }
+
+      const pipsWrap = this.container.querySelector(`#upg-pips-${stat.key}`);
+      if (pipsWrap) {
+        for (const pip of pipsWrap.querySelectorAll('.upg-pip')) {
+          const pipLv = Number(pip.dataset.lv);
+          pip.classList.toggle('filled', pipLv <= lv);
+          pip.classList.toggle('maxed', lv >= UPGRADE_CONFIG.maxLevel);
+        }
+      }
+
+      const btn = this.container.querySelector(`#btn-upg-${stat.key}`);
+      if (btn) {
+        if (cost === null) {
+          btn.textContent = 'MAX';
+          btn.disabled = true;
+          btn.classList.add('is-max');
+          btn.classList.remove('can-afford');
+        } else {
+          btn.textContent = `UPGRADE • ${cost} CR`;
+          const affordable = credits >= cost;
+          btn.disabled = !affordable;
+          btn.classList.remove('is-max');
+          btn.classList.toggle('can-afford', affordable);
+        }
+      }
     }
   }
 

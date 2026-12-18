@@ -1,0 +1,10 @@
+{
+  "name": "PROJECT NOVA — 3D Starfighter Command",
+  "short_name": "PROJECT NOVA",
+  "description": "3D Horizontal Arcade Sci-Fi Space Shooter built with Three.js",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#050914",
+  "theme_color": "#050914"
+}

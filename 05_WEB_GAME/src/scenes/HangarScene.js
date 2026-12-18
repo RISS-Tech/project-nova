@@ -86,6 +86,11 @@ export class HangarScene {
     this.padAccentLight = null;
     this.trophySpotLight = null;
     this.trophyLightConeMat = null;
+    this.stage1Trophy = null;
+    this.stage1TrophyUnlocked = false;
+    this.upgradePulseTimer = 0;
+    this.upgradeRingMesh = null;
+    this.upgradeRingMat = null;
     this.targetAccentColor = new THREE.Color(0x00e5ff);
     this.currentAccentColor = new THREE.Color(0x00e5ff);
     this.vistaPlanet = null;
@@ -158,6 +163,8 @@ export class HangarScene {
 
     this._buildPanoramicSpaceVista();
     this._buildTrophyVolumetricCone();
+    this._buildStage1Trophy();
+    this._buildUpgradePulseRing();
     this._buildLighting();
   }
 
@@ -285,10 +292,13 @@ export class HangarScene {
       this.targetGroups.get(targetId).push(...meshes);
     };
 
-    // 5 Interactive Hangar_Bay.glb objects
+    // 5 Interactive Hangar_Bay.glb objects + unlocked 3D Stage 1 Trophy
     registerObject('LANDING_PAD', this.bayTargets.LANDING_PAD);
     registerObject('BAY_WINDOW', this.bayTargets.BAY_WINDOW);
     registerObject('TROPHY_STAND', this.bayTargets.TROPHY_STAND);
+    if (this.stage1Trophy) {
+      registerObject('TROPHY_STAND', this.stage1Trophy.group);
+    }
     registerObject('BANNER_SLOT_01', this.bayTargets.BANNER_SLOT_01);
     registerObject('BANNER_SLOT_02', this.bayTargets.BANNER_SLOT_02);
 
@@ -464,6 +474,31 @@ export class HangarScene {
     this.targetYawOffset += delta;
   }
 
+  /**
+   * Unlocks or hides the glowing 3D Stage 1 Victory Trophy on TROPHY_STAND.
+   */
+  setStage1TrophyUnlocked(unlocked) {
+    this.stage1TrophyUnlocked = Boolean(unlocked);
+    if (this.stage1Trophy) {
+      this.stage1Trophy.group.visible = this.stage1TrophyUnlocked;
+    }
+    if (this.trophyLightConeMat) {
+      this.trophyLightConeMat.uniforms.uOpacity.value = this.stage1TrophyUnlocked ? 0.30 : 0.20;
+    }
+  }
+
+  /**
+   * Triggers a brief cyan-gold energy flash & expanding ring on Ship_Velocity upon upgrade.
+   */
+  triggerUpgradePulse() {
+    this.upgradePulseTimer = 0.72;
+    if (this.upgradeRingMesh) {
+      this.upgradeRingMesh.visible = true;
+      this.upgradeRingMesh.scale.setScalar(0.35);
+      this.upgradeRingMesh.position.y = 0.15;
+    }
+  }
+
   update(dt, elapsed, onProgress) {
     // 1. Accent color shift on under-pad light
     const colorLerp = 1 - Math.exp(-dt * 4.5);
@@ -482,6 +517,56 @@ export class HangarScene {
     // Subtle atmospheric dust shimmer in the Trophy Stand overhead volumetric spotlight cone
     if (this.trophyLightConeMat) {
       this.trophyLightConeMat.uniforms.uTime.value = elapsed;
+    }
+
+    // Animate unlocked 3D Stage 1 Victory Trophy on TROPHY_STAND
+    if (this.stage1Trophy && this.stage1Trophy.group.visible) {
+      const t = this.stage1Trophy;
+      t.coreGroup.position.y = 0.78 + Math.sin(elapsed * 2.2) * 0.08;
+      t.coreGroup.rotation.y = elapsed * 0.95;
+      t.ringOuter.rotation.x = Math.PI * 0.35 + Math.sin(elapsed * 1.1) * 0.22;
+      t.ringOuter.rotation.z = elapsed * 0.75;
+      t.ringInner.rotation.y = -elapsed * 1.35;
+      t.light.intensity = 4.2 + Math.sin(elapsed * 3.4) * 0.8;
+    }
+
+    // Animate Ship_Velocity Upgrade Pulse flash & rising energy ring
+    if (this.upgradePulseTimer > 0) {
+      this.upgradePulseTimer = Math.max(0, this.upgradePulseTimer - dt);
+      const p = 1 - this.upgradePulseTimer / 0.72;
+      const flash = Math.sin(p * Math.PI);
+
+      if (this.upgradeRingMesh && this.upgradeRingMat) {
+        this.upgradeRingMesh.visible = this.upgradePulseTimer > 0;
+        this.upgradeRingMesh.scale.setScalar(0.35 + p * 1.45);
+        this.upgradeRingMesh.position.y = 0.15 + p * 2.65;
+        this.upgradeRingMat.opacity = (1 - p) * 0.92;
+      }
+
+      if (this.padAccentLight) {
+        this.padAccentLight.intensity = 3.4 + flash * 10.5;
+      }
+
+      if (this.velocityReal && this.velocityReal.userData.materials) {
+        for (const m of this.velocityReal.userData.materials) {
+          if (!m.emissive) continue;
+          const baseInt = m.userData.baseEmissiveIntensity ?? 0;
+          const baseHex = m.userData.baseEmissiveHex ?? 0x000000;
+          if (this.upgradePulseTimer > 0) {
+            if (baseInt > 0.2) {
+              m.emissiveIntensity = baseInt + flash * 1.65;
+            } else {
+              m.emissive.setHex(0x00e5ff);
+              m.emissiveIntensity = flash * 0.45;
+            }
+          } else {
+            m.emissive.setHex(baseHex);
+            m.emissiveIntensity = baseInt;
+          }
+        }
+      }
+    } else if (this.padAccentLight && this.padAccentLight.intensity > 3.45) {
+      this.padAccentLight.intensity = 3.4;
     }
 
     // 2. Keep Ship_Velocity firmly parked on LANDING_PAD at Y = 0.000 (smooth 360° user rotation)
@@ -973,6 +1058,111 @@ export class HangarScene {
     // Exclude cone from Raycaster so clicks still pass straight onto TROPHY_STAND!
     coneMesh.raycast = () => {};
     this.group.add(coneMesh);
+  }
+
+  /**
+   * 3D Sci-Fi Metallic & Holographic Stage 1 Victory Trophy displayed on TROPHY_STAND
+   * once the player defeats Boss_VoidHarbinger (stage1Cleared === true).
+   */
+  _buildStage1Trophy() {
+    const group = new THREE.Group();
+    group.name = 'Stage1_Victory_Trophy';
+    // Centered directly inside the TROPHY_STAND spotlight at (+8.85, 2.25, -5.05)
+    group.position.set(8.85, 2.25, -5.05);
+    group.visible = this.stage1TrophyUnlocked;
+
+    // 1. Machined Titanium & Gold Trophy Plinth Base
+    const plinthMat = new THREE.MeshStandardMaterial({
+      color: 0x263140,
+      metalness: 0.85,
+      roughness: 0.26,
+    });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xffc845,
+      emissive: 0xffb300,
+      emissiveIntensity: 0.65,
+      metalness: 0.92,
+      roughness: 0.18,
+    });
+
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.56, 0.22, 8), plinthMat);
+    base.position.y = 0.11;
+    group.add(base);
+
+    const trimRing = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.035, 10, 24), goldMat);
+    trimRing.rotation.x = Math.PI / 2;
+    trimRing.position.y = 0.22;
+    group.add(trimRing);
+
+    // 2. Floating Rotating Golden-Cyan Victory Core (Void Harbinger Vanquisher Crest)
+    const coreGroup = new THREE.Group();
+    coreGroup.position.y = 0.78;
+
+    const goldCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), goldMat);
+    goldCore.scale.set(0.88, 1.32, 0.88);
+    coreGroup.add(goldCore);
+
+    const holoMat = new THREE.MeshBasicMaterial({
+      color: 0x00e5ff,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const holoShell = new THREE.Mesh(new THREE.OctahedronGeometry(0.48, 0), holoMat);
+    holoShell.scale.set(0.92, 1.38, 0.92);
+    coreGroup.add(holoShell);
+
+    const ringOuter = new THREE.Mesh(
+      new THREE.TorusGeometry(0.62, 0.025, 10, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xffd266,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    coreGroup.add(ringOuter);
+
+    const ringInner = new THREE.Mesh(
+      new THREE.TorusGeometry(0.52, 0.02, 8, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0x00e5ff,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    ringInner.rotation.x = Math.PI * 0.5;
+    coreGroup.add(ringInner);
+
+    group.add(coreGroup);
+
+    const light = new THREE.PointLight(0xffcb55, 4.5, 6.5, 1.8);
+    light.position.set(0, 0.9, 0);
+    group.add(light);
+
+    this.group.add(group);
+    this.stage1Trophy = { group, coreGroup, ringOuter, ringInner, light };
+  }
+
+  _buildUpgradePulseRing() {
+    const geo = new THREE.TorusGeometry(4.6, 0.09, 12, 48);
+    geo.rotateX(Math.PI / 2);
+    this.upgradeRingMat = new THREE.MeshBasicMaterial({
+      color: 0x48f4ff,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.upgradeRingMesh = new THREE.Mesh(geo, this.upgradeRingMat);
+    this.upgradeRingMesh.visible = false;
+    this.upgradeRingMesh.raycast = () => {};
+    this.shipStageGroup.add(this.upgradeRingMesh);
   }
 
   /**

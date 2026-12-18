@@ -31,9 +31,10 @@
 html,
 body {
   width: 100%;
-  height: 100%;
+  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
-  background: var(--nova-bg);
+  background: #050914;
   color: var(--nova-text);
   font-family: var(--font-ui);
 }
@@ -42,8 +43,9 @@ body {
   position: relative;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 45%, #071733 0%, #02060f 100%);
+  background: radial-gradient(circle at 50% 45%, #071733 0%, #050914 100%);
 }
 
 #game-canvas {
@@ -113,7 +115,11 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: clamp(14px, 2.2vh, 26px) clamp(18px, 2.6vw, 34px);
+  padding:
+    max(clamp(12px, 2.2vh, 26px), env(safe-area-inset-top))
+    max(clamp(16px, 2.6vw, 34px), env(safe-area-inset-right))
+    max(clamp(12px, 2.2vh, 26px), env(safe-area-inset-bottom))
+    max(clamp(16px, 2.6vw, 34px), env(safe-area-inset-left));
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.38s ease, visibility 0.38s ease;
@@ -167,6 +173,32 @@ body {
   flex-direction: column;
   align-items: flex-end;
   gap: 6px;
+}
+
+.title-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-fullscreen-toggle {
+  pointer-events: auto;
+}
+
+.btn-fullscreen-toggle .fs-icon {
+  font-size: 1.02rem;
+  line-height: 1;
+}
+
+.btn-fullscreen-toggle.is-fullscreen {
+  border-color: var(--nova-cyan);
+  color: #7ef6ff;
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.38);
+}
+
+.btn-mobile-upgrades,
+.upg-mobile-close {
+  display: none;
 }
 
 .corner-action-btn {
@@ -737,12 +769,18 @@ body {
   justify-content: center;
 }
 
+.ship-card-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
 .ship-card-name {
   font-family: var(--font-display);
   font-size: 0.76rem;
   font-weight: 800;
   letter-spacing: 0.1em;
   color: #ffffff;
+  white-space: nowrap;
 }
 
 .ship-card-status {
@@ -920,6 +958,9 @@ body {
 
 .nova-modal {
   width: min(440px, 90vw);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 22px 26px;
   background: rgba(8, 19, 36, 0.95);
   border: 1.5px solid var(--nova-cyan);
@@ -982,13 +1023,6 @@ body {
   .start-circuit-wing,
   .logo-bracket-svg {
     display: none;
-  }
-  .hangar-bottom-bar {
-    grid-template-columns: 1fr;
-    justify-items: center;
-  }
-  .segmented-bar-shell {
-    max-width: 100%;
   }
 }
 
@@ -1058,7 +1092,11 @@ body {
    ========================================================================== */
 #layer-gameplay {
   justify-content: space-between;
-  padding: 16px 22px 14px;
+  padding:
+    max(14px, env(safe-area-inset-top))
+    max(20px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom))
+    max(20px, env(safe-area-inset-left));
 }
 
 .gameplay-top-bar {
@@ -1287,6 +1325,9 @@ body {
 .gameover-card {
   pointer-events: auto;
   width: min(490px, 92vw);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 28px 30px 26px;
   display: flex;
   flex-direction: column;
@@ -1655,6 +1696,9 @@ body {
 .stageclear-card {
   pointer-events: auto;
   width: min(520px, 92vw);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 28px 30px 26px;
   display: flex;
   flex-direction: column;
@@ -1813,4 +1857,727 @@ body {
   border-color: #ffb300;
   text-shadow: 0 0 12px rgba(255, 179, 0, 0.75);
   box-shadow: 0 0 18px rgba(255, 179, 0, 0.32);
+}
+
+/* ==========================================================================
+   HANGAR SHIP UPGRADES PANEL & RUN REWARDS BADGES
+   ========================================================================== */
+.ship-upgrades-panel {
+  position: fixed;
+  top: 84px;
+  right: 22px;
+  width: clamp(248px, 22vw, 290px);
+  padding: 12px 14px 13px;
+  pointer-events: auto;
+  z-index: 16;
+  background: rgba(5, 13, 26, 0.84);
+  border: 1px solid rgba(0, 229, 255, 0.45);
+  border-top: 2px solid #ffb300;
+  backdrop-filter: blur(10px);
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.52), 0 0 18px rgba(0, 229, 255, 0.14);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(12px);
+  transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease;
+}
+
+.ship-upgrades-panel.visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(0);
+}
+
+.upg-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 10px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(0, 229, 255, 0.24);
+}
+
+.upg-panel-title {
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #ffe28a;
+}
+
+.upg-panel-sub {
+  font-family: var(--font-display);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #6ceeff;
+}
+
+.upg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.upg-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  background: rgba(11, 24, 44, 0.74);
+  border: 1px solid rgba(72, 160, 215, 0.25);
+}
+
+.upg-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.upg-stat-name {
+  font-family: var(--font-display);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #cde8fa;
+}
+
+.upg-stat-val {
+  font-family: var(--font-display);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #42ecff;
+}
+
+.upg-row-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.upg-pips {
+  display: flex;
+  gap: 4px;
+}
+
+.upg-pip {
+  width: 22px;
+  height: 6px;
+  background: rgba(34, 62, 92, 0.65);
+  border: 1px solid rgba(90, 165, 215, 0.35);
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.upg-pip.filled {
+  background: #00e5ff;
+  border-color: #9ef8ff;
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.78);
+}
+
+.upg-pip.filled.maxed {
+  background: #ffb300;
+  border-color: #ffe599;
+  box-shadow: 0 0 8px rgba(255, 179, 0, 0.85);
+}
+
+.btn-upgrade-stat {
+  cursor: pointer;
+  padding: 4px 9px;
+  font-family: var(--font-display);
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #9fb8cc;
+  background: rgba(14, 28, 46, 0.85);
+  border: 1px solid rgba(110, 155, 190, 0.35);
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, color 0.16s ease;
+}
+
+.btn-upgrade-stat.can-afford {
+  color: #fff6dc;
+  background: linear-gradient(180deg, rgba(168, 118, 28, 0.92) 0%, rgba(110, 72, 14, 0.95) 100%);
+  border-color: #ffd875;
+  box-shadow: 0 0 12px rgba(255, 179, 0, 0.38);
+}
+
+.btn-upgrade-stat.can-afford:hover {
+  box-shadow: 0 0 18px rgba(255, 179, 0, 0.72);
+  border-color: #fff0b8;
+}
+
+.btn-upgrade-stat.is-max {
+  color: #7ef6ff;
+  background: rgba(8, 42, 62, 0.72);
+  border-color: rgba(0, 229, 255, 0.45);
+  cursor: default;
+}
+
+.btn-upgrade-stat:disabled:not(.is-max) {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+/* Run Rewards Badges in Game Over & Stage Clear */
+.run-rewards-ribbon {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+}
+
+.reward-cr-badge {
+  padding: 5px 14px;
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #ffe28a;
+  background: rgba(68, 46, 10, 0.78);
+  border: 1px solid rgba(255, 179, 0, 0.72);
+  box-shadow: 0 0 14px rgba(255, 179, 0, 0.25);
+}
+
+.reward-hs-badge {
+  display: none;
+  padding: 5px 14px;
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #ecfeff;
+  background: rgba(8, 56, 82, 0.88);
+  border: 1px solid #00e5ff;
+  box-shadow: 0 0 18px rgba(0, 229, 255, 0.45);
+}
+
+.reward-hs-badge.visible {
+  display: inline-flex;
+}
+
+/* ==========================================================================
+   MOBILE LANDSCAPE & COMPACT VIEWPORT RESPONSIVE OVERRIDES
+   Tested targets: 844x390 (iPhone), 740x320 (Android), <= 960px / <= 540px H
+   ========================================================================== */
+@media (max-height: 540px), (max-width: 960px) {
+  .screen-layer {
+    padding:
+      max(8px, env(safe-area-inset-top))
+      max(12px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
+  }
+
+  /* --- 1. TITLE SCREEN (Fits 100dvh cleanly with zero bottom cutoff) --- */
+  .title-top-bar {
+    align-items: center;
+    gap: 8px;
+  }
+
+  .corner-bevel-box {
+    padding: 4px 10px;
+    font-size: 0.66rem;
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+  }
+
+  .corner-hatch {
+    display: none;
+  }
+
+  .title-top-right {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .corner-action-btn {
+    padding: 4px 8px;
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
+
+  .version-pill {
+    padding: 2px 6px;
+    font-size: 0.62rem;
+  }
+
+  .icon-square-btn {
+    width: 30px;
+    height: 28px;
+  }
+
+  .title-logo-wrapper {
+    margin-top: 0;
+  }
+
+  .title-logo-frame {
+    padding: 2px 18px 6px;
+  }
+
+  .logo-project {
+    font-size: clamp(0.88rem, 2.8vh, 1.2rem);
+    letter-spacing: 0.2em;
+  }
+
+  .logo-nova {
+    font-size: clamp(1.75rem, 6.8vh, 2.85rem);
+    letter-spacing: 0.12em;
+  }
+
+  .logo-subtitle {
+    margin-top: 3px;
+    font-size: clamp(0.54rem, 1.5vh, 0.7rem);
+    letter-spacing: 0.16em;
+  }
+
+  .title-bottom-bar {
+    gap: 8px;
+    padding-bottom: 0;
+    align-items: center;
+  }
+
+  .title-bottom-left {
+    gap: 6px;
+  }
+
+  .btn-start-frame {
+    min-width: clamp(178px, 28vw, 240px);
+    padding: 7px 20px 8px;
+    gap: 1px;
+  }
+
+  .btn-start-frame::before,
+  .btn-start-frame::after {
+    height: 18px;
+  }
+
+  .btn-start-label {
+    font-size: clamp(0.98rem, 3.2vh, 1.3rem);
+    letter-spacing: 0.18em;
+  }
+
+  .btn-start-sub {
+    font-size: 0.6rem;
+    white-space: nowrap;
+  }
+
+  .title-bottom-right {
+    font-size: 0.6rem;
+    letter-spacing: 0.08em;
+    line-height: 1.25;
+  }
+
+  /* --- 2. HANGAR SCREEN (Zero UI overlap over 3D Ship_Velocity) --- */
+  .hangar-top-bar {
+    gap: 8px;
+    padding-bottom: 5px;
+    min-height: 36px;
+  }
+
+  .hangar-top-left {
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .btn-back {
+    padding: 5px 10px;
+    font-size: 0.66rem;
+    letter-spacing: 0.1em;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  .hangar-brand {
+    padding: 4px 10px;
+    gap: 0;
+  }
+
+  .hangar-brand-main {
+    font-size: 0.78rem;
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+  }
+
+  .hangar-brand-sub {
+    display: none;
+  }
+
+  .hangar-top-right {
+    gap: 6px;
+  }
+
+  .currency-pill {
+    padding: 4px 9px;
+    gap: 5px;
+    font-size: 0.66rem;
+    white-space: nowrap;
+  }
+
+  .currency-pill svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+  }
+
+  /* Hide cluttered 3D floating callouts on mobile landscape so 3D Ship stays 100% clear */
+  .callout-overlay {
+    display: none;
+  }
+
+  .locked-floating-badge {
+    top: 48px;
+    padding: 5px 14px;
+    gap: 8px;
+  }
+
+  .locked-badge-title {
+    font-size: 0.68rem;
+    letter-spacing: 0.14em;
+    white-space: nowrap;
+  }
+
+  .locked-badge-sub {
+    font-size: 0.66rem;
+    white-space: nowrap;
+  }
+
+  /* Compact Upgrades Drawer toggled from Hangar Top Bar so it never blocks 3D Ship by default */
+  .btn-mobile-upgrades {
+    display: inline-flex;
+    border-color: rgba(255, 179, 0, 0.68);
+    color: #ffe28a;
+  }
+
+  .ship-upgrades-panel {
+    top: max(46px, calc(env(safe-area-inset-top) + 40px));
+    right: max(10px, env(safe-area-inset-right));
+    width: min(252px, 68vw);
+    max-height: calc(100dvh - 118px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 9px 11px;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateX(14px);
+    z-index: 28;
+  }
+
+  .ship-upgrades-panel.visible.mobile-open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateX(0);
+  }
+
+  .upg-panel-sub {
+    display: none;
+  }
+
+  .upg-mobile-close {
+    display: inline-flex;
+    cursor: pointer;
+    padding: 2px 6px;
+    background: transparent;
+    border: 1px solid rgba(0, 229, 255, 0.45);
+    color: #dff5ff;
+    font-family: var(--font-display);
+    font-size: 0.6rem;
+  }
+
+  .upg-list {
+    gap: 6px;
+  }
+
+  .upg-row {
+    padding: 5px 7px;
+    gap: 4px;
+  }
+
+  .upg-pip {
+    width: 15px;
+    height: 5px;
+  }
+
+  /* Compact single-row bottom dock anchored cleanly to bottom edge */
+  .hangar-bottom-bar {
+    grid-template-columns: auto 1fr auto;
+    align-items: flex-end;
+    gap: 8px;
+  }
+
+  .ship-cards-row {
+    gap: 5px;
+  }
+
+  .ship-card {
+    width: auto;
+    min-width: 74px;
+    padding: 4px 7px 5px;
+    gap: 2px;
+  }
+
+  .ship-card-lock {
+    top: 3px;
+    right: 4px;
+    font-size: 0.56rem;
+  }
+
+  .ship-card-icon {
+    width: 34px;
+    height: 22px;
+  }
+
+  .ship-card-name {
+    font-size: 0.58rem;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+  }
+
+  .ship-card-status {
+    font-size: 0.52rem;
+    min-height: 10px;
+    white-space: nowrap;
+  }
+
+  .segmented-bar-shell {
+    padding: 5px 8px 4px;
+    max-width: 100%;
+  }
+
+  .segmented-ticks {
+    height: 9px;
+    gap: 2px;
+    margin-bottom: 3px;
+  }
+
+  .segmented-caption {
+    font-size: 0.54rem;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .btn-confirm-launch {
+    min-width: 146px;
+    padding: 10px 12px;
+    font-size: 0.64rem;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
+
+  /* --- 3. GAMEPLAY HUD (Slim edges, maximum center flight area) --- */
+  #layer-gameplay {
+    padding:
+      max(6px, env(safe-area-inset-top))
+      max(10px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
+  }
+
+  .gameplay-top-bar {
+    grid-template-columns: auto 1fr auto;
+    gap: 6px;
+  }
+
+  .gp-stats-panel {
+    padding: 4px 9px;
+    gap: 9px;
+  }
+
+  .gp-hull-block {
+    min-width: 96px;
+    gap: 3px;
+  }
+
+  .gp-label {
+    font-size: 0.52rem;
+    letter-spacing: 0.08em;
+  }
+
+  .gp-hp-text {
+    font-size: 0.58rem;
+  }
+
+  .gp-hp-track {
+    height: 6px;
+  }
+
+  .gp-score-box {
+    padding-left: 9px;
+  }
+
+  .gp-score-value {
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+  }
+
+  .gp-stage-pill {
+    grid-column: auto;
+    order: 0;
+    padding: 4px 10px;
+    gap: 6px;
+    font-size: 0.56rem;
+    letter-spacing: 0.1em;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .gameplay-top-right {
+    gap: 5px;
+  }
+
+  .gp-action-btn {
+    padding: 5px 8px;
+    font-size: 0.56rem;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
+
+  .gp-settings-btn {
+    width: 28px;
+    height: 28px;
+  }
+
+  .gp-buffs-bar {
+    top: max(46px, calc(env(safe-area-inset-top) + 40px));
+    left: max(10px, env(safe-area-inset-left));
+    gap: 4px;
+  }
+
+  .gp-buff-pill {
+    min-width: 138px;
+    padding: 4px 8px;
+  }
+
+  .gp-buff-head {
+    font-size: 0.54rem;
+  }
+
+  .gp-buff-track {
+    height: 4px;
+  }
+
+  .boss-warning-banner {
+    top: 28%;
+    padding: 8px 16px;
+  }
+
+  .boss-warning-title {
+    margin: 4px 0 2px;
+    font-size: 0.92rem;
+  }
+
+  .boss-warning-sub {
+    margin-bottom: 4px;
+    font-size: 0.54rem;
+  }
+
+  .boss-hp-hud {
+    width: min(420px, 76vw);
+    padding: 5px 10px 6px;
+  }
+
+  .boss-hp-head {
+    margin-bottom: 4px;
+  }
+
+  .boss-hp-name {
+    font-size: 0.66rem;
+  }
+
+  .boss-phase-badge {
+    font-size: 0.52rem;
+    padding: 1px 6px;
+  }
+
+  .boss-hp-pct {
+    font-size: 0.64rem;
+  }
+
+  .boss-hp-track {
+    height: 7px;
+  }
+
+  .gameplay-hint-pill {
+    display: none;
+  }
+
+  /* --- 4. MODALS (Settings, Game Over, Stage Clear — Scrollable & Compact) --- */
+  .nova-modal {
+    padding: 14px 18px;
+  }
+
+  .nova-modal-head {
+    margin-bottom: 10px;
+    padding-bottom: 7px;
+  }
+
+  .nova-modal-body {
+    gap: 7px;
+    font-size: 0.8rem;
+  }
+
+  .modal-row {
+    padding: 6px 8px;
+  }
+
+  .gameover-card,
+  .stageclear-card {
+    padding: 16px 20px 16px;
+    gap: 11px;
+  }
+
+  .gameover-title,
+  .stageclear-title {
+    font-size: 1.25rem;
+  }
+
+  .go-stat-box {
+    padding: 7px 6px;
+    gap: 3px;
+  }
+
+  .go-stat-value {
+    font-size: 0.86rem;
+  }
+
+  .go-btn {
+    padding: 9px 12px;
+    font-size: 0.68rem;
+  }
+}
+
+/* Ultra-short mobile landscape (e.g. 740x320) */
+@media (max-height: 360px) {
+  .logo-project {
+    font-size: 0.8rem;
+  }
+  .logo-nova {
+    font-size: 1.55rem;
+  }
+  .logo-subtitle {
+    display: none;
+  }
+  .btn-start-frame {
+    padding: 5px 18px 6px;
+  }
+  .btn-start-sub {
+    display: none;
+  }
+  .ship-card-icon {
+    height: 18px;
+    width: 28px;
+  }
+  .gp-stage-pill {
+    display: none;
+  }
 }

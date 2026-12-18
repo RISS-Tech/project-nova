@@ -72,9 +72,66 @@ export const SHIP_CLASSES = Object.freeze({
   },
 });
 
+export const UPGRADE_CONFIG = Object.freeze({
+  maxLevel: 3,
+  costs: Object.freeze([0, 300, 700]), // LV.1->2: 300 CR | LV.2->3: 700 CR
+  stats: Object.freeze({
+    hull: Object.freeze({
+      key: 'hull',
+      label: 'HULL ARMOR',
+      unit: 'HP',
+      values: Object.freeze([100, 125, 150]),
+    }),
+    weapon: Object.freeze({
+      key: 'weapon',
+      label: 'LASER OUTPUT',
+      unit: 'DMG',
+      values: Object.freeze([15, 19, 24]),
+    }),
+    thruster: Object.freeze({
+      key: 'thruster',
+      label: 'THRUSTER DRIVE',
+      unit: 'x',
+      values: Object.freeze([1.0, 1.15, 1.3]),
+    }),
+  }),
+});
+
 const AUDIO_STORAGE_KEY = 'project_nova_audio_enabled';
 const MUSIC_VOL_STORAGE_KEY = 'project_nova_music_volume';
 const FX_VOL_STORAGE_KEY = 'project_nova_fx_volume';
+const PROGRESSION_STORAGE_KEY = 'project_nova_progression_v1';
+
+function loadSavedProgression() {
+  const defaults = {
+    credits: 0,
+    highScore: 0,
+    stage1Cleared: false,
+    upgrades: { hull: 1, weapon: 1, thruster: 1 },
+  };
+  try {
+    const raw = window.localStorage.getItem(PROGRESSION_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    const clampLv = (v) => {
+      const n = Math.floor(Number(v));
+      if (!Number.isFinite(n)) return 1;
+      return Math.max(1, Math.min(UPGRADE_CONFIG.maxLevel, n));
+    };
+    return {
+      credits: Math.max(0, Math.floor(Number(parsed.credits) || 0)),
+      highScore: Math.max(0, Math.floor(Number(parsed.highScore) || 0)),
+      stage1Cleared: Boolean(parsed.stage1Cleared),
+      upgrades: {
+        hull: clampLv(parsed.upgrades?.hull),
+        weapon: clampLv(parsed.upgrades?.weapon),
+        thruster: clampLv(parsed.upgrades?.thruster),
+      },
+    };
+  } catch {
+    return defaults;
+  }
+}
 
 function loadSavedAudioEnabled() {
   try {
@@ -107,8 +164,25 @@ export class GameState {
     this.audioEnabled = loadSavedAudioEnabled();
     this.musicVolume = loadSavedVolume(MUSIC_VOL_STORAGE_KEY, 0.7);
     this.fxVolume = loadSavedVolume(FX_VOL_STORAGE_KEY, 0.8);
-    this.hullHp = 100;
-    this.hullMaxHp = 100;
+
+    // Persistent Hangar Progression (Credits, High Score, Stage 1 Trophy, Ship Upgrades)
+    const prog = loadSavedProgression();
+    this.credits = prog.credits;
+    this.highScore = prog.highScore;
+    this.stage1Cleared = prog.stage1Cleared;
+    this.upgrades = prog.upgrades;
+    this.lastRunRewards = {
+      creditsEarned: 0,
+      baseCredits: 0,
+      clearBonus: 0,
+      isNewHighScore: false,
+      score: 0,
+      isStageClear: false,
+    };
+
+    const effective = this.getEffectiveStats();
+    this.hullHp = effective.maxHp;
+    this.hullMaxHp = effective.maxHp;
     this.score = 0;
     this.enemiesDestroyed = 0;
     this.waveNumber = 1;
@@ -192,7 +266,9 @@ export class GameState {
   }
 
   enterGameplay() {
-    this.hullHp = this.hullMaxHp;
+    const stats = this.getEffectiveStats();
+    this.hullMaxHp = stats.maxHp;
+    this.hullHp = stats.maxHp;
     this.score = 0;
     this.enemiesDestroyed = 0;
     this.waveNumber = 1;
@@ -200,6 +276,14 @@ export class GameState {
     this.bossActive = false;
     this.bossHp = 0;
     this.bossPhase = 1;
+    this.lastRunRewards = {
+      creditsEarned: 0,
+      baseCredits: 0,
+      clearBonus: 0,
+      isNewHighScore: false,
+      score: 0,
+      isStageClear: false,
+    };
     this.buffs = {
       shieldHits: 0,
       shieldTime: 0,
@@ -267,6 +351,7 @@ export class GameState {
     this.bossWarning = false;
     this.bossActive = false;
     this.bossHp = 0;
+    const rewards = this.awardRunRewards(this.score, true);
     this._emitGameplayStats();
     this._emitBossChange();
     this.setScreen(SCREENS.STAGE_CLEAR);
@@ -275,6 +360,7 @@ export class GameState {
       enemiesDestroyed: this.enemiesDestroyed,
       waveNumber: this.waveNumber,
       bonusScore,
+      rewards,
     });
   }
 
@@ -294,14 +380,117 @@ export class GameState {
     this.hullHp = Math.max(0, Math.round(this.hullHp - amount));
     this._emitGameplayStats();
     if (this.hullHp <= 0) {
+      const rewards = this.awardRunRewards(this.score, false);
       this.setScreen(SCREENS.GAME_OVER);
       this.emit('gameOver', {
         score: this.score,
         enemiesDestroyed: this.enemiesDestroyed,
         waveNumber: this.waveNumber,
+        rewards,
       });
     }
     return this.hullHp;
+  }
+
+  // ===========================================================================
+  // Hangar Progression: Effective Ship Stats, Run Rewards & Persistent Upgrades
+  // ===========================================================================
+
+  getEffectiveStats() {
+    const hullLv = this.upgrades?.hull ?? 1;
+    const weaponLv = this.upgrades?.weapon ?? 1;
+    const thrusterLv = this.upgrades?.thruster ?? 1;
+    return {
+      hullLevel: hullLv,
+      weaponLevel: weaponLv,
+      thrusterLevel: thrusterLv,
+      maxHp: UPGRADE_CONFIG.stats.hull.values[hullLv - 1],
+      laserDamage: UPGRADE_CONFIG.stats.weapon.values[weaponLv - 1],
+      thrusterMult: UPGRADE_CONFIG.stats.thruster.values[thrusterLv - 1],
+    };
+  }
+
+  getUpgradeCost(statKey) {
+    if (!UPGRADE_CONFIG.stats[statKey]) return null;
+    const lv = this.upgrades[statKey] ?? 1;
+    if (lv >= UPGRADE_CONFIG.maxLevel) return null;
+    return UPGRADE_CONFIG.costs[lv];
+  }
+
+  upgradeStat(statKey) {
+    const cost = this.getUpgradeCost(statKey);
+    if (cost === null || this.credits < cost) {
+      return { ok: false, reason: cost === null ? 'MAXED' : 'INSUFFICIENT_CREDITS' };
+    }
+    this.credits -= cost;
+    this.upgrades[statKey] = (this.upgrades[statKey] ?? 1) + 1;
+    const stats = this.getEffectiveStats();
+    this.hullMaxHp = stats.maxHp;
+    this._saveProgression();
+    this._emitProgressionChange();
+    this.emit('shipUpgraded', {
+      statKey,
+      level: this.upgrades[statKey],
+      cost,
+      credits: this.credits,
+      effectiveStats: stats,
+    });
+    return { ok: true, statKey, level: this.upgrades[statKey], credits: this.credits };
+  }
+
+  awardRunRewards(score, isStageClear = false) {
+    const cleanScore = Math.max(0, Math.floor(score || 0));
+    const baseCredits = Math.floor(cleanScore / 10);
+    const clearBonus = isStageClear ? 200 : 0;
+    const creditsEarned = baseCredits + clearBonus;
+    const isNewHighScore = cleanScore > this.highScore && cleanScore > 0;
+
+    this.credits += creditsEarned;
+    if (cleanScore > this.highScore) {
+      this.highScore = cleanScore;
+    }
+    if (isStageClear) {
+      this.stage1Cleared = true;
+    }
+
+    this.lastRunRewards = {
+      creditsEarned,
+      baseCredits,
+      clearBonus,
+      isNewHighScore,
+      score: cleanScore,
+      isStageClear: Boolean(isStageClear),
+    };
+
+    this._saveProgression();
+    this._emitProgressionChange();
+    return this.lastRunRewards;
+  }
+
+  _saveProgression() {
+    try {
+      window.localStorage.setItem(
+        PROGRESSION_STORAGE_KEY,
+        JSON.stringify({
+          credits: this.credits,
+          highScore: this.highScore,
+          stage1Cleared: this.stage1Cleared,
+          upgrades: this.upgrades,
+        })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  _emitProgressionChange() {
+    this.emit('progressionChange', {
+      credits: this.credits,
+      highScore: this.highScore,
+      stage1Cleared: this.stage1Cleared,
+      upgrades: { ...this.upgrades },
+      effectiveStats: this.getEffectiveStats(),
+    });
   }
 
   healPlayer(amount) {

@@ -91,6 +91,11 @@ export class GameplayScene {
     this.playerAlive = true;
     this.invulnTimer = 0;
     this.screenShake = 0;
+    this.playerStats = {
+      maxHp: 100,
+      laserDamage: PLAYER_LASER_DAMAGE,
+      thrusterMult: 1.0,
+    };
 
     // Active Power-Up Buffs (Shield Dome + 5-Way Spread Laser)
     this.buffs = {
@@ -311,11 +316,21 @@ export class GameplayScene {
   }
 
   /**
-   * Resets player ship, enemies, projectiles, explosions, and starts Wave 1 cleanly.
+   * Resets player ship, enemies, projectiles, explosions, applies upgraded ship stats,
+   * and starts Wave 1 cleanly.
    */
-  enter(camera, autoFire = false) {
+  enter(camera, autoFire = false, effectiveStats = null) {
     this.group.visible = true;
     this.autoFire = Boolean(autoFire);
+    if (effectiveStats) {
+      this.playerStats.maxHp = effectiveStats.maxHp ?? 100;
+      this.playerStats.laserDamage = effectiveStats.laserDamage ?? PLAYER_LASER_DAMAGE;
+      this.playerStats.thrusterMult = effectiveStats.thrusterMult ?? 1.0;
+    } else {
+      this.playerStats.maxHp = 100;
+      this.playerStats.laserDamage = PLAYER_LASER_DAMAGE;
+      this.playerStats.thrusterMult = 1.0;
+    }
     this.playerAlive = true;
     this.invulnTimer = 0;
     this.screenShake = 0;
@@ -527,18 +542,21 @@ export class GameplayScene {
     const kLeft = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
     const kRight = this.keys.has('KeyD') || this.keys.has('ArrowRight');
 
+    const maxSpeedX = SHIP_MAX_SPEED_X * this.playerStats.thrusterMult;
+    const maxSpeedY = SHIP_MAX_SPEED_Y * this.playerStats.thrusterMult;
+
     if (kUp || kDown || kLeft || kRight) {
       const ix = (kRight ? 1 : 0) - (kLeft ? 1 : 0);
       const iy = (kUp ? 1 : 0) - (kDown ? 1 : 0);
       const len = Math.hypot(ix, iy) || 1;
-      desiredVx = (ix / len) * SHIP_MAX_SPEED_X;
-      desiredVy = (iy / len) * SHIP_MAX_SPEED_Y;
+      desiredVx = (ix / len) * maxSpeedX;
+      desiredVy = (iy / len) * maxSpeedY;
     } else if (this.pointerControl.active) {
       const dx = this.pointerControl.target.x - this.shipPos.x;
       const dy = this.pointerControl.target.y - this.shipPos.y;
-      const followGain = 11.5;
-      desiredVx = THREE.MathUtils.clamp(dx * followGain, -SHIP_MAX_SPEED_X * 1.25, SHIP_MAX_SPEED_X * 1.25);
-      desiredVy = THREE.MathUtils.clamp(dy * followGain, -SHIP_MAX_SPEED_Y * 1.25, SHIP_MAX_SPEED_Y * 1.25);
+      const followGain = 11.5 * this.playerStats.thrusterMult;
+      desiredVx = THREE.MathUtils.clamp(dx * followGain, -maxSpeedX * 1.25, maxSpeedX * 1.25);
+      desiredVy = THREE.MathUtils.clamp(dy * followGain, -maxSpeedY * 1.25, maxSpeedY * 1.25);
     }
 
     const accelDamp = 1 - Math.exp(-dt * 15.0);
@@ -1137,7 +1155,7 @@ export class GameplayScene {
         if (dx * dx + dy * dy <= hitR * hitR) {
           this._recycleLaser(li);
           consumed = true;
-          this._damageEnemy(ei, PLAYER_LASER_DAMAGE, lx, ly);
+          this._damageEnemy(ei, this.playerStats.laserDamage, lx, ly);
           break;
         }
       }
@@ -1153,7 +1171,7 @@ export class GameplayScene {
         if (dx * dx + dy * dy <= 1.0) {
           this._recycleLaser(li);
           if (this.boss.state === 'fighting') {
-            this._damageBoss(PLAYER_LASER_DAMAGE, lx, ly);
+            this._damageBoss(this.playerStats.laserDamage, lx, ly);
           } else {
             // Deflected spark while boss is gliding into battle position
             this._spawnHitSpark(lx, ly, 0x99d6ff);
