@@ -35,13 +35,13 @@ export const SHIP_VELOCITY_STATS = Object.freeze({
 });
 
 export const ASSET_URLS = Object.freeze({
-  SHIP_VELOCITY: './assets/models/ships/Ship_Velocity.glb',
-  HANGAR_BAY: './assets/models/environment/Hangar_Bay.glb',
-  HANGAR_PROPS: './assets/models/environment/Hangar_Props.glb',
-  ENEMY_SCOUT_DRONE: './assets/models/enemies/ScoutDrone.glb',
-  ENEMY_STRIKER_GUNSHIP: './assets/models/enemies/StrikerGunship.glb',
-  ENEMY_MOUNTED_TURRET: './assets/models/enemies/MountedTurret.glb',
-  BOSS_VOID_HARBINGER: './assets/models/enemies/Boss_VoidHarbinger.glb',
+  SHIP_VELOCITY: '/assets/models/ships/Ship_Velocity.glb',
+  HANGAR_BAY: '/assets/models/environment/Hangar_Bay.glb',
+  HANGAR_PROPS: '/assets/models/environment/Hangar_Props.glb',
+  ENEMY_SCOUT_DRONE: '/assets/models/enemies/ScoutDrone.glb',
+  ENEMY_STRIKER_GUNSHIP: '/assets/models/enemies/StrikerGunship.glb',
+  ENEMY_MOUNTED_TURRET: '/assets/models/enemies/MountedTurret.glb',
+  BOSS_VOID_HARBINGER: '/assets/models/enemies/Boss_VoidHarbinger.glb',
 });
 
 export const BOSS_SPEC = Object.freeze({

@@ -14,10 +14,10 @@
 import { SynthBGM } from './SynthBGM.js';
 
 export const BGM_TRACKS = Object.freeze({
-  bgm_title: './assets/audio/bgm/bgm_title.mp3',
-  bgm_hangar: './assets/audio/bgm/bgm_hangar.mp3',
-  bgm_stage1: './assets/audio/bgm/bgm_stage1.mp3',
-  bgm_boss: './assets/audio/bgm/bgm_boss.mp3',
+  bgm_title: '/assets/audio/bgm/bgm_title.mp3',
+  bgm_hangar: '/assets/audio/bgm/bgm_hangar.mp3',
+  bgm_stage1: '/assets/audio/bgm/bgm_stage1.mp3',
+  bgm_boss: '/assets/audio/bgm/bgm_boss.mp3',
 });
 
 function clamp01(val, fallback = 0.7) {
