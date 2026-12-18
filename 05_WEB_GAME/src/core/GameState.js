@@ -10,6 +10,9 @@ export const SCREENS = Object.freeze({
   HANGAR: 'HANGAR',
   ASSEMBLING: 'ASSEMBLING',
   READY: 'READY',
+  GAMEPLAY: 'GAMEPLAY',
+  GAME_OVER: 'GAME_OVER',
+  STAGE_CLEAR: 'STAGE_CLEAR',
 });
 
 export const SHIP_CLASSES = Object.freeze({
@@ -70,6 +73,8 @@ export const SHIP_CLASSES = Object.freeze({
 });
 
 const AUDIO_STORAGE_KEY = 'project_nova_audio_enabled';
+const MUSIC_VOL_STORAGE_KEY = 'project_nova_music_volume';
+const FX_VOL_STORAGE_KEY = 'project_nova_fx_volume';
 
 function loadSavedAudioEnabled() {
   try {
@@ -81,6 +86,18 @@ function loadSavedAudioEnabled() {
   }
 }
 
+function loadSavedVolume(key, fallback) {
+  try {
+    const saved = window.localStorage.getItem(key);
+    if (saved === null) return fallback;
+    const num = Number(saved);
+    if (!Number.isFinite(num)) return fallback;
+    return Math.max(0, Math.min(1, num));
+  } catch {
+    return fallback;
+  }
+}
+
 export class GameState {
   constructor() {
     this.screen = SCREENS.TITLE;
@@ -88,6 +105,27 @@ export class GameState {
     this.assemblyProgress = 0; // 0..100
     this.launchConfirmed = false;
     this.audioEnabled = loadSavedAudioEnabled();
+    this.musicVolume = loadSavedVolume(MUSIC_VOL_STORAGE_KEY, 0.7);
+    this.fxVolume = loadSavedVolume(FX_VOL_STORAGE_KEY, 0.8);
+    this.hullHp = 100;
+    this.hullMaxHp = 100;
+    this.score = 0;
+    this.enemiesDestroyed = 0;
+    this.waveNumber = 1;
+    this.autoFire = false;
+    this.bossWarning = false;
+    this.bossActive = false;
+    this.bossName = 'VOID HARBINGER';
+    this.bossHp = 0;
+    this.bossMaxHp = 2800;
+    this.bossPhase = 1;
+    this.buffs = {
+      shieldHits: 0,
+      shieldTime: 0,
+      shieldMaxTime: 10,
+      spreadTime: 0,
+      spreadMaxTime: 10,
+    };
     this._listeners = new Map();
   }
 
@@ -153,6 +191,162 @@ export class GameState {
     this.emit('launchConfirmed', { shipId: this.selectedShip });
   }
 
+  enterGameplay() {
+    this.hullHp = this.hullMaxHp;
+    this.score = 0;
+    this.enemiesDestroyed = 0;
+    this.waveNumber = 1;
+    this.bossWarning = false;
+    this.bossActive = false;
+    this.bossHp = 0;
+    this.bossPhase = 1;
+    this.buffs = {
+      shieldHits: 0,
+      shieldTime: 0,
+      shieldMaxTime: 10,
+      spreadTime: 0,
+      spreadMaxTime: 10,
+    };
+    this.setScreen(SCREENS.GAMEPLAY);
+    this._emitGameplayStats();
+    this._emitBossChange();
+    this._emitBuffsChange();
+  }
+
+  returnToHangar() {
+    this.launchConfirmed = false;
+    this.selectedShip = 'VELOCITY';
+    this.assemblyProgress = 100;
+    this.bossWarning = false;
+    this.bossActive = false;
+    this.buffs.shieldHits = 0;
+    this.buffs.shieldTime = 0;
+    this.buffs.spreadTime = 0;
+    this.setScreen(SCREENS.READY);
+    this._emitBossChange();
+    this._emitBuffsChange();
+  }
+
+  toggleAutoFire() {
+    this.autoFire = !this.autoFire;
+    this._emitGameplayStats();
+    return this.autoFire;
+  }
+
+  addScore(points, destroyedDelta = 0) {
+    if (this.screen !== SCREENS.GAMEPLAY) return;
+    this.score = Math.max(0, this.score + Math.floor(points));
+    this.enemiesDestroyed += destroyedDelta;
+    this._emitGameplayStats();
+  }
+
+  setWaveNumber(wave) {
+    if (this.waveNumber === wave) return;
+    this.waveNumber = wave;
+    this._emitGameplayStats();
+  }
+
+  setBossWarning(active) {
+    this.bossWarning = Boolean(active);
+    this._emitBossChange();
+  }
+
+  setBossStatus({ active, hp, maxHp, phase, name } = {}) {
+    if (typeof active === 'boolean') this.bossActive = active;
+    if (typeof hp === 'number') this.bossHp = Math.max(0, Math.round(hp));
+    if (typeof maxHp === 'number') this.bossMaxHp = Math.max(1, Math.round(maxHp));
+    if (typeof phase === 'number') this.bossPhase = phase;
+    if (typeof name === 'string') this.bossName = name;
+    this._emitBossChange();
+  }
+
+  triggerStageClear(bonusScore = 2500) {
+    if (this.screen !== SCREENS.GAMEPLAY) return;
+    this.score = Math.max(0, this.score + Math.floor(bonusScore));
+    this.enemiesDestroyed += 1;
+    this.bossWarning = false;
+    this.bossActive = false;
+    this.bossHp = 0;
+    this._emitGameplayStats();
+    this._emitBossChange();
+    this.setScreen(SCREENS.STAGE_CLEAR);
+    this.emit('stageClear', {
+      score: this.score,
+      enemiesDestroyed: this.enemiesDestroyed,
+      waveNumber: this.waveNumber,
+      bonusScore,
+    });
+  }
+
+  _emitBossChange() {
+    this.emit('bossChange', {
+      warning: this.bossWarning,
+      active: this.bossActive,
+      name: this.bossName,
+      hp: this.bossHp,
+      maxHp: this.bossMaxHp,
+      phase: this.bossPhase,
+    });
+  }
+
+  damagePlayer(amount) {
+    if (this.screen !== SCREENS.GAMEPLAY) return this.hullHp;
+    this.hullHp = Math.max(0, Math.round(this.hullHp - amount));
+    this._emitGameplayStats();
+    if (this.hullHp <= 0) {
+      this.setScreen(SCREENS.GAME_OVER);
+      this.emit('gameOver', {
+        score: this.score,
+        enemiesDestroyed: this.enemiesDestroyed,
+        waveNumber: this.waveNumber,
+      });
+    }
+    return this.hullHp;
+  }
+
+  healPlayer(amount) {
+    if (this.screen !== SCREENS.GAMEPLAY) return this.hullHp;
+    this.hullHp = Math.min(this.hullMaxHp, Math.round(this.hullHp + amount));
+    this._emitGameplayStats();
+    return this.hullHp;
+  }
+
+  setBuffs({ shieldHits = 0, shieldTime = 0, spreadTime = 0 } = {}) {
+    this.buffs.shieldHits = Math.max(0, shieldHits);
+    this.buffs.shieldTime = Math.max(0, shieldTime);
+    this.buffs.spreadTime = Math.max(0, spreadTime);
+    this._emitBuffsChange();
+  }
+
+  emitPickupToast(type, text) {
+    this.emit('pickupToast', { type, text });
+  }
+
+  _emitBuffsChange() {
+    this.emit('buffsChange', { ...this.buffs });
+  }
+
+  setGameplayStats({ hullHp, score } = {}) {
+    if (typeof hullHp === 'number') {
+      this.hullHp = Math.max(0, Math.min(this.hullMaxHp, hullHp));
+    }
+    if (typeof score === 'number') {
+      this.score = Math.max(0, Math.floor(score));
+    }
+    this._emitGameplayStats();
+  }
+
+  _emitGameplayStats() {
+    this.emit('gameplayStatsChange', {
+      hullHp: this.hullHp,
+      hullMaxHp: this.hullMaxHp,
+      score: this.score,
+      enemiesDestroyed: this.enemiesDestroyed,
+      waveNumber: this.waveNumber,
+      autoFire: this.autoFire,
+    });
+  }
+
   setAudioEnabled(enabled) {
     const next = Boolean(enabled);
     if (this.audioEnabled === next) return;
@@ -170,11 +364,44 @@ export class GameState {
     return this.audioEnabled;
   }
 
+  setMusicVolume(val) {
+    const next = Math.max(0, Math.min(1, Number(val)));
+    if (!Number.isFinite(next)) return;
+    this.musicVolume = next;
+    try {
+      window.localStorage.setItem(MUSIC_VOL_STORAGE_KEY, String(next));
+    } catch {
+      // ignore storage errors
+    }
+    this.emit('volumeChange', {
+      musicVolume: this.musicVolume,
+      fxVolume: this.fxVolume,
+    });
+  }
+
+  setFxVolume(val) {
+    const next = Math.max(0, Math.min(1, Number(val)));
+    if (!Number.isFinite(next)) return;
+    this.fxVolume = next;
+    try {
+      window.localStorage.setItem(FX_VOL_STORAGE_KEY, String(next));
+    } catch {
+      // ignore storage errors
+    }
+    this.emit('volumeChange', {
+      musicVolume: this.musicVolume,
+      fxVolume: this.fxVolume,
+    });
+  }
+
   resetToTitle() {
     this.selectedShip = null;
     this.assemblyProgress = 0;
     this.launchConfirmed = false;
+    this.bossWarning = false;
+    this.bossActive = false;
     this.setScreen(SCREENS.TITLE);
+    this._emitBossChange();
     this.emit('resetToTitle', {});
   }
 }

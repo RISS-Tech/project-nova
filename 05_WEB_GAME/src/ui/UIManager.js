@@ -366,6 +366,179 @@ export class UIManager {
         </div>
       </section>
 
+      <!-- =================================================================
+           4. STAGE 1 GAMEPLAY HUD LAYER (Minimal 2.5D Side-Scrolling HUD)
+           ================================================================= -->
+      <section class="screen-layer" id="layer-gameplay">
+        <header class="gameplay-top-bar">
+          <!-- Left: Hull Integrity (HP Bar) + Score -->
+          <div class="gp-stats-panel">
+            <div class="gp-hull-block">
+              <div class="gp-hull-head">
+                <span class="gp-label">HULL INTEGRITY</span>
+                <span class="gp-hp-text" id="gp-hp-text">100%</span>
+              </div>
+              <div class="gp-hp-track">
+                <div class="gp-hp-fill" id="gp-hp-fill" style="width: 100%;"></div>
+              </div>
+            </div>
+
+            <div class="gp-score-box">
+              <span class="gp-label">SCORE</span>
+              <span class="gp-score-value" id="gp-score-value">000000</span>
+            </div>
+          </div>
+
+          <!-- Center: Stage Designation -->
+          <div class="gp-stage-pill">
+            <span class="gp-stage-dot"></span>
+            <span id="gp-stage-text">STAGE 1 // ORBITAL PERIMETER &bull; WAVE 01</span>
+          </div>
+
+          <!-- Right: Auto-Fire Toggle + Return to Hangar + Settings Gear -->
+          <div class="gameplay-top-right">
+            <button class="gp-action-btn" id="btn-autofire" type="button">
+              <span id="autofire-btn-text">AUTO-FIRE: OFF</span>
+            </button>
+            <button class="gp-action-btn gp-btn-hangar" id="btn-return-hangar" type="button">
+              <span>&lsaquo; RETURN TO HANGAR</span>
+            </button>
+            <button class="icon-square-btn gp-settings-btn" id="btn-gameplay-settings" type="button" title="Audio &amp; Settings">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="3.2"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- Active Power-Up Buffs Bar (Top-Left below Hull/Score) -->
+        <div class="gp-buffs-bar" id="gp-buffs-bar">
+          <div class="gp-buff-pill shield" id="buff-pill-shield">
+            <div class="gp-buff-head">
+              <span id="buff-shield-text">SHIELD: 2 HITS</span>
+              <span id="buff-shield-time">10.0s</span>
+            </div>
+            <div class="gp-buff-track">
+              <div class="gp-buff-fill shield" id="buff-shield-fill" style="width: 100%;"></div>
+            </div>
+          </div>
+
+          <div class="gp-buff-pill spread" id="buff-pill-spread">
+            <div class="gp-buff-head">
+              <span>SPREAD LASER</span>
+              <span id="buff-spread-time">10.0s</span>
+            </div>
+            <div class="gp-buff-track">
+              <div class="gp-buff-fill spread" id="buff-spread-fill" style="width: 100%;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Floating Power-Up Pickup Callout -->
+        <div class="gp-pickup-toast" id="gp-pickup-toast">+30 HULL</div>
+
+        <!-- Translucent Sci-Fi Boss Warning Alert Banner (never blocks ship visibility) -->
+        <div class="boss-warning-banner" id="boss-warning-banner">
+          <div class="boss-warning-stripe"></div>
+          <div class="boss-warning-title">&#9888; WARNING // VOID HARBINGER DETECTED &#9888;</div>
+          <div class="boss-warning-sub">CAPITAL-CLASS DREADNOUGHT ENTERING SECTOR &bull; PREPARE FOR ENGAGEMENT</div>
+          <div class="boss-warning-stripe"></div>
+        </div>
+
+        <footer class="gameplay-bottom-bar">
+          <!-- Stage 1 Boss HP Bar (visible once Void Harbinger enters combat) -->
+          <div class="boss-hp-hud" id="boss-hp-hud">
+            <div class="boss-hp-head">
+              <div class="boss-hp-identity">
+                <span class="boss-hp-name" id="boss-hp-name">VOID HARBINGER</span>
+                <span class="boss-phase-badge" id="boss-phase-badge">PHASE 1</span>
+              </div>
+              <span class="boss-hp-pct" id="boss-hp-pct">100%</span>
+            </div>
+            <div class="boss-hp-track">
+              <div class="boss-hp-fill" id="boss-hp-fill" style="width: 100%;"></div>
+            </div>
+          </div>
+
+          <div class="gameplay-hint-pill">
+            <span>WASD / ARROWS / DRAG TO FLY</span>
+            <span class="gp-hint-sep">&bull;</span>
+            <span>SPACE / HOLD TO FIRE</span>
+            <span class="gp-hint-sep">&bull;</span>
+            <span>[F] AUTO-FIRE</span>
+          </div>
+        </footer>
+      </section>
+
+      <!-- =================================================================
+           5. GAME OVER SUMMARY OVERLAY (STAGE 1)
+           ================================================================= -->
+      <section class="screen-layer gameover-layer" id="layer-gameover">
+        <div class="gameover-card">
+          <div class="gameover-eyebrow">HULL INTEGRITY CRITICAL // SIGNAL LOST</div>
+          <h2 class="gameover-title">MISSION FAILED</h2>
+
+          <div class="gameover-stats-grid">
+            <div class="go-stat-box">
+              <span class="go-stat-label">FINAL SCORE</span>
+              <strong class="go-stat-value score" id="go-final-score">000000</strong>
+            </div>
+            <div class="go-stat-box">
+              <span class="go-stat-label">HOSTILES CLEARED</span>
+              <strong class="go-stat-value" id="go-hostiles">0</strong>
+            </div>
+            <div class="go-stat-box">
+              <span class="go-stat-label">WAVE REACHED</span>
+              <strong class="go-stat-value" id="go-wave">WAVE 01</strong>
+            </div>
+          </div>
+
+          <div class="gameover-actions">
+            <button class="go-btn go-btn-retry" id="btn-retry-stage1" type="button">
+              RETRY STAGE 1
+            </button>
+            <button class="go-btn go-btn-hangar" id="btn-go-hangar" type="button">
+              RETURN TO HANGAR
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           6. STAGE 1 CLEAR / VICTORY OVERLAY
+           ================================================================= -->
+      <section class="screen-layer stageclear-layer" id="layer-stage-clear">
+        <div class="stageclear-card">
+          <div class="stageclear-eyebrow">MISSION ACCOMPLISHED // STAGE 1 CLEARED</div>
+          <h2 class="stageclear-title">VOID HARBINGER DESTROYED</h2>
+
+          <div class="gameover-stats-grid">
+            <div class="go-stat-box">
+              <span class="go-stat-label">FINAL SCORE</span>
+              <strong class="go-stat-value score" id="sc-final-score">000000</strong>
+            </div>
+            <div class="go-stat-box">
+              <span class="go-stat-label">HOSTILES CLEARED</span>
+              <strong class="go-stat-value" id="sc-hostiles">0</strong>
+            </div>
+            <div class="go-stat-box">
+              <span class="go-stat-label">BOSS BONUS</span>
+              <strong class="go-stat-value bonus">+2,500</strong>
+            </div>
+          </div>
+
+          <div class="gameover-actions">
+            <button class="go-btn go-btn-retry" id="btn-play-again" type="button">
+              PLAY AGAIN
+            </button>
+            <button class="go-btn go-btn-hangar" id="btn-clear-hangar" type="button">
+              RETURN TO HANGAR
+            </button>
+          </div>
+        </div>
+      </section>
+
       <!-- Energy Portal Warp Flash Veil (Hex Portal -> Hangar transition) -->
       <div class="portal-flash-veil" id="portal-flash-veil"></div>
 
@@ -386,6 +559,40 @@ export class UIManager {
       layerTitle: this.container.querySelector('#layer-title'),
       layerFlythrough: this.container.querySelector('#layer-flythrough'),
       layerHangar: this.container.querySelector('#layer-hangar'),
+      layerGameplay: this.container.querySelector('#layer-gameplay'),
+      layerGameOver: this.container.querySelector('#layer-gameover'),
+      layerStageClear: this.container.querySelector('#layer-stage-clear'),
+      bossWarningBanner: this.container.querySelector('#boss-warning-banner'),
+      bossHpHud: this.container.querySelector('#boss-hp-hud'),
+      bossHpName: this.container.querySelector('#boss-hp-name'),
+      bossPhaseBadge: this.container.querySelector('#boss-phase-badge'),
+      bossHpPct: this.container.querySelector('#boss-hp-pct'),
+      bossHpFill: this.container.querySelector('#boss-hp-fill'),
+      buffPillShield: this.container.querySelector('#buff-pill-shield'),
+      buffShieldText: this.container.querySelector('#buff-shield-text'),
+      buffShieldTime: this.container.querySelector('#buff-shield-time'),
+      buffShieldFill: this.container.querySelector('#buff-shield-fill'),
+      buffPillSpread: this.container.querySelector('#buff-pill-spread'),
+      buffSpreadTime: this.container.querySelector('#buff-spread-time'),
+      buffSpreadFill: this.container.querySelector('#buff-spread-fill'),
+      gpPickupToast: this.container.querySelector('#gp-pickup-toast'),
+      scFinalScore: this.container.querySelector('#sc-final-score'),
+      scHostiles: this.container.querySelector('#sc-hostiles'),
+      btnPlayAgain: this.container.querySelector('#btn-play-again'),
+      btnClearHangar: this.container.querySelector('#btn-clear-hangar'),
+      gpStageText: this.container.querySelector('#gp-stage-text'),
+      gpHpFill: this.container.querySelector('#gp-hp-fill'),
+      gpHpText: this.container.querySelector('#gp-hp-text'),
+      gpScoreValue: this.container.querySelector('#gp-score-value'),
+      btnAutoFire: this.container.querySelector('#btn-autofire'),
+      autoFireBtnText: this.container.querySelector('#autofire-btn-text'),
+      btnReturnHangar: this.container.querySelector('#btn-return-hangar'),
+      btnGameplaySettings: this.container.querySelector('#btn-gameplay-settings'),
+      goFinalScore: this.container.querySelector('#go-final-score'),
+      goHostiles: this.container.querySelector('#go-hostiles'),
+      goWave: this.container.querySelector('#go-wave'),
+      btnRetryStage1: this.container.querySelector('#btn-retry-stage1'),
+      btnGoHangar: this.container.querySelector('#btn-go-hangar'),
       btnStart: this.container.querySelector('#btn-start'),
       btnBack: this.container.querySelector('#btn-back'),
       btnLaunch: this.container.querySelector('#btn-launch'),
@@ -451,6 +658,8 @@ export class UIManager {
       '.icon-square-btn',
       '.ship-card',
       '.btn-confirm-launch',
+      '.gp-action-btn',
+      '.go-btn',
       '.nova-modal-close',
     ].join(', ');
     for (const el of this.container.querySelectorAll(hoverSelectors)) {
@@ -472,6 +681,37 @@ export class UIManager {
       this.gameState.confirmLaunch();
     });
 
+    this.els.btnAutoFire.addEventListener('click', () => {
+      if (this.audio) this.audio.playClick();
+      if (this.callbacks.onToggleAutoFire) this.callbacks.onToggleAutoFire();
+    });
+
+    this.els.btnReturnHangar.addEventListener('click', () => {
+      if (this.audio) this.audio.playClick();
+      if (this.callbacks.onReturnToHangar) this.callbacks.onReturnToHangar();
+    });
+
+    this.els.btnRetryStage1.addEventListener('click', () => {
+      if (this.audio) this.audio.playClick();
+      if (this.callbacks.onRetryStage1) this.callbacks.onRetryStage1();
+    });
+
+    this.els.btnGoHangar.addEventListener('click', () => {
+      if (this.audio) this.audio.playClick();
+      if (this.callbacks.onReturnToHangar) this.callbacks.onReturnToHangar();
+    });
+
+    this.els.btnPlayAgain.addEventListener('click', () => {
+      if (this.audio) this.audio.playClick();
+      if (this.callbacks.onPlayAgain) this.callbacks.onPlayAgain();
+      else if (this.callbacks.onRetryStage1) this.callbacks.onRetryStage1();
+    });
+
+    this.els.btnClearHangar.addEventListener('click', () => {
+      if (this.audio) this.audio.playClick();
+      if (this.callbacks.onReturnToHangar) this.callbacks.onReturnToHangar();
+    });
+
     for (const card of this.els.shipCards) {
       card.addEventListener('click', () => {
         const shipMeta = SHIP_CLASSES[card.dataset.ship];
@@ -489,20 +729,63 @@ export class UIManager {
     const openSettings = () => {
       if (this.audio) this.audio.playHologramOpen('cyan');
       const enabled = this.gameState.audioEnabled;
+      const musicPct = Math.round(this.gameState.musicVolume * 100);
+      const fxPct = Math.round(this.gameState.fxVolume * 100);
+
       this._openModal(
-        'SYSTEM SETTINGS // V1.2',
+        'SYSTEM SETTINGS // AUDIO MIXER',
         `
-          <div class="modal-row"><span>GRAPHICS QUALITY</span><strong style="color:#42ecff;">HIGH (3D WEBGL + BLOOM)</strong></div>
           <div class="modal-row">
             <span>MASTER AUDIO</span>
             <button id="btn-modal-audio-toggle" class="corner-action-btn" type="button" style="color:${enabled ? '#42ecff' : '#ffb300'};">
               ${enabled ? 'ENABLED [ CLICK TO MUTE ]' : 'MUTED [ CLICK TO ENABLE ]'}
             </button>
           </div>
-          <div class="modal-row"><span>CAMERA CONTROLS</span><span>ORBIT DRAG &amp; SCROLL ZOOM + 3D CLICK</span></div>
-          <div class="modal-row"><span>BUILD MILESTONE</span><span>MILESTONE 2 // 3D HANGAR BAY 01</span></div>
+
+          <div class="nova-slider-row">
+            <div class="nova-slider-head">
+              <span>MUSIC VOLUME (BGM)</span>
+              <strong class="nova-slider-val" id="val-music">${musicPct}%</strong>
+            </div>
+            <input
+              id="slider-music"
+              class="nova-range-slider"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value="${musicPct}"
+            />
+          </div>
+
+          <div class="nova-slider-row">
+            <div class="nova-slider-head">
+              <span>FX VOLUME (SFX &amp; AMBIENCE)</span>
+              <strong class="nova-slider-val" id="val-fx">${fxPct}%</strong>
+            </div>
+            <input
+              id="slider-fx"
+              class="nova-range-slider"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value="${fxPct}"
+            />
+          </div>
+
+          <div class="modal-row">
+            <span>BOSS ALERT DIAGNOSTIC</span>
+            <button id="btn-test-boss-warning" class="btn-boss-test" type="button">
+              [ TEST BOSS WARNING ]
+            </button>
+          </div>
+
+          <div class="modal-row"><span>GRAPHICS QUALITY</span><strong style="color:#42ecff;">HIGH (3D WEBGL + BLOOM)</strong></div>
+          <div class="modal-row"><span>BUILD MILESTONE</span><span>STAGE 1 // AUDIO &amp; COMBAT V1.4</span></div>
         `
       );
+
       const toggleBtn = this.container.querySelector('#btn-modal-audio-toggle');
       if (toggleBtn) {
         toggleBtn.addEventListener('click', () => {
@@ -510,10 +793,85 @@ export class UIManager {
           if (next && this.audio) this.audio.playClick();
         });
       }
+
+      const musicSlider = this.container.querySelector('#slider-music');
+      const musicValEl = this.container.querySelector('#val-music');
+      if (musicSlider && musicValEl) {
+        musicSlider.addEventListener('input', () => {
+          const pct = Number(musicSlider.value);
+          musicValEl.textContent = `${pct}%`;
+          this.gameState.setMusicVolume(pct / 100);
+        });
+      }
+
+      const fxSlider = this.container.querySelector('#slider-fx');
+      const fxValEl = this.container.querySelector('#val-fx');
+      if (fxSlider && fxValEl) {
+        fxSlider.addEventListener('input', () => {
+          const pct = Number(fxSlider.value);
+          fxValEl.textContent = `${pct}%`;
+          this.gameState.setFxVolume(pct / 100);
+        });
+        fxSlider.addEventListener('change', () => {
+          if (this.audio) this.audio.playClick();
+        });
+      }
+
+      const testBossBtn = this.container.querySelector('#btn-test-boss-warning');
+      if (testBossBtn) {
+        const isBossPreviewActive = () =>
+          this.audio && this.audio.desiredBgmKey === 'bgm_boss';
+
+        const syncBossBtnLabel = () => {
+          if (isBossPreviewActive()) {
+            testBossBtn.classList.add('firing');
+            testBossBtn.textContent = '[ STOP BOSS PREVIEW ]';
+          } else {
+            testBossBtn.classList.remove('firing');
+            testBossBtn.textContent = '[ TEST BOSS WARNING ]';
+          }
+        };
+        syncBossBtnLabel();
+
+        testBossBtn.addEventListener('click', () => {
+          if (!this.gameState.audioEnabled) {
+            testBossBtn.textContent = '[ MASTER AUDIO MUTED ]';
+            setTimeout(() => syncBossBtnLabel(), 1400);
+            return;
+          }
+          if (!this.audio) return;
+
+          if (isBossPreviewActive()) {
+            // Restore current scene's BGM cleanly with smooth 1.0s crossfade
+            const s = this.gameState.screen;
+            if (s === SCREENS.TITLE) this.audio.playBGM('bgm_title', { fadeSeconds: 1.0 });
+            else if (s === SCREENS.GAMEPLAY) this.audio.playBGM('bgm_stage1', { fadeSeconds: 1.0 });
+            else if (s === SCREENS.GAME_OVER) this.audio.stopBGM(1.0);
+            else this.audio.playBGM('bgm_hangar', { fadeSeconds: 1.0 });
+            syncBossBtnLabel();
+            return;
+          }
+
+          // Trigger full Boss Warning Siren (2.5s) -> 150 BPM Dark Synth Boss BGM!
+          this.audio.triggerBossMusicSequence({
+            fadeOutSeconds: 0.4,
+            warningDurationMs: 2500,
+            bossFadeInSeconds: 1.0,
+          });
+          testBossBtn.classList.add('firing');
+          testBossBtn.textContent = '⚠ SIREN -> BOSS BGM...';
+          setTimeout(() => {
+            if (testBossBtn && isBossPreviewActive()) {
+              testBossBtn.textContent = '[ STOP BOSS PREVIEW ]';
+            }
+          }, 2550);
+        });
+      }
     };
 
     this.els.btnTitleSettings.addEventListener('click', openSettings);
     this.els.btnHangarSettings.addEventListener('click', openSettings);
+    this.els.btnGameplaySettings.addEventListener('click', openSettings);
 
     this.els.btnAudio.addEventListener('click', () => {
       const next = this.gameState.toggleAudio();
@@ -564,6 +922,10 @@ export class UIManager {
     this.gameState.on('assemblyProgress', ({ progress }) => this._updateAssemblyVisuals(progress));
     this.gameState.on('launchConfirmed', () => this._showLaunchToast());
     this.gameState.on('audioChange', () => this._syncAudioUI());
+    this.gameState.on('gameplayStatsChange', () => this._syncGameplayHUD());
+    this.gameState.on('bossChange', () => this._syncBossHUD());
+    this.gameState.on('buffsChange', () => this._syncBuffsHUD());
+    this.gameState.on('pickupToast', ({ type, text }) => this._showPickupToast(type, text));
     this.gameState.on('resetToTitle', () => {
       this._hideLaunchToast();
       this._closeModal();
@@ -580,6 +942,27 @@ export class UIManager {
       'active',
       screen === SCREENS.HANGAR || screen === SCREENS.ASSEMBLING || screen === SCREENS.READY
     );
+    this.els.layerGameplay.classList.toggle(
+      'active',
+      screen === SCREENS.GAMEPLAY || screen === SCREENS.GAME_OVER || screen === SCREENS.STAGE_CLEAR
+    );
+    this.els.layerGameOver.classList.toggle('active', screen === SCREENS.GAME_OVER);
+    this.els.layerStageClear.classList.toggle('active', screen === SCREENS.STAGE_CLEAR);
+
+    if (screen === SCREENS.GAMEPLAY || screen === SCREENS.GAME_OVER || screen === SCREENS.STAGE_CLEAR) {
+      this._hideLaunchToast();
+      this._closeModal();
+      this.hideHoverTooltip();
+      this._syncGameplayHUD();
+      this._syncBossHUD();
+      this._syncBuffsHUD();
+    }
+    if (screen === SCREENS.GAME_OVER) {
+      this._syncGameOverSummary();
+    }
+    if (screen === SCREENS.STAGE_CLEAR) {
+      this._syncStageClearSummary();
+    }
 
     for (const card of this.els.shipCards) {
       card.classList.toggle('selected', card.dataset.ship === selectedShip);
@@ -680,6 +1063,125 @@ export class UIManager {
         el.classList.add('locked-purple');
       }
     }
+  }
+
+  _syncGameplayHUD() {
+    const { hullHp, hullMaxHp, score, waveNumber, autoFire } = this.gameState;
+    const pct = Math.max(0, Math.min(100, Math.round((hullHp / Math.max(1, hullMaxHp)) * 100)));
+
+    if (this.els.gpStageText) {
+      const waveStr = String(Math.max(1, waveNumber)).padStart(2, '0');
+      this.els.gpStageText.textContent = `STAGE 1 // ORBITAL PERIMETER • WAVE ${waveStr}`;
+    }
+    if (this.els.gpHpFill) {
+      this.els.gpHpFill.style.width = `${pct}%`;
+      this.els.gpHpFill.classList.toggle('warn', pct <= 50 && pct > 25);
+      this.els.gpHpFill.classList.toggle('danger', pct <= 25);
+    }
+    if (this.els.gpHpText) {
+      this.els.gpHpText.textContent = `${pct}%`;
+    }
+    if (this.els.gpScoreValue) {
+      this.els.gpScoreValue.textContent = String(Math.floor(score)).padStart(6, '0');
+    }
+    if (this.els.btnAutoFire) {
+      this.els.btnAutoFire.classList.toggle('autofire-on', autoFire);
+    }
+    if (this.els.autoFireBtnText) {
+      this.els.autoFireBtnText.textContent = autoFire ? 'AUTO-FIRE: ON' : 'AUTO-FIRE: OFF';
+    }
+  }
+
+  _syncGameOverSummary() {
+    const { score, enemiesDestroyed, waveNumber } = this.gameState;
+    if (this.els.goFinalScore) {
+      this.els.goFinalScore.textContent = String(Math.floor(score)).padStart(6, '0');
+    }
+    if (this.els.goHostiles) {
+      this.els.goHostiles.textContent = String(enemiesDestroyed || 0);
+    }
+    if (this.els.goWave) {
+      this.els.goWave.textContent = `WAVE ${String(Math.max(1, waveNumber)).padStart(2, '0')}`;
+    }
+  }
+
+  _syncBossHUD() {
+    const { bossWarning, bossActive, bossName, bossHp, bossMaxHp, bossPhase, screen } = this.gameState;
+    const inStage = screen === SCREENS.GAMEPLAY;
+
+    if (this.els.bossWarningBanner) {
+      this.els.bossWarningBanner.classList.toggle('visible', inStage && bossWarning);
+    }
+
+    if (this.els.bossHpHud) {
+      this.els.bossHpHud.classList.toggle('visible', inStage && bossActive);
+      this.els.bossHpHud.classList.toggle('phase2', bossPhase >= 2);
+    }
+
+    if (bossActive) {
+      const pct = Math.max(0, Math.min(100, Math.round((bossHp / Math.max(1, bossMaxHp)) * 100)));
+      if (this.els.bossHpName) this.els.bossHpName.textContent = bossName || 'VOID HARBINGER';
+      if (this.els.bossPhaseBadge) {
+        this.els.bossPhaseBadge.textContent = bossPhase >= 2 ? 'PHASE 2 // ENRAGED' : 'PHASE 1';
+      }
+      if (this.els.bossHpPct) this.els.bossHpPct.textContent = `${pct}%`;
+      if (this.els.bossHpFill) this.els.bossHpFill.style.width = `${pct}%`;
+    }
+  }
+
+  _syncStageClearSummary() {
+    const { score, enemiesDestroyed } = this.gameState;
+    if (this.els.scFinalScore) {
+      this.els.scFinalScore.textContent = String(Math.floor(score)).padStart(6, '0');
+    }
+    if (this.els.scHostiles) {
+      this.els.scHostiles.textContent = String(enemiesDestroyed || 0);
+    }
+  }
+
+  _syncBuffsHUD() {
+    const { buffs, screen } = this.gameState;
+    const inStage = screen === SCREENS.GAMEPLAY;
+
+    const shieldOn = inStage && buffs.shieldHits > 0 && buffs.shieldTime > 0;
+    if (this.els.buffPillShield) {
+      this.els.buffPillShield.classList.toggle('visible', shieldOn);
+    }
+    if (shieldOn) {
+      const hitLabel = buffs.shieldHits === 1 ? '1 HIT' : `${buffs.shieldHits} HITS`;
+      if (this.els.buffShieldText) this.els.buffShieldText.textContent = `SHIELD: ${hitLabel}`;
+      if (this.els.buffShieldTime) this.els.buffShieldTime.textContent = `${buffs.shieldTime.toFixed(1)}s`;
+      if (this.els.buffShieldFill) {
+        const pct = Math.max(0, Math.min(100, (buffs.shieldTime / Math.max(1, buffs.shieldMaxTime)) * 100));
+        this.els.buffShieldFill.style.width = `${pct}%`;
+      }
+    }
+
+    const spreadOn = inStage && buffs.spreadTime > 0;
+    if (this.els.buffPillSpread) {
+      this.els.buffPillSpread.classList.toggle('visible', spreadOn);
+    }
+    if (spreadOn) {
+      if (this.els.buffSpreadTime) this.els.buffSpreadTime.textContent = `${buffs.spreadTime.toFixed(1)}s`;
+      if (this.els.buffSpreadFill) {
+        const pct = Math.max(0, Math.min(100, (buffs.spreadTime / Math.max(1, buffs.spreadMaxTime)) * 100));
+        this.els.buffSpreadFill.style.width = `${pct}%`;
+      }
+    }
+  }
+
+  _showPickupToast(type, text) {
+    const el = this.els.gpPickupToast;
+    if (!el) return;
+    el.textContent = text;
+    el.className = `gp-pickup-toast type-${type || 'HEAL'}`;
+    // Force reflow so rapid consecutive pickups replay the crisp pop-up animation
+    void el.offsetWidth;
+    el.classList.add('show');
+    if (this._pickupTimer) clearTimeout(this._pickupTimer);
+    this._pickupTimer = setTimeout(() => {
+      el.classList.remove('show');
+    }, 1300);
   }
 
   _showLaunchToast() {

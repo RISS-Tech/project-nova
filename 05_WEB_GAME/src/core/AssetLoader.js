@@ -38,6 +38,48 @@ export const ASSET_URLS = Object.freeze({
   SHIP_VELOCITY: './assets/models/ships/Ship_Velocity.glb',
   HANGAR_BAY: './assets/models/environment/Hangar_Bay.glb',
   HANGAR_PROPS: './assets/models/environment/Hangar_Props.glb',
+  ENEMY_SCOUT_DRONE: './assets/models/enemies/ScoutDrone.glb',
+  ENEMY_STRIKER_GUNSHIP: './assets/models/enemies/StrikerGunship.glb',
+  ENEMY_MOUNTED_TURRET: './assets/models/enemies/MountedTurret.glb',
+  BOSS_VOID_HARBINGER: './assets/models/enemies/Boss_VoidHarbinger.glb',
+});
+
+export const BOSS_SPEC = Object.freeze({
+  name: 'VOID HARBINGER',
+  url: ASSET_URLS.BOSS_VOID_HARBINGER,
+  scale: 0.44,
+  maxHp: 2800,
+  score: 2500,
+  hitRadiusX: 4.6,
+  hitRadiusY: 2.9,
+  contactDamage: 28,
+});
+
+export const ENEMY_SPECS = Object.freeze({
+  SCOUT_DRONE: {
+    url: ASSET_URLS.ENEMY_SCOUT_DRONE,
+    scale: 0.86,
+    hitRadius: 1.45,
+    maxHp: 30,
+    score: 100,
+    contactDamage: 16,
+  },
+  STRIKER_GUNSHIP: {
+    url: ASSET_URLS.ENEMY_STRIKER_GUNSHIP,
+    scale: 0.72,
+    hitRadius: 2.15,
+    maxHp: 90,
+    score: 250,
+    contactDamage: 24,
+  },
+  MOUNTED_TURRET: {
+    url: ASSET_URLS.ENEMY_MOUNTED_TURRET,
+    scale: 0.85,
+    hitRadius: 1.95,
+    maxHp: 130,
+    score: 350,
+    contactDamage: 22,
+  },
 });
 
 export class AssetLoader {
@@ -68,6 +110,10 @@ export class AssetLoader {
       this.loadGLB(ASSET_URLS.SHIP_VELOCITY),
       this.loadGLB(ASSET_URLS.HANGAR_BAY),
       this.loadGLB(ASSET_URLS.HANGAR_PROPS),
+      this.loadGLB(ASSET_URLS.ENEMY_SCOUT_DRONE),
+      this.loadGLB(ASSET_URLS.ENEMY_STRIKER_GUNSHIP),
+      this.loadGLB(ASSET_URLS.ENEMY_MOUNTED_TURRET),
+      this.loadGLB(ASSET_URLS.BOSS_VOID_HARBINGER),
     ]);
   }
 
@@ -282,6 +328,7 @@ export class AssetLoader {
     scale = 1.0,
     clippingPlanes = [],
     hideLandingGear = false,
+    centerOnCore = false,
   } = {}) {
     const gltf = this.cache.get(ASSET_URLS.SHIP_VELOCITY);
     if (!gltf) {
@@ -291,10 +338,24 @@ export class AssetLoader {
     const root = new THREE.Group();
     root.name = 'Ship_Velocity_Real';
 
+    const inner = new THREE.Group();
+    inner.name = 'Ship_Velocity_Pivot';
+    if (centerOnCore) {
+      inner.position.set(0, -SHIP_VELOCITY_STATS.coreY, 0);
+    }
+
     const modelClone = gltf.scene.clone(true);
     modelClone.name = 'Ship_Velocity';
     const clonedMaterials = [];
     let landingGearMesh = null;
+
+    const attachments = {
+      fxCore: null,
+      muzzleLeft: null,
+      muzzleRight: null,
+      thrusterLeft: null,
+      thrusterRight: null,
+    };
 
     modelClone.traverse((child) => {
       if (child.name === 'Landing_Gear') {
@@ -302,6 +363,16 @@ export class AssetLoader {
         if (hideLandingGear) {
           child.visible = false;
         }
+      } else if (child.name === 'FX_Core') {
+        attachments.fxCore = child;
+      } else if (child.name === 'Muzzle_Primary_L') {
+        attachments.muzzleLeft = child;
+      } else if (child.name === 'Muzzle_Primary_R') {
+        attachments.muzzleRight = child;
+      } else if (child.name === 'FX_Thruster_L') {
+        attachments.thrusterLeft = child;
+      } else if (child.name === 'FX_Thruster_R') {
+        attachments.thrusterRight = child;
       }
       if (!child.isMesh) return;
 
@@ -361,17 +432,278 @@ export class AssetLoader {
       }
     });
 
-    root.add(modelClone);
+    inner.add(modelClone);
 
     // Attach twin volumetric thruster plumes at calibrated FX_Thruster_L & R
     const thrusterFX = this._createThrusterAssembly();
-    root.add(thrusterFX.group);
+    inner.add(thrusterFX.group);
+
+    root.add(inner);
 
     root.scale.setScalar(scale);
     root.userData.materials = clonedMaterials;
     root.userData.thrusterFX = thrusterFX;
     root.userData.landingGear = landingGearMesh;
     root.userData.modelRoot = modelClone;
+    root.userData.attachments = attachments;
+
+    return root;
+  }
+
+  /**
+   * Instantiates an enemy 3D model ('SCOUT_DRONE' | 'STRIKER_GUNSHIP' | 'MOUNTED_TURRET')
+   * oriented facing Left (-X) toward the player, with independently cloned PBR materials
+   * for per-instance Hit Flash, extracted muzzle nodes, and optional turret aim pivot / debris mount.
+   */
+  createEnemyModel(type, { mountSide = 'bottom' } = {}) {
+    const spec = ENEMY_SPECS[type];
+    if (!spec) {
+      throw new Error(`Unknown enemy type: ${type}`);
+    }
+    const gltf = this.cache.get(spec.url);
+    if (!gltf) {
+      throw new Error(`Enemy GLB (${type}) must be preloaded before instantiation.`);
+    }
+
+    const root = new THREE.Group();
+    root.name = `Enemy_${type}`;
+
+    const modelClone = gltf.scene.clone(true);
+    const clonedMaterials = [];
+    const muzzles = [];
+    const thrusters = [];
+
+    modelClone.traverse((child) => {
+      if (child.name && child.name.startsWith('Muzzle_')) {
+        muzzles.push(child);
+      } else if (child.name && child.name.startsWith('FX_Thruster_')) {
+        thrusters.push(child);
+      }
+      if (!child.isMesh) return;
+
+      child.castShadow = false;
+      child.receiveShadow = true;
+
+      const tuneEnemyMat = (mat) => {
+        const m = mat.clone();
+        m.side = THREE.DoubleSide;
+        if (m.emissive && m.emissive.getHex() !== 0x000000) {
+          m.emissiveIntensity = Math.min(Math.max(m.emissiveIntensity ?? 1.0, 0.9), 1.6);
+        }
+        m.envMapIntensity = 1.05;
+        m.userData.baseEmissiveHex = m.emissive ? m.emissive.getHex() : 0x000000;
+        m.userData.baseEmissiveIntensity = m.emissiveIntensity ?? 0;
+        m.userData.baseColorHex = m.color ? m.color.getHex() : 0xffffff;
+        clonedMaterials.push(m);
+        return m;
+      };
+
+      if (Array.isArray(child.material)) {
+        child.material = child.material.map(tuneEnemyMat);
+      } else if (child.material) {
+        child.material = tuneEnemyMat(child.material);
+      }
+    });
+
+    // Attach subtle warm-orange enemy thruster glow cones facing +X (opposite -X flight)
+    if (thrusters.length > 0) {
+      const jetGeo = new THREE.ConeGeometry(0.24, 1.35, 10, 1, true);
+      jetGeo.rotateZ(-Math.PI / 2); // Tip points +X
+      jetGeo.translate(0.68, 0, 0);
+      const jetMat = new THREE.MeshBasicMaterial({
+        color: 0xff6b2b,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      for (const th of thrusters) {
+        th.add(new THREE.Mesh(jetGeo, jetMat));
+      }
+    }
+
+    let turretAimPivot = null;
+    if (type === 'MOUNTED_TURRET') {
+      // Build a sleek floating station bulkhead slab beneath Turret_Base (Y = -0.85)
+      const slabGroup = this._createTurretStationSlab();
+      modelClone.add(slabGroup);
+
+      // Group Turret_Head + Core_Glow + Muzzles around pivot (0, 0.28, 0) so barrels aim smoothly in XY!
+      turretAimPivot = new THREE.Group();
+      turretAimPivot.name = 'Turret_Aim_Pivot';
+      turretAimPivot.position.set(0, 0.28, 0);
+      modelClone.add(turretAimPivot);
+
+      const moveToAimPivot = [];
+      for (const child of [...modelClone.children]) {
+        if (
+          child.name === 'Turret_Head' ||
+          child.name === 'Core_Glow' ||
+          child.name.startsWith('Muzzle_')
+        ) {
+          moveToAimPivot.push(child);
+        }
+      }
+      for (const obj of moveToAimPivot) {
+        obj.position.y -= 0.28;
+        turretAimPivot.add(obj);
+      }
+
+      // If mounted on top edge of screen, flip upside-down around X (barrels still face -X!)
+      if (mountSide === 'top') {
+        modelClone.rotation.x = Math.PI;
+      }
+    }
+
+    modelClone.scale.setScalar(spec.scale);
+    root.add(modelClone);
+
+    root.userData.enemyType = type;
+    root.userData.materials = clonedMaterials;
+    root.userData.muzzles = muzzles;
+    root.userData.turretAimPivot = turretAimPivot;
+    root.userData.mountSide = mountSide;
+    root.userData.modelClone = modelClone;
+
+    return root;
+  }
+
+  _createTurretStationSlab() {
+    const slab = new THREE.Group();
+    slab.name = 'Station_Debris_Platform';
+
+    const steelMat = new THREE.MeshStandardMaterial({
+      color: 0x1e242e,
+      metalness: 0.72,
+      roughness: 0.42,
+    });
+    const titaniumMat = new THREE.MeshStandardMaterial({
+      color: 0x6f7f8e,
+      metalness: 0.78,
+      roughness: 0.30,
+    });
+    const amberMat = new THREE.MeshStandardMaterial({
+      color: 0xffb300,
+      emissive: 0xffb300,
+      emissiveIntensity: 1.1,
+      roughness: 0.3,
+    });
+
+    const baseHull = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.15, 2.85), steelMat);
+    baseHull.position.set(0.15, -1.42, 0);
+    slab.add(baseHull);
+
+    const trimPlate = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.24, 3.05), titaniumMat);
+    trimPlate.position.set(0.15, -0.92, 0);
+    slab.add(trimPlate);
+
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.12, 2.95), amberMat);
+    stripe.position.set(0.15, -1.45, 0);
+    slab.add(stripe);
+
+    return slab;
+  }
+
+  /**
+   * Instantiates Boss_VoidHarbinger.glb facing Left (-X) toward the player at imposing scale,
+   * with independently cloned PBR materials (supporting Hit Flash & Phase 2 Enraged glow),
+   * triple rear thruster cones, and extracted Muzzle_Main / Railgun / Side / FX_Core nodes.
+   */
+  createBossModel() {
+    const gltf = this.cache.get(ASSET_URLS.BOSS_VOID_HARBINGER);
+    if (!gltf) {
+      throw new Error('Boss_VoidHarbinger.glb must be preloaded before instantiation.');
+    }
+
+    const root = new THREE.Group();
+    root.name = 'Boss_VoidHarbinger_Root';
+
+    const modelClone = gltf.scene.clone(true);
+    const clonedMaterials = [];
+    const coreMaterials = [];
+    const thrusters = [];
+    const muzzles = {
+      main: null,
+      railgunL: null,
+      railgunR: null,
+      sideL: null,
+      sideR: null,
+      core: null,
+    };
+
+    modelClone.traverse((child) => {
+      if (child.name === 'Muzzle_Main') muzzles.main = child;
+      else if (child.name === 'Muzzle_Railgun_L') muzzles.railgunL = child;
+      else if (child.name === 'Muzzle_Railgun_R') muzzles.railgunR = child;
+      else if (child.name === 'Muzzle_Side_L') muzzles.sideL = child;
+      else if (child.name === 'Muzzle_Side_R') muzzles.sideR = child;
+      else if (child.name === 'FX_Core') muzzles.core = child;
+      else if (child.name && child.name.startsWith('FX_Thruster_')) thrusters.push(child);
+
+      if (!child.isMesh) return;
+      child.castShadow = false;
+      child.receiveShadow = true;
+
+      const isCoreMesh = child.name === 'Core_Glow';
+
+      const tuneBossMat = (mat) => {
+        const m = mat.clone();
+        m.side = THREE.DoubleSide;
+        if (m.emissive && m.emissive.getHex() !== 0x000000) {
+          m.emissiveIntensity = Math.min(Math.max(m.emissiveIntensity ?? 1.0, 1.0), 1.65);
+        }
+        m.envMapIntensity = 1.15;
+        m.userData.baseEmissiveHex = m.emissive ? m.emissive.getHex() : 0x000000;
+        m.userData.baseEmissiveIntensity = m.emissiveIntensity ?? 0;
+        m.userData.isCoreOrEmissive = isCoreMesh || (m.emissive && m.emissive.getHex() !== 0x000000);
+        clonedMaterials.push(m);
+        if (m.userData.isCoreOrEmissive) coreMaterials.push(m);
+        return m;
+      };
+
+      if (Array.isArray(child.material)) {
+        child.material = child.material.map(tuneBossMat);
+      } else if (child.material) {
+        child.material = tuneBossMat(child.material);
+      }
+    });
+
+    // Attach imposing crimson-orange dreadnought thruster exhaust cones pointing +X
+    const thrusterMeshes = [];
+    if (thrusters.length > 0) {
+      const mainJetGeo = new THREE.ConeGeometry(1.15, 5.4, 14, 1, true);
+      mainJetGeo.rotateZ(-Math.PI / 2);
+      mainJetGeo.translate(2.7, 0, 0);
+
+      const sideJetGeo = new THREE.ConeGeometry(0.75, 3.8, 12, 1, true);
+      sideJetGeo.rotateZ(-Math.PI / 2);
+      sideJetGeo.translate(1.9, 0, 0);
+
+      for (const th of thrusters) {
+        const isMain = th.name === 'FX_Thruster_Main';
+        const jetMat = new THREE.MeshBasicMaterial({
+          color: isMain ? 0xff5a1f : 0xff8c24,
+          transparent: true,
+          opacity: 0.72,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        });
+        const mesh = new THREE.Mesh(isMain ? mainJetGeo : sideJetGeo, jetMat);
+        th.add(mesh);
+        thrusterMeshes.push({ mesh, mat: jetMat });
+      }
+    }
+
+    modelClone.scale.setScalar(BOSS_SPEC.scale);
+    root.add(modelClone);
+
+    root.userData.materials = clonedMaterials;
+    root.userData.coreMaterials = coreMaterials;
+    root.userData.muzzles = muzzles;
+    root.userData.thrusterMeshes = thrusterMeshes;
+    root.userData.modelClone = modelClone;
 
     return root;
   }

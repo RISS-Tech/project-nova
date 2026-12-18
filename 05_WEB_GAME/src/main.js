@@ -20,6 +20,7 @@ import { AssetLoader } from './core/AssetLoader.js';
 import { AudioManager } from './core/AudioManager.js';
 import { TitleScene } from './scenes/TitleScene.js';
 import { HangarScene } from './scenes/HangarScene.js';
+import { GameplayScene } from './scenes/GameplayScene.js';
 import { UIManager } from './ui/UIManager.js';
 
 // Strict interior camera clamp bounds inside Hangar_Bay (24m x 18m x 9.5m)
@@ -43,7 +44,11 @@ class ProjectNovaApp {
 
     this.gameState = new GameState();
     this.assetLoader = new AssetLoader();
-    this.audio = new AudioManager({ enabled: this.gameState.audioEnabled });
+    this.audio = new AudioManager({
+      enabled: this.gameState.audioEnabled,
+      musicVolume: this.gameState.musicVolume,
+      fxVolume: this.gameState.fxVolume,
+    });
 
     // Renderer with ACESFilmic ToneMapping & localClippingEnabled for Nano-Assembly scan
     this.renderer = new THREE.WebGLRenderer({
@@ -72,10 +77,21 @@ class ProjectNovaApp {
     // Camera configured for crisp 16:9 framing (48° in deep space, widens smoothly to 58° in Hangar)
     this.camera = new THREE.PerspectiveCamera(TITLE_FOV, window.innerWidth / window.innerHeight, 0.1, 450);
 
-    // Build Scenes (HangarScene at World (0,0,0), TitleScene at Z = +56)
+    // Build Scenes (HangarScene at World (0,0,0), TitleScene at Z = +56, GameplayScene for Stage 1)
     this.titleScene = new TitleScene(this.world, this.assetLoader);
     this.hangarScene = new HangarScene(this.world, this.assetLoader);
     this.hangarScene.group.visible = false;
+    this.gameplayScene = new GameplayScene(this.world, this.assetLoader, this.audio, {
+      onScore: (pts, destroyed) => this.gameState.addScore(pts, destroyed),
+      onPlayerDamage: (dmg) => this.gameState.damagePlayer(dmg),
+      onPlayerHeal: (amount) => this.gameState.healPlayer(amount),
+      onBuffsChange: (buffs) => this.gameState.setBuffs(buffs),
+      onPickupToast: (type, text) => this.gameState.emitPickupToast(type, text),
+      onWaveChange: (wave) => this.gameState.setWaveNumber(wave),
+      onBossWarning: (active) => this.gameState.setBossWarning(active),
+      onBossStatus: (status) => this.gameState.setBossStatus(status),
+      onStageClear: (bonus) => this.gameState.triggerStageClear(bonus),
+    });
 
     const tz = this.titleScene.zoneOffsetZ;
     this.titleCamPos = new THREE.Vector3(0, 1.85, tz + 18.6);
@@ -150,17 +166,35 @@ class ProjectNovaApp {
 
     this.launchPulse = 0;
 
+    // Brief Launch Surge Transition (Hangar CONFIRM & LAUNCH -> Stage 1 GameplayScene)
+    this.launchTransition = {
+      active: false,
+      elapsed: 0,
+      duration: 0.95,
+      swapAt: 0.62,
+      swapped: false,
+    };
+
     // UI Manager
     this.ui = new UIManager(this.uiContainer, this.gameState, {
       audio: this.audio,
       onStart: () => this.startFlyThrough(),
       onBack: () => this.returnToTitle(),
       onSelectShip: (shipId) => this.selectShipInHangar(shipId),
+      onReturnToHangar: () => this.returnToHangarFromGameplay(),
+      onRetryStage1: () => this.retryStage1(),
+      onPlayAgain: () => this.retryStage1(),
+      onToggleAutoFire: () => this.toggleGameplayAutoFire(),
     });
 
-    // Connect GameState lifecycle events to AudioManager
+    // Connect GameState lifecycle events to AudioManager (Master Mute, Sliders, Ambience & 4-Track BGM)
     this.gameState.on('audioChange', ({ enabled }) => {
       this.audio.setEnabled(enabled);
+    });
+
+    this.gameState.on('volumeChange', ({ musicVolume, fxVolume }) => {
+      this.audio.setMusicVolume(musicVolume);
+      this.audio.setFxVolume(fxVolume);
     });
 
     this.gameState.on('screenChange', ({ prevScreen, screen }) => {
@@ -172,15 +206,43 @@ class ProjectNovaApp {
       if (prevScreen === SCREENS.ASSEMBLING && screen === SCREENS.READY) {
         this.audio.playAssemblyComplete();
       }
+      if (screen === SCREENS.GAME_OVER || screen === SCREENS.STAGE_CLEAR) {
+        this.canvas.style.cursor = 'default';
+        this.gameplayScene.keys.clear();
+        this.gameplayScene.onPointerUp();
+      }
+
+      // Automatic 1.0s Crossfade BGM Switching by Scene (MP3 Override -> Procedural SynthBGM)
+      if (screen === SCREENS.TITLE) {
+        this.audio.playBGM('bgm_title', { fadeSeconds: 1.0 });
+      } else if (screen === SCREENS.FLY_THROUGH) {
+        this.audio.stopBGM(0.8);
+      } else if (inHangar) {
+        this.audio.playBGM('bgm_hangar', { fadeSeconds: 1.0 });
+      } else if (screen === SCREENS.GAMEPLAY) {
+        this.audio.playBGM('bgm_stage1', { fadeSeconds: 1.0 });
+      } else if (screen === SCREENS.GAME_OVER || screen === SCREENS.STAGE_CLEAR) {
+        this.audio.stopBGM(1.4);
+      }
     });
+
+    // Queue Title BGM immediately (starts smoothly on first user interaction via Autoplay Unlock)
+    this.audio.playBGM('bgm_title', { fadeSeconds: 1.0 });
 
     this.gameState.on('assemblyProgress', ({ progress }) => {
       this.audio.updateAssemblyProgress(progress);
     });
 
     this.gameState.on('launchConfirmed', () => {
+      if (this.launchTransition.active) return;
       this.launchPulse = 1.0;
       this.audio.playLaunchIgnition();
+      this.controls.enabled = false;
+      this.shipDrag.active = false;
+      this.ui.hideHoverTooltip();
+      this.launchTransition.active = true;
+      this.launchTransition.elapsed = 0;
+      this.launchTransition.swapped = false;
     });
 
     // Timing
@@ -197,6 +259,7 @@ class ProjectNovaApp {
       this.titleScene.initHeroShip();
       this.hangarScene.initAssets();
       this.hangarScene.hideAll();
+      this.gameplayScene.initAssets();
       this.ui.hideLoader();
       this._animate();
     } catch (err) {
@@ -279,6 +342,8 @@ class ProjectNovaApp {
   returnToTitle() {
     this.flyThrough.active = false;
     this.flyThrough.swappedToHangar = false;
+    this.launchTransition.active = false;
+    this.launchTransition.swapped = false;
     this.shipDrag.active = false;
     this.controls.enabled = false;
     this.ui.hideHoverTooltip();
@@ -288,6 +353,7 @@ class ProjectNovaApp {
     this._lastHoveredId = null;
     this.canvas.style.cursor = 'default';
 
+    this.gameplayScene.exit();
     this.hangarScene.hideAll();
     this.hangarScene.group.visible = false;
 
@@ -298,6 +364,84 @@ class ProjectNovaApp {
     this.camera.position.copy(this.titleCamPos);
     this.camera.lookAt(this.titleCamLook);
     this.gameState.resetToTitle();
+  }
+
+  enterGameplay() {
+    this.flyThrough.active = false;
+    this.shipDrag.active = false;
+    this.controls.enabled = false;
+    this.ui.hideHoverTooltip();
+    this._lastHoveredId = null;
+    this.canvas.style.cursor = 'crosshair';
+
+    this.titleScene.group.visible = false;
+    this.hangarScene.group.visible = false;
+
+    this.camera.fov = this.gameplayScene.cameraFov;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.copy(this.gameplayScene.cameraBasePos);
+    this.camera.lookAt(this.gameplayScene.cameraBaseLook);
+
+    this.gameplayScene.enter(this.camera, this.gameState.autoFire);
+    this.gameState.enterGameplay();
+  }
+
+  returnToHangarFromGameplay() {
+    this.launchTransition.active = false;
+    this.launchTransition.swapped = false;
+    this.gameplayScene.exit();
+    this.ui.setPortalFlash(0);
+    this.shipDrag.active = false;
+    this._lastHoveredId = null;
+    this.canvas.style.cursor = 'grab';
+
+    this.titleScene.group.visible = false;
+    this.hangarScene.group.visible = true;
+
+    this.camera.fov = HANGAR_FOV;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.copy(this.hangarCamPos);
+    this.controls.target.copy(this.hangarCamLook);
+    this.controls.enabled = true;
+    this.controls.update();
+
+    this.gameState.returnToHangar();
+  }
+
+  toggleGameplayAutoFire() {
+    const next = this.gameState.toggleAutoFire();
+    this.gameplayScene.setAutoFire(next);
+  }
+
+  retryStage1() {
+    this.launchTransition.active = false;
+    this.launchTransition.swapped = false;
+    this.ui.setPortalFlash(0);
+    this.enterGameplay();
+  }
+
+  _updateLaunchTransition(dt) {
+    const lt = this.launchTransition;
+    lt.elapsed += dt;
+
+    if (!lt.swapped) {
+      const flashIn = THREE.MathUtils.smoothstep(lt.elapsed, 0.14, lt.swapAt);
+      this.ui.setPortalFlash(flashIn * 0.94);
+
+      if (lt.elapsed >= lt.swapAt) {
+        lt.swapped = true;
+        this.enterGameplay();
+      }
+    } else {
+      const fadeP = Math.min(1, (lt.elapsed - lt.swapAt) / (lt.duration - lt.swapAt));
+      const flashOut = 1 - THREE.MathUtils.smoothstep(fadeP, 0.0, 1.0);
+      this.ui.setPortalFlash(flashOut * 0.94);
+
+      if (lt.elapsed >= lt.duration) {
+        lt.active = false;
+        this.ui.setPortalFlash(0);
+      }
+    }
   }
 
   _updateFlyThrough(dt, elapsed) {
@@ -547,6 +691,32 @@ class ProjectNovaApp {
       this.renderer.setSize(w, h);
       this.composer.setSize(w, h);
       this.bloomPass.setSize(w, h);
+      this.gameplayScene.updateViewportBounds(this.camera);
+    });
+
+    // Keyboard controls for Stage 1 Horizontal Gameplay (WASD, Arrows, Spacebar, F for Auto-Fire)
+    window.addEventListener('keydown', (e) => {
+      if (this.gameState.screen !== SCREENS.GAMEPLAY) return;
+      if (
+        e.code === 'Space' ||
+        e.code === 'ArrowUp' ||
+        e.code === 'ArrowDown' ||
+        e.code === 'ArrowLeft' ||
+        e.code === 'ArrowRight'
+      ) {
+        e.preventDefault();
+      }
+      if (e.code === 'KeyF' && !e.repeat) {
+        this.audio.playClick();
+        this.toggleGameplayAutoFire();
+        return;
+      }
+      this.gameplayScene.onKeyDown(e.code);
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (this.gameState.screen !== SCREENS.GAMEPLAY) return;
+      this.gameplayScene.onKeyUp(e.code);
     });
 
     const updateNormalizedPointer = (clientX, clientY) => {
@@ -562,6 +732,17 @@ class ProjectNovaApp {
     window.addEventListener('pointermove', (e) => {
       updateNormalizedPointer(e.clientX, e.clientY);
       this.pointer.overCanvas = e.target === this.canvas;
+
+      if (this.gameState.screen === SCREENS.GAMEPLAY) {
+        this.gameplayScene.onPointerMove(
+          e.clientX,
+          e.clientY,
+          this.camera,
+          this.pointer.isPointerDown,
+          e.pointerType === 'touch'
+        );
+        return;
+      }
 
       // Drag-to-Rotate Ship_Velocity smoothly 360° around Y while OrbitControls is paused
       if (this.shipDrag.active && this._isInHangar()) {
@@ -586,6 +767,16 @@ class ProjectNovaApp {
         this.pointer.downY = e.clientY;
         this.pointer.overCanvas = true;
         updateNormalizedPointer(e.clientX, e.clientY);
+
+        if (this.gameState.screen === SCREENS.GAMEPLAY) {
+          this.gameplayScene.onPointerDown(
+            e.clientX,
+            e.clientY,
+            this.camera,
+            e.pointerType === 'touch'
+          );
+          return;
+        }
 
         if (this._isInHangar()) {
           // Check if user pressed directly on Ship_Velocity -> pause OrbitControls & start 360° Ship drag
@@ -614,6 +805,11 @@ class ProjectNovaApp {
       const wasShipDrag = this.shipDrag.active;
       this.pointer.isPointerDown = false;
       this.shipDrag.active = false;
+
+      if (this.gameState.screen === SCREENS.GAMEPLAY) {
+        this.gameplayScene.onPointerUp();
+        return;
+      }
 
       // Always restore OrbitControls cleanly when releasing inside Hangar
       if (this._isInHangar()) {
@@ -645,7 +841,10 @@ class ProjectNovaApp {
 
     window.addEventListener('pointerup', (e) => releasePointer(e, true));
     window.addEventListener('pointercancel', (e) => releasePointer(e, false));
-    window.addEventListener('blur', () => releasePointer(null, false));
+    window.addEventListener('blur', () => {
+      this.gameplayScene.keys.clear();
+      releasePointer(null, false);
+    });
 
     window.addEventListener(
       'touchmove',
@@ -666,13 +865,20 @@ class ProjectNovaApp {
 
     const screen = this.gameState.screen;
 
+    // 0. Update brief Launch Surge transition (Hangar -> Stage 1 Gameplay)
+    if (this.launchTransition.active) {
+      this._updateLaunchTransition(dt);
+    }
+
     // 1. Update Title Space World & Airlock Gate when visible
     if (this.titleScene.group.visible) {
       this.titleScene.update(dt, this.totalTime, screen === SCREENS.TITLE);
     }
 
     // 2. Update Camera depending on current state
-    if (screen === SCREENS.TITLE) {
+    if (screen === SCREENS.GAMEPLAY || screen === SCREENS.GAME_OVER || screen === SCREENS.STAGE_CLEAR) {
+      this.gameplayScene.update(dt, this.totalTime, this.camera);
+    } else if (screen === SCREENS.TITLE) {
       const targetCamX = this.titleCamPos.x + this.titleScene.smoothPointer.x * 0.75;
       const targetCamY = this.titleCamPos.y - this.titleScene.smoothPointer.y * 0.4;
       const damp = 1 - Math.exp(-dt * 4);

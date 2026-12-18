@@ -1,18 +1,36 @@
 /**
  * AudioManager.js
- * Procedural Web Audio API Sci-Fi Sound Engine for PROJECT NOVA.
+ * Hybrid Web Audio API Sound Engine for PROJECT NOVA.
  * Features:
  *  - Automatic Browser Autoplay Policy unlock on first user interaction
- *  - Click-free smooth GainNode fades on Mute/Unmute and scene transitions
- *  - Synthesized Sci-Fi SFX: UI Hover, UI Click, Hologram Open, Locked Beep,
- *    Start/Portal Warp Fly-Through, Hangar Reactor Ambience, Nano-Assembly Scan/Weld,
- *    Assembly Complete Chime, and Confirm & Launch Afterburner Ignition
- *  - Ready-to-use external BGM (.mp3 / .ogg) loader & crossfade player for future tracks
+ *  - Independent MUSIC (bgmGain) and FX (sfxGain + ambienceGain) volume controls + Master Mute
+ *  - 4-Track Looped BGM Player (bgm_title, bgm_hangar, bgm_stage1, bgm_boss) with 1.2s Crossfade
+ *    and silent Graceful Fallback when .mp3 files are not yet placed in public/assets/audio/bgm/
+ *  - Synthesized Sci-Fi SFX: UI Hover/Click, Hologram Open, Locked Beep, Start Warp,
+ *    Hangar Ambience, Nano-Assembly, Launch Ignition, Primary Laser, Combat Hit/Explosion/Damage,
+ *    and 2.5s Boss Warning Siren + Sub-Drop with triggerBossMusicSequence()
  */
 
+import { SynthBGM } from './SynthBGM.js';
+
+export const BGM_TRACKS = Object.freeze({
+  bgm_title: './assets/audio/bgm/bgm_title.mp3',
+  bgm_hangar: './assets/audio/bgm/bgm_hangar.mp3',
+  bgm_stage1: './assets/audio/bgm/bgm_stage1.mp3',
+  bgm_boss: './assets/audio/bgm/bgm_boss.mp3',
+});
+
+function clamp01(val, fallback = 0.7) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(1, n));
+}
+
 export class AudioManager {
-  constructor({ enabled = true } = {}) {
+  constructor({ enabled = true, musicVolume = 0.7, fxVolume = 0.8 } = {}) {
     this.enabled = Boolean(enabled);
+    this.musicVolume = clamp01(musicVolume, 0.7);
+    this.fxVolume = clamp01(fxVolume, 0.8);
     this.ctx = null;
     this.unlocked = false;
 
@@ -20,6 +38,7 @@ export class AudioManager {
     this.masterGain = null;
     this.sfxGain = null;
     this.ambienceGain = null;
+    this.fxAmbienceBus = null;
     this.bgmGain = null;
     this.compressor = null;
     this.noiseBuffer = null;
@@ -32,12 +51,24 @@ export class AudioManager {
     this.assemblyNodes = null;
     this._assemblySparkTimer = null;
 
-    // Future external BGM (.mp3 / .ogg) registry
+    // 4-Track External BGM (.mp3) Override + Procedural Synthwave Fallback (SynthBGM)
     this.bgmBuffers = new Map();
-    this.currentBgm = null;
+    this.bgmLoadState = new Map(); // 'loading' | 'ready' | 'missing'
+    this.bgmLoadPromises = new Map();
+    this.currentBgm = null; // { key, src, gain }
+    this.desiredBgmKey = null;
+    this.desiredBgmFade = 1.0;
+    this._bossSeqTimer = null;
+    this.synthBgm = new SynthBGM(
+      () => this.ctx,
+      () => this.bgmGain
+    );
 
-    // Debounce timers so rapid hovers never clip or spam
+    // Debounce timers so rapid hovers / rapid laser shots / multi-hits never clip or sound harsh
     this._lastHoverTime = 0;
+    this._lastLaserTime = 0;
+    this._lastEnemyHitTime = 0;
+    this._lastExplosionTime = 0;
 
     this._bindUnlockListeners();
   }
@@ -79,20 +110,24 @@ export class AudioManager {
 
     // Master volume bus (smoothly ramped on mute/unmute)
     this.masterGain = ctx.createGain();
-    this.masterGain.gain.value = this.enabled ? 0.85 : 0.0;
+    this.masterGain.gain.value = this.enabled ? 0.88 : 0.0;
 
-    // Dedicated sub-buses
+    // Dedicated sub-buses controlled by independent FX and MUSIC sliders
     this.sfxGain = ctx.createGain();
-    this.sfxGain.gain.value = 0.80;
+    this.sfxGain.gain.value = this.fxVolume * 0.90;
 
     this.ambienceGain = ctx.createGain();
     this.ambienceGain.gain.value = 0.0;
 
+    this.fxAmbienceBus = ctx.createGain();
+    this.fxAmbienceBus.gain.value = this.fxVolume;
+
     this.bgmGain = ctx.createGain();
-    this.bgmGain.gain.value = 0.42;
+    this.bgmGain.gain.value = this.musicVolume * 0.65;
 
     this.sfxGain.connect(this.masterGain);
-    this.ambienceGain.connect(this.masterGain);
+    this.ambienceGain.connect(this.fxAmbienceBus);
+    this.fxAmbienceBus.connect(this.masterGain);
     this.bgmGain.connect(this.masterGain);
     this.masterGain.connect(this.compressor);
     this.compressor.connect(ctx.destination);
@@ -134,6 +169,10 @@ export class AudioManager {
       if (this.hangarAmbienceDesired && this.enabled) {
         this._startHangarAmbienceNodes();
       }
+      // Start queued BGM smoothly as soon as browser AudioContext unlocks
+      if (this.desiredBgmKey && this.enabled) {
+        this.playBGM(this.desiredBgmKey, { fadeSeconds: this.desiredBgmFade });
+      }
     };
 
     if (ctx.state === 'suspended') {
@@ -163,7 +202,7 @@ export class AudioManager {
 
     const now = this.ctx.currentTime;
     this.masterGain.gain.cancelScheduledValues(now);
-    this.masterGain.gain.setTargetAtTime(this.enabled ? 0.85 : 0.0, now, 0.045);
+    this.masterGain.gain.setTargetAtTime(this.enabled ? 0.88 : 0.0, now, 0.045);
 
     if (this.enabled) {
       if (this.ctx.state === 'suspended') {
@@ -172,8 +211,44 @@ export class AudioManager {
       if (this.hangarAmbienceDesired) {
         this._startHangarAmbienceNodes();
       }
+      if (this.desiredBgmKey && this.getActiveBgmKey() !== this.desiredBgmKey) {
+        this.playBGM(this.desiredBgmKey, { fadeSeconds: 0.9 });
+      }
     } else {
       this.setAssemblyLoop(false);
+    }
+  }
+
+  getActiveBgmKey() {
+    if (this.currentBgm) return this.currentBgm.key;
+    return this.synthBgm ? this.synthBgm.getActiveKey() : null;
+  }
+
+  /**
+   * Controls BGM soundtrack bus volume independently (0.0 .. 1.0).
+   */
+  setMusicVolume(volume01) {
+    this.musicVolume = clamp01(volume01, 0.7);
+    if (!this.ctx || !this.bgmGain) return;
+    const now = this.ctx.currentTime;
+    this.bgmGain.gain.cancelScheduledValues(now);
+    this.bgmGain.gain.setTargetAtTime(this.musicVolume * 0.65, now, 0.025);
+  }
+
+  /**
+   * Controls SFX + Hangar Ambience buses independently (0.0 .. 1.0).
+   */
+  setFxVolume(volume01) {
+    this.fxVolume = clamp01(volume01, 0.8);
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.sfxGain) {
+      this.sfxGain.gain.cancelScheduledValues(now);
+      this.sfxGain.gain.setTargetAtTime(this.fxVolume * 0.90, now, 0.025);
+    }
+    if (this.fxAmbienceBus) {
+      this.fxAmbienceBus.gain.cancelScheduledValues(now);
+      this.fxAmbienceBus.gain.setTargetAtTime(this.fxVolume, now, 0.025);
     }
   }
 
@@ -742,55 +817,678 @@ export class AudioManager {
     });
   }
 
-  // ===========================================================================
-  // 6. Future External BGM (.mp3 / .ogg) Loader & Crossfade Player
-  // ===========================================================================
-
-  async loadBGM(trackKey, url) {
-    const ctx = this._ensureContext();
-    if (!ctx) return null;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Failed to fetch BGM (${res.status}): ${url}`);
-    const arrayBuffer = await res.arrayBuffer();
-    const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
-    this.bgmBuffers.set(trackKey, audioBuffer);
-    return audioBuffer;
-  }
-
-  playBGM(trackKey, { loop = true, fadeSeconds = 1.4, volume = 0.42 } = {}) {
-    if (!this.bgmBuffers.has(trackKey)) return;
+  /**
+   * Compact, warm, non-fatiguing Sci-Fi twin-laser shot for rapid-fire Stage 1 Gameplay.
+   */
+  playLaserShot() {
     if (!this._canPlay()) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastLaserTime < 65) return;
+    this._lastLaserTime = nowMs;
 
     const ctx = this.ctx;
     const t = ctx.currentTime;
-    this.stopBGM(fadeSeconds * 0.6);
+    const pitchJitter = 0.96 + Math.random() * 0.08;
 
-    const src = ctx.createBufferSource();
-    src.buffer = this.bgmBuffers.get(trackKey);
-    src.loop = loop;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2200, t);
+    lp.frequency.exponentialRampToValueAtTime(680, t + 0.07);
+    lp.connect(this.sfxGain);
 
-    const trackGain = ctx.createGain();
-    trackGain.gain.setValueAtTime(0.0001, t);
-    trackGain.gain.linearRampToValueAtTime(volume, t + fadeSeconds);
+    // Crisp warm primary laser chirp
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1120 * pitchJitter, t);
+    osc.frequency.exponentialRampToValueAtTime(290 * pitchJitter, t + 0.068);
 
-    src.connect(trackGain);
-    trackGain.connect(this.bgmGain);
-    src.start(t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.058, t + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.072);
 
-    this.currentBgm = { key: trackKey, src, gain: trackGain };
+    osc.connect(gain);
+    gain.connect(lp);
+    osc.start(t);
+    osc.stop(t + 0.078);
+
+    // Subtle soft harmonic punch
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(420 * pitchJitter, t);
+    sub.frequency.exponentialRampToValueAtTime(140 * pitchJitter, t + 0.05);
+    subGain.gain.setValueAtTime(0.0001, t);
+    subGain.gain.linearRampToValueAtTime(0.036, t + 0.005);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+
+    sub.connect(subGain);
+    subGain.connect(lp);
+    sub.start(t);
+    sub.stop(t + 0.062);
   }
 
-  stopBGM(fadeSeconds = 1.0) {
+  /**
+   * Short, light metallic armor-impact ping when player lasers strike an enemy.
+   */
+  playEnemyHit() {
+    if (!this._canPlay()) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastEnemyHitTime < 42) return;
+    this._lastEnemyHitTime = nowMs;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const jitter = 0.94 + Math.random() * 0.14;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1450 * jitter, t);
+    bp.Q.value = 2.0;
+    bp.connect(this.sfxGain);
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(660 * jitter, t);
+    osc.frequency.exponentialRampToValueAtTime(210 * jitter, t + 0.05);
+
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.065, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.058);
+
+    osc.connect(g);
+    g.connect(bp);
+    osc.start(t);
+    osc.stop(t + 0.065);
+  }
+
+  /**
+   * Deep, controlled Sci-Fi explosion boom with soft plasma debris crackle (never clips).
+   */
+  playEnemyExplosion(scale = 1.0) {
+    if (!this._canPlay()) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastExplosionTime < 55) return;
+    this._lastExplosionTime = nowMs;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const s = Math.max(0.75, Math.min(1.35, scale));
+
+    // Layer A: Deep punchy sub-bass shockwave
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(125 / s, t);
+    sub.frequency.exponentialRampToValueAtTime(32, t + 0.34 * s);
+
+    subGain.gain.setValueAtTime(0.0001, t);
+    subGain.gain.linearRampToValueAtTime(0.20, t + 0.012);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.38 * s);
+
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 0.42 * s);
+
+    // Layer B: Lowpass-filtered pink-noise plasma burst
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.Q.value = 1.6;
+      lp.frequency.setValueAtTime(1280, t);
+      lp.frequency.exponentialRampToValueAtTime(160, t + 0.42 * s);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0001, t);
+      nGain.gain.linearRampToValueAtTime(0.17, t + 0.015);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.46 * s);
+
+      noise.connect(lp);
+      lp.connect(nGain);
+      nGain.connect(this.sfxGain);
+      noise.start(t, Math.random() * 1.1, 0.52 * s);
+    }
+  }
+
+  /**
+   * Urgent hull/shield damage warning thump + descending alert pulse when player takes damage.
+   */
+  playPlayerHit() {
+    if (!this._canPlay()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    // Layer A: Heavy metallic hull thud
+    const thud = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thud.type = 'sawtooth';
+    thud.frequency.setValueAtTime(165, t);
+    thud.frequency.exponentialRampToValueAtTime(48, t + 0.22);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(620, t);
+    lp.frequency.exponentialRampToValueAtTime(140, t + 0.24);
+
+    thudGain.gain.setValueAtTime(0.0001, t);
+    thudGain.gain.linearRampToValueAtTime(0.18, t + 0.01);
+    thudGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+
+    thud.connect(lp);
+    lp.connect(thudGain);
+    thudGain.connect(this.sfxGain);
+    thud.start(t);
+    thud.stop(t + 0.28);
+
+    // Layer B: Dual-tone shield-breach warning beep
+    [520, 360].forEach((freq, idx) => {
+      const st = t + idx * 0.075;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, st);
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.linearRampToValueAtTime(0.078, st + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.095);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(st);
+      osc.stop(st + 0.11);
+    });
+  }
+
+  // ===========================================================================
+  // 6. Boss Warning Siren (~2.5s Sci-Fi Klaxon + Sub-Drop) & Boss Music Sequence
+  // ===========================================================================
+
+  /**
+   * Synthesized 2.5-second Sci-Fi Boss Warning Alarm (3 Klaxon pulses + deep Sub-Drop).
+   */
+  playBossWarning() {
+    this.unlock();
+    if (!this._canPlay()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    // Layer A: 3 Dramatic Sci-Fi Klaxon Warning Pulses (0.0s, 0.72s, 1.44s)
+    const klaxonFilter = ctx.createBiquadFilter();
+    klaxonFilter.type = 'lowpass';
+    klaxonFilter.Q.value = 3.2;
+    klaxonFilter.frequency.setValueAtTime(1650, t);
+    klaxonFilter.connect(this.sfxGain);
+
+    [0.0, 0.72, 1.44].forEach((offset) => {
+      const st = t + offset;
+      const oscA = ctx.createOscillator();
+      const oscB = ctx.createOscillator();
+      const pulseGain = ctx.createGain();
+
+      oscA.type = 'sawtooth';
+      oscB.type = 'triangle';
+
+      oscA.frequency.setValueAtTime(520, st);
+      oscA.frequency.exponentialRampToValueAtTime(860, st + 0.24);
+      oscA.frequency.exponentialRampToValueAtTime(490, st + 0.56);
+
+      // Slight detune harmonic for rich metallic spaceship alarm resonance
+      oscB.frequency.setValueAtTime(260.5, st);
+      oscB.frequency.exponentialRampToValueAtTime(432, st + 0.24);
+      oscB.frequency.exponentialRampToValueAtTime(246, st + 0.56);
+
+      pulseGain.gain.setValueAtTime(0.0001, st);
+      pulseGain.gain.linearRampToValueAtTime(0.125, st + 0.045);
+      pulseGain.gain.setValueAtTime(0.115, st + 0.36);
+      pulseGain.gain.exponentialRampToValueAtTime(0.0001, st + 0.60);
+
+      oscA.connect(pulseGain);
+      oscB.connect(pulseGain);
+      pulseGain.connect(klaxonFilter);
+
+      oscA.start(st);
+      oscB.start(st);
+      oscA.stop(st + 0.63);
+      oscB.stop(st + 0.63);
+    });
+
+    // Layer B: Cinematic Deep Sub-Drop sweeping across full 2.5s warning window
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(102, t + 0.02);
+    sub.frequency.exponentialRampToValueAtTime(34, t + 2.38);
+
+    subGain.gain.setValueAtTime(0.0001, t + 0.02);
+    subGain.gain.linearRampToValueAtTime(0.24, t + 0.14);
+    subGain.gain.linearRampToValueAtTime(0.18, t + 1.85);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 2.50);
+
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t + 0.02);
+    sub.stop(t + 2.55);
+
+    // Layer C: Filtered atmospheric tension rumble + final bass lock-in hit at 2.1s
+    if (this.noiseBuffer) {
+      const rumble = ctx.createBufferSource();
+      rumble.buffer = this.noiseBuffer;
+      rumble.loop = true;
+
+      const rLp = ctx.createBiquadFilter();
+      rLp.type = 'bandpass';
+      rLp.Q.value = 1.4;
+      rLp.frequency.setValueAtTime(180, t);
+      rLp.frequency.exponentialRampToValueAtTime(520, t + 2.05);
+      rLp.frequency.exponentialRampToValueAtTime(140, t + 2.50);
+
+      const rGain = ctx.createGain();
+      rGain.gain.setValueAtTime(0.0001, t);
+      rGain.gain.linearRampToValueAtTime(0.095, t + 0.5);
+      rGain.gain.linearRampToValueAtTime(0.14, t + 2.05);
+      rGain.gain.exponentialRampToValueAtTime(0.0001, t + 2.52);
+
+      rumble.connect(rLp);
+      rLp.connect(rGain);
+      rGain.connect(this.sfxGain);
+      rumble.start(t);
+      rumble.stop(t + 2.56);
+    }
+
+    // Final tension lock-in sting right before Boss BGM kicks in
+    const dropStart = t + 2.12;
+    const dropOsc = ctx.createOscillator();
+    const dropGain = ctx.createGain();
+    dropOsc.type = 'sine';
+    dropOsc.frequency.setValueAtTime(135, dropStart);
+    dropOsc.frequency.exponentialRampToValueAtTime(38, dropStart + 0.38);
+    dropGain.gain.setValueAtTime(0.0001, dropStart);
+    dropGain.gain.linearRampToValueAtTime(0.24, dropStart + 0.018);
+    dropGain.gain.exponentialRampToValueAtTime(0.0001, dropStart + 0.42);
+    dropOsc.connect(dropGain);
+    dropGain.connect(this.sfxGain);
+    dropOsc.start(dropStart);
+    dropOsc.stop(dropStart + 0.45);
+  }
+
+  /**
+   * Rising plasma capacitor charge whine (~0.8s) during Boss Phase 2 Telegraph Line.
+   */
+  playBossBeamCharge() {
+    if (!this._canPlay()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(190, t);
+    osc.frequency.exponentialRampToValueAtTime(1180, t + 0.78);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 3.5;
+    lp.frequency.setValueAtTime(520, t);
+    lp.frequency.exponentialRampToValueAtTime(2400, t + 0.78);
+
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.11, t + 0.65);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.82);
+
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.85);
+  }
+
+  /**
+   * Heavy sustained dreadnought plasma beam roar (~1.05s) for Boss Phase 2 Heavy Laser.
+   */
+  playBossBeamFire() {
+    if (!this._canPlay()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(110, t);
+    sub.frequency.exponentialRampToValueAtTime(52, t + 1.0);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(980, t);
+    lp.frequency.exponentialRampToValueAtTime(260, t + 1.02);
+
+    subGain.gain.setValueAtTime(0.0001, t);
+    subGain.gain.linearRampToValueAtTime(0.19, t + 0.03);
+    subGain.gain.setValueAtTime(0.16, t + 0.78);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 1.06);
+
+    sub.connect(lp);
+    lp.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 1.10);
+
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      noise.loop = true;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(840, t);
+      bp.Q.value = 1.2;
+
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.14, t + 0.04);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 1.05);
+
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      noise.start(t);
+      noise.stop(t + 1.08);
+    }
+  }
+
+  /**
+   * Triumphant heroic Sci-Fi fanfare chord when Stage 1 Boss is defeated.
+   */
+  playVictoryChime() {
+    if (!this._canPlay()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((freq, i) => {
+      const st = t + i * 0.085;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, st);
+
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.linearRampToValueAtTime(0.095, st + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.95);
+
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(st);
+      osc.stop(st + 1.0);
+    });
+  }
+
+  /**
+   * Bright ascending Sci-Fi pickup chime tailored slightly per Power-Up type ('HEAL' | 'SHIELD' | 'SPREAD').
+   */
+  playPowerUp(type = 'HEAL') {
+    if (!this._canPlay()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(3400, t);
+    filter.connect(this.sfxGain);
+
+    let notes = [523.25, 659.25, 783.99, 1046.5]; // HEAL: bright C major crystalline lift
+    let wave = 'sine';
+    let step = 0.055;
+
+    if (type === 'SHIELD') {
+      notes = [587.33, 880.0, 1174.66]; // SHIELD: shimmering D5-A5-D6 barrier lock
+      wave = 'triangle';
+      step = 0.068;
+    } else if (type === 'SPREAD') {
+      notes = [659.25, 830.61, 987.77, 1318.51]; // SPREAD: energetic E major weapon charge
+      wave = 'triangle';
+      step = 0.048;
+    }
+
+    notes.forEach((freq, idx) => {
+      const st = t + idx * step;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx === notes.length - 1 ? 'sine' : wave;
+      osc.frequency.setValueAtTime(freq, st);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.02, st + 0.22);
+
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.linearRampToValueAtTime(0.088 - idx * 0.008, st + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.28);
+
+      osc.connect(g);
+      g.connect(filter);
+      osc.start(st);
+      osc.stop(st + 0.30);
+    });
+  }
+
+  /**
+   * Crisp plasma-glass barrier shatter + descending power-down when Energy Shield breaks.
+   */
+  playShieldBreak() {
+    if (!this._canPlay()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    // Layer A: Descending shield collapse sweep
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(920, t);
+    osc.frequency.exponentialRampToValueAtTime(145, t + 0.34);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 3.0;
+    lp.frequency.setValueAtTime(2400, t);
+    lp.frequency.exponentialRampToValueAtTime(320, t + 0.36);
+
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.14, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.40);
+
+    // Layer B: Crystalline high-mid shatter burst
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2200, t);
+      bp.frequency.exponentialRampToValueAtTime(780, t + 0.24);
+      bp.Q.value = 1.6;
+
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.15, t + 0.008);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      noise.start(t, Math.random() * 1.1, 0.30);
+    }
+  }
+
+  /**
+   * Rapidly fades out Stage 1 BGM (0.4s) -> plays 2.5s Boss Warning Siren ->
+   * automatically switches into bgm_boss (gracefully skips if bgm_boss.mp3 is absent).
+   */
+  triggerBossMusicSequence({
+    fadeOutSeconds = 0.4,
+    warningDurationMs = 2500,
+    bossFadeInSeconds = 1.0,
+  } = {}) {
+    this._clearBossSequenceTimer();
+    this._fadeOutCurrentBgmOnly(fadeOutSeconds);
+    this.desiredBgmKey = 'bgm_boss';
+    this.desiredBgmFade = bossFadeInSeconds;
+
+    this.playBossWarning();
+
+    this._bossSeqTimer = window.setTimeout(() => {
+      this._bossSeqTimer = null;
+      if (this.desiredBgmKey === 'bgm_boss') {
+        this.playBGM('bgm_boss', { fadeSeconds: bossFadeInSeconds });
+      }
+    }, warningDurationMs);
+  }
+
+  _clearBossSequenceTimer() {
+    if (this._bossSeqTimer) {
+      clearTimeout(this._bossSeqTimer);
+      this._bossSeqTimer = null;
+    }
+  }
+
+  // ===========================================================================
+  // 7. 4-Track External BGM (.mp3) Loader, 1.2s Crossfade & Graceful Fallback
+  // ===========================================================================
+
+  async loadBGM(trackKey, url = BGM_TRACKS[trackKey]) {
+    if (!url) return null;
+    if (this.bgmBuffers.has(trackKey)) return this.bgmBuffers.get(trackKey);
+    if (this.bgmLoadState.get(trackKey) === 'missing') return null;
+    if (this.bgmLoadPromises.has(trackKey)) return this.bgmLoadPromises.get(trackKey);
+
+    const ctx = this._ensureContext();
+    if (!ctx) return null;
+
+    this.bgmLoadState.set(trackKey, 'loading');
+
+    const loadPromise = (async () => {
+      try {
+        const res = await fetch(url);
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        // Guard against 404 or Vite SPA fallback returning text/html when .mp3 is not yet placed
+        if (!res.ok || contentType.includes('text/html')) {
+          this.bgmLoadState.set(trackKey, 'missing');
+          console.info(`[AudioManager] BGM track "${trackKey}" not found at ${url} — skipping gracefully.`);
+          return null;
+        }
+        const arrayBuffer = await res.arrayBuffer();
+        const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+        this.bgmBuffers.set(trackKey, audioBuffer);
+        this.bgmLoadState.set(trackKey, 'ready');
+        return audioBuffer;
+      } catch {
+        this.bgmLoadState.set(trackKey, 'missing');
+        console.info(`[AudioManager] BGM track "${trackKey}" unavailable (${url}) — skipping gracefully.`);
+        return null;
+      } finally {
+        this.bgmLoadPromises.delete(trackKey);
+      }
+    })();
+
+    this.bgmLoadPromises.set(trackKey, loadPromise);
+    return loadPromise;
+  }
+
+  /**
+   * Plays one of the 4 soundtrack keys ('bgm_title', 'bgm_hangar', 'bgm_stage1', 'bgm_boss')
+   * looping smoothly with a ~1.0s crossfade.
+   * Priority: MP3 override in public/assets/audio/bgm/ -> automatic Procedural SynthBGM fallback.
+   */
+  async playBGM(trackKey, { loop = true, fadeSeconds = 1.0 } = {}) {
+    if (!BGM_TRACKS[trackKey] && !this.bgmBuffers.has(trackKey) && !this.synthBgm.hasTrack(trackKey)) {
+      return;
+    }
+
+    this._clearBossSequenceTimer();
+    this.desiredBgmKey = trackKey;
+    this.desiredBgmFade = fadeSeconds;
+
+    // Already playing this exact track (either MP3 or Synth) — keep looping seamlessly
+    if (this.getActiveBgmKey() === trackKey) return;
+
+    if (!this._canPlay()) {
+      // Wait cleanly until first user interaction triggers unlock()
+      return;
+    }
+
+    // 1. Check MP3 override first (gracefully returns null if .mp3 is not placed yet)
+    let buffer = this.bgmBuffers.get(trackKey) || null;
+    if (!buffer && this.bgmLoadState.get(trackKey) !== 'missing') {
+      buffer = await this.loadBGM(trackKey);
+    }
+
+    // Abort if scene switched away or audio was muted while checking MP3
+    if (this.desiredBgmKey !== trackKey || !this._canPlay()) {
+      return;
+    }
+    if (this.getActiveBgmKey() === trackKey) return;
+
+    if (buffer) {
+      // Play external .mp3 override with smooth crossfade
+      const ctx = this.ctx;
+      const t = ctx.currentTime;
+      this._fadeOutCurrentBgmOnly(fadeSeconds);
+
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = loop;
+
+      const trackGain = ctx.createGain();
+      trackGain.gain.setValueAtTime(0.0001, t);
+      trackGain.gain.linearRampToValueAtTime(1.0, t + Math.max(0.05, fadeSeconds));
+
+      src.connect(trackGain);
+      trackGain.connect(this.bgmGain);
+      src.start(t);
+
+      this.currentBgm = { key: trackKey, src, gain: trackGain };
+      return;
+    }
+
+    // 2. No MP3 override found -> play Procedural Web Audio Synthwave Track seamlessly!
+    if (this.synthBgm.hasTrack(trackKey)) {
+      this._fadeOutMp3Only(fadeSeconds);
+      this.synthBgm.play(trackKey, { fadeSeconds });
+    }
+  }
+
+  _fadeOutMp3Only(fadeSeconds = 1.0) {
     if (!this.currentBgm || !this.ctx) return;
     const { src, gain } = this.currentBgm;
     const t = this.ctx.currentTime;
+    const dur = Math.max(0.05, fadeSeconds);
+
     gain.gain.cancelScheduledValues(t);
-    gain.gain.setTargetAtTime(0.0001, t, Math.max(0.05, fadeSeconds * 0.35));
+    gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), t);
+    gain.gain.linearRampToValueAtTime(0.0001, t + dur);
     try {
-      src.stop(t + fadeSeconds + 0.15);
+      src.stop(t + dur + 0.08);
     } catch {
       // already stopped
     }
     this.currentBgm = null;
+  }
+
+  _fadeOutCurrentBgmOnly(fadeSeconds = 1.0) {
+    this._fadeOutMp3Only(fadeSeconds);
+    if (this.synthBgm) {
+      this.synthBgm.stop(fadeSeconds);
+    }
+  }
+
+  stopBGM(fadeSeconds = 1.0) {
+    this._clearBossSequenceTimer();
+    this.desiredBgmKey = null;
+    this._fadeOutCurrentBgmOnly(fadeSeconds);
   }
 }

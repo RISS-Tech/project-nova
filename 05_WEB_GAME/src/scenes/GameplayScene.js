@@ -1,0 +1,2556 @@
+/**
+ * GameplayScene.js
+ * Stage 1 Horizontal 2.5D Side-Scrolling Space Shooter:
+ *  - Phase 1: 2.5D Side-Top Perspective (+X Forward), Ship_Velocity.glb v2 (Landing_Gear hidden,
+ *    centered on FX_Core), Keyboard + Mouse/Touch controls, dynamic Banking/Pitch,
+ *    Object-Pooled Nova Cyan twin lasers from Muzzle_Primary_L & Muzzle_Primary_R, Parallax Space.
+ *  - Phase 2: Choreographed Enemy Wave Spawner (ScoutDrone, StrikerGunship, MountedTurret),
+ *    Object-Pooled Enemy Plasma Bolts (#FF4D4D / #FFB300), Hit Flash, Particle Burst Explosions,
+ *    Collision Detection, Player Invulnerability Frames (~1.25s Blink), Micro Screen Shake,
+ *    and clean Game Over transition when Hull Integrity reaches 0.
+ */
+
+import * as THREE from 'three';
+import { ENEMY_SPECS, BOSS_SPEC } from '../core/AssetLoader.js';
+
+const BOSS_TRIGGER_AFTER_WAVE = 3;
+const BOSS_WARNING_DURATION = 2.5;
+const BOSS_ENTRANCE_DURATION = 2.1;
+const BOSS_DEATH_DURATION = 2.35;
+
+const LASER_POOL_SIZE = 130;
+const LASER_SPEED = 84;
+const PLAYER_LASER_DAMAGE = 15;
+const FIRE_COOLDOWN = 0.13;
+
+const ENEMY_BULLET_POOL_SIZE = 90;
+const EXPLOSION_POOL_SIZE = 16;
+const HIT_SPARK_POOL_SIZE = 24;
+
+const SHIELD_MAX_DURATION = 10.0;
+const SHIELD_MAX_HITS = 2;
+const SPREAD_MAX_DURATION = 10.0;
+const POWERUP_DROP_RATES = Object.freeze({
+  SCOUT_DRONE: 0.15,
+  STRIKER_GUNSHIP: 0.35,
+  MOUNTED_TURRET: 0.45,
+});
+const POWERUP_POOL_PER_TYPE = 4;
+
+const SHIP_MAX_SPEED_X = 24;
+const SHIP_MAX_SPEED_Y = 21;
+const PLAYER_HIT_RADIUS = 1.15;
+const INVULN_DURATION = 1.25;
+
+// Pre-allocated enemy pool sizes (zero runtime allocation / zero GC leaks)
+const ENEMY_POOL_COUNTS = Object.freeze({
+  SCOUT_DRONE: 14,
+  STRIKER_GUNSHIP: 6,
+  MOUNTED_TURRET_BOTTOM: 4,
+  MOUNTED_TURRET_TOP: 4,
+});
+
+export class GameplayScene {
+  constructor(worldScene, assetLoader, audioManager, callbacks = {}) {
+    this.world = worldScene;
+    this.assetLoader = assetLoader;
+    this.audio = audioManager;
+    this.callbacks = callbacks; // { onScore, onPlayerDamage, onWaveChange }
+
+    this.group = new THREE.Group();
+    this.group.name = 'Stage1_Gameplay_Zone';
+    this.group.visible = false;
+    this.world.add(this.group);
+
+    // 2.5D Side-Top Camera configuration (elevated ~10° so player sees 3D hull & banking)
+    this.cameraFov = 42;
+    this.cameraBasePos = new THREE.Vector3(0, 5.2, 34.0);
+    this.cameraBaseLook = new THREE.Vector3(0, -0.35, 0);
+
+    // Dynamic screen-fitted flight bounds on Z = 0 plane
+    this.bounds = {
+      minX: -20.5,
+      maxX: 16.5,
+      minY: -10.2,
+      maxY: 10.2,
+    };
+
+    // Player ship rig & physics state
+    this.shipPivot = null;
+    this.shipModel = null;
+    this.muzzleL = null;
+    this.muzzleR = null;
+    this.muzzleFlashL = null;
+    this.muzzleFlashR = null;
+    this.muzzleFlashTimer = 0;
+
+    this.shipPos = new THREE.Vector3(-12.0, 0, 0);
+    this.shipVel = new THREE.Vector3(0, 0, 0);
+    this.currentBank = 0;
+    this.currentPitch = 0;
+    this.playerAlive = true;
+    this.invulnTimer = 0;
+    this.screenShake = 0;
+
+    // Active Power-Up Buffs (Shield Dome + 5-Way Spread Laser)
+    this.buffs = {
+      shieldHits: 0,
+      shieldTimer: 0,
+      shieldFlashTimer: 0,
+      spreadTimer: 0,
+      uiSyncTimer: 0,
+    };
+    this.shieldDome = null; // { group, shellMat, wireMat }
+
+    // Input state (Keyboard + Pointer/Touch + Firing)
+    this.keys = new Set();
+    this.pointerControl = {
+      active: false,
+      firing: false,
+      isTouch: false,
+      target: new THREE.Vector3(-12.0, 0, 0),
+    };
+    this.autoFire = false;
+    this.fireTimer = 0;
+
+    // Object pools
+    this.laserPool = [];
+    this.activeLasers = [];
+
+    this.enemyBulletPool = [];
+    this.activeEnemyBullets = [];
+
+    this.enemyPools = {
+      SCOUT_DRONE: [],
+      STRIKER_GUNSHIP: [],
+      MOUNTED_TURRET_BOTTOM: [],
+      MOUNTED_TURRET_TOP: [],
+    };
+    this.activeEnemies = [];
+
+    this.explosionPool = [];
+    this.activeExplosions = [];
+
+    this.hitSparkPool = [];
+    this.activeHitSparks = [];
+
+    this.powerUpPools = {
+      HEAL: [],
+      SHIELD: [],
+      SPREAD: [],
+    };
+    this.activePowerUps = [];
+
+    // Wave Spawner State
+    this.waveState = {
+      waveIndex: 0,
+      pendingSpawns: [],
+      intermissionTimer: 1.35,
+    };
+
+    // Stage 1 Boss (Boss_VoidHarbinger) State & Phase 2 Telegraph Beam
+    this.boss = {
+      root: null,
+      materials: [],
+      coreMaterials: [],
+      muzzles: {},
+      thrusterMeshes: [],
+      state: 'inactive', // 'inactive' | 'warning' | 'entering' | 'fighting' | 'dying' | 'defeated'
+      stateTimer: 0,
+      hp: BOSS_SPEC.maxHp,
+      maxHp: BOSS_SPEC.maxHp,
+      phase: 1,
+      age: 0,
+      holdX: 12.5,
+      startX: 28.0,
+      hitFlashTimer: 0,
+      attackCooldown: 1.6,
+      attackIndex: 0,
+      burstRemaining: 0,
+      burstTimer: 0,
+      burstMode: 'aimed',
+      // Phase 2 Heavy Beam + Telegraph Line state
+      beamState: 'none', // 'none' | 'telegraph' | 'firing'
+      beamTimer: 0,
+      beamGroup: null,
+      telegraphMesh: null,
+      telegraphMat: null,
+      chargeSphere: null,
+      chargeMat: null,
+      beamCoreMesh: null,
+      beamOuterMesh: null,
+      beamOuterMat: null,
+      // Chain explosion timer during defeat
+      deathBurstCount: 0,
+      deathBurstTimer: 0,
+    };
+
+    // Parallax scrolling space layers
+    this.starLayers = [];
+    this.nebulaLayers = [];
+    this.horizonPlanet = null;
+
+    // Reusable math helpers (zero per-frame allocations)
+    this._playPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+    this._raycaster = new THREE.Raycaster();
+    this._rayNdc = new THREE.Vector2();
+    this._tmpIntersect = new THREE.Vector3();
+    this._tmpWorldPos = new THREE.Vector3();
+
+    this._buildLighting();
+    this._buildParallaxSpace();
+    this._buildLaserPool();
+    this._buildEnemyBulletPool();
+    this._buildExplosionPools();
+    this._buildPowerUpPools();
+    this._buildBossBeamVisuals();
+  }
+
+  /**
+   * Instantiates Ship_Velocity.glb (v2) and pre-warms pools of all 3 enemy 3D models.
+   * Called once after AssetLoader.preloadCoreAssets() resolves.
+   */
+  initAssets() {
+    // 1. Player Ship (Ship_Velocity Hybrid v2, Landing_Gear hidden, centered on FX_Core)
+    this.shipPivot = new THREE.Group();
+    this.shipPivot.name = 'Player_Ship_Flight_Pivot';
+
+    this.shipModel = this.assetLoader.createVelocityRealModel({
+      scale: 0.42,
+      hideLandingGear: true,
+      centerOnCore: true,
+    });
+
+    // Rotate -90° around Y so native nose (-Z) points Right (+X) with dorsal top (+Y) up
+    this.shipModel.rotation.y = -Math.PI / 2;
+    this.shipPivot.add(this.shipModel);
+
+    const att = this.shipModel.userData.attachments || {};
+    this.muzzleL = att.muzzleLeft || null;
+    this.muzzleR = att.muzzleRight || null;
+
+    const flashGeo = new THREE.SphereGeometry(0.32, 10, 10);
+    const createFlash = () =>
+      new THREE.Mesh(
+        flashGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0x7ef6ff,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+
+    this.muzzleFlashL = createFlash();
+    this.muzzleFlashR = createFlash();
+    if (this.muzzleL) this.muzzleL.add(this.muzzleFlashL);
+    if (this.muzzleR) this.muzzleR.add(this.muzzleFlashR);
+
+    // Translucent 3D Energy Shield Dome attached to shipPivot (shown while SHIELD buff is active)
+    this.shieldDome = this._createShieldDome();
+    this.shipPivot.add(this.shieldDome.group);
+
+    this.shipPivot.position.copy(this.shipPos);
+    this.group.add(this.shipPivot);
+
+    // 2. Pre-allocate Enemy 3D Pools (ScoutDrone, StrikerGunship, MountedTurret Top & Bottom)
+    this._prewarmEnemyPool('SCOUT_DRONE', 'SCOUT_DRONE', ENEMY_POOL_COUNTS.SCOUT_DRONE);
+    this._prewarmEnemyPool('STRIKER_GUNSHIP', 'STRIKER_GUNSHIP', ENEMY_POOL_COUNTS.STRIKER_GUNSHIP);
+    this._prewarmEnemyPool('MOUNTED_TURRET_BOTTOM', 'MOUNTED_TURRET', ENEMY_POOL_COUNTS.MOUNTED_TURRET_BOTTOM, {
+      mountSide: 'bottom',
+    });
+    this._prewarmEnemyPool('MOUNTED_TURRET_TOP', 'MOUNTED_TURRET', ENEMY_POOL_COUNTS.MOUNTED_TURRET_TOP, {
+      mountSide: 'top',
+    });
+
+    // 3. Stage 1 Boss (Boss_VoidHarbinger.glb)
+    const bossRoot = this.assetLoader.createBossModel();
+    bossRoot.visible = false;
+    this.group.add(bossRoot);
+    this.boss.root = bossRoot;
+    this.boss.materials = bossRoot.userData.materials || [];
+    this.boss.coreMaterials = bossRoot.userData.coreMaterials || [];
+    this.boss.muzzles = bossRoot.userData.muzzles || {};
+    this.boss.thrusterMeshes = bossRoot.userData.thrusterMeshes || [];
+  }
+
+  _prewarmEnemyPool(poolKey, enemyType, count, options = {}) {
+    const pool = this.enemyPools[poolKey];
+    for (let i = 0; i < count; i++) {
+      const root = this.assetLoader.createEnemyModel(enemyType, options);
+      root.visible = false;
+      this.group.add(root);
+      pool.push({
+        poolKey,
+        type: enemyType,
+        root,
+        materials: root.userData.materials || [],
+        muzzles: root.userData.muzzles || [],
+        turretAimPivot: root.userData.turretAimPivot || null,
+        mountSide: options.mountSide || 'bottom',
+        hp: 10,
+        maxHp: 10,
+        score: 100,
+        hitRadius: 1.5,
+        contactDamage: 15,
+        age: 0,
+        phase: 0,
+        baseY: 0,
+        vx: -10,
+        vy: 0,
+        holdX: 6,
+        holdDuration: 6,
+        state: 'enter',
+        fireCooldown: 1.0,
+        burstRemaining: 0,
+        burstTimer: 0,
+        hitFlashTimer: 0,
+      });
+    }
+  }
+
+  /**
+   * Resets player ship, enemies, projectiles, explosions, and starts Wave 1 cleanly.
+   */
+  enter(camera, autoFire = false) {
+    this.group.visible = true;
+    this.autoFire = Boolean(autoFire);
+    this.playerAlive = true;
+    this.invulnTimer = 0;
+    this.screenShake = 0;
+
+    // Active Power-Up Buffs (Shield Dome + 5-Way Spread Laser)
+    this.buffs = {
+      shieldHits: 0,
+      shieldTimer: 0,
+      shieldFlashTimer: 0,
+      spreadTimer: 0,
+      uiSyncTimer: 0,
+    };
+    this.shieldDome = null; // { group, shellMat, wireMat }
+    this.keys.clear();
+    this.pointerControl.active = false;
+    this.pointerControl.firing = false;
+    this.fireTimer = 0;
+
+    this.updateViewportBounds(camera);
+
+    this.shipPos.set(this.bounds.minX * 0.62, 0, 0);
+    this.shipVel.set(0, 0, 0);
+    this.currentBank = 0;
+    this.currentPitch = 0;
+
+    if (this.shipPivot) {
+      this.shipPivot.visible = true;
+      this.shipPivot.position.copy(this.shipPos);
+      this.shipPivot.rotation.set(0, 0, 0);
+    }
+
+    this._clearAllCombatEntities();
+    this._resetBossState();
+    this._resetPlayerBuffs();
+
+    // Queue Wave 1 after a crisp 1.1s launch settle
+    this.waveState.waveIndex = 0;
+    this.waveState.pendingSpawns = [];
+    this.waveState.intermissionTimer = 1.1;
+  }
+
+  exit() {
+    this.group.visible = false;
+    this.keys.clear();
+    this.pointerControl.active = false;
+    this.pointerControl.firing = false;
+    this.invulnTimer = 0;
+    this.screenShake = 0;
+    this._clearAllCombatEntities();
+    this._resetBossState();
+    this._resetPlayerBuffs();
+  }
+
+  _clearAllCombatEntities() {
+    for (let i = this.activeLasers.length - 1; i >= 0; i--) this._recycleLaser(i);
+    for (let i = this.activeEnemyBullets.length - 1; i >= 0; i--) this._recycleEnemyBullet(i);
+    for (let i = this.activeEnemies.length - 1; i >= 0; i--) this._recycleEnemy(i);
+    for (let i = this.activeExplosions.length - 1; i >= 0; i--) this._recycleExplosion(i);
+    for (let i = this.activeHitSparks.length - 1; i >= 0; i--) this._recycleHitSpark(i);
+    for (let i = this.activePowerUps.length - 1; i >= 0; i--) this._recyclePowerUp(i);
+    this.waveState.pendingSpawns = [];
+  }
+
+  setAutoFire(enabled) {
+    this.autoFire = Boolean(enabled);
+  }
+
+  updateViewportBounds(camera) {
+    const dist = this.cameraBasePos.z;
+    const vFovRad = THREE.MathUtils.degToRad(this.cameraFov);
+    const halfH = Math.tan(vFovRad * 0.5) * dist;
+    const halfW = halfH * (camera ? camera.aspect : window.innerWidth / window.innerHeight);
+
+    this.bounds.minX = -halfW + 3.0;
+    this.bounds.maxX = halfW - 4.2;
+    this.bounds.minY = -halfH + 2.4;
+    this.bounds.maxY = halfH - 3.0;
+  }
+
+  // ===========================================================================
+  // Input Hooks (called by main.js when screen === SCREENS.GAMEPLAY)
+  // ===========================================================================
+
+  onKeyDown(code) {
+    if (!this.playerAlive) return;
+    this.keys.add(code);
+    if (
+      code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD' ||
+      code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight'
+    ) {
+      this.pointerControl.active = false;
+    }
+  }
+
+  onKeyUp(code) {
+    this.keys.delete(code);
+  }
+
+  onPointerDown(clientX, clientY, camera, isTouch = false) {
+    if (!this.playerAlive) return;
+    this.pointerControl.active = true;
+    this.pointerControl.firing = true;
+    this.pointerControl.isTouch = isTouch;
+    this._projectPointerToArena(clientX, clientY, camera, isTouch);
+  }
+
+  onPointerMove(clientX, clientY, camera, isPressed, isTouch = false) {
+    if (!this.playerAlive || !isPressed) return;
+    this.pointerControl.active = true;
+    this.pointerControl.isTouch = isTouch;
+    this._projectPointerToArena(clientX, clientY, camera, isTouch);
+  }
+
+  onPointerUp() {
+    this.pointerControl.firing = false;
+    this.pointerControl.active = false;
+  }
+
+  _projectPointerToArena(clientX, clientY, camera, isTouch) {
+    if (!camera) return;
+    this._rayNdc.set(
+      (clientX / window.innerWidth) * 2 - 1,
+      -(clientY / window.innerHeight) * 2 + 1
+    );
+    this._raycaster.setFromCamera(this._rayNdc, camera);
+    if (this._raycaster.ray.intersectPlane(this._playPlane, this._tmpIntersect)) {
+      const touchOffsetX = isTouch ? 3.2 : 0.0;
+      this.pointerControl.target.set(
+        THREE.MathUtils.clamp(this._tmpIntersect.x + touchOffsetX, this.bounds.minX, this.bounds.maxX),
+        THREE.MathUtils.clamp(this._tmpIntersect.y, this.bounds.minY, this.bounds.maxY),
+        0
+      );
+    }
+  }
+
+  // ===========================================================================
+  // Per-Frame Update Loop
+  // ===========================================================================
+
+  update(dt, elapsed, camera) {
+    if (!this.group.visible) return;
+
+    this._updateParallaxSpace(dt, elapsed);
+
+    if (this.playerAlive) {
+      this._updateShipFlight(dt, elapsed);
+      this._updateWaveSpawner(dt);
+    }
+
+    this._updatePrimaryLasers(dt);
+    this._updateEnemies(dt, elapsed);
+    this._updateBoss(dt, elapsed);
+    this._updateEnemyBullets(dt);
+    this._updatePowerUps(dt, elapsed);
+    this._updatePlayerBuffs(dt, elapsed);
+
+    if (this.playerAlive) {
+      this._resolveCollisions();
+    }
+
+    this._updateExplosions(dt);
+    this._updateHitSparks(dt);
+
+    // Subtle 2.5D camera tracking + crisp Micro Screen Shake on hits/explosions
+    if (camera) {
+      let shakeX = 0;
+      let shakeY = 0;
+      if (this.screenShake > 0) {
+        this.screenShake = Math.max(0, this.screenShake - dt * 2.2);
+        const mag = this.screenShake * this.screenShake * 0.95;
+        shakeX = (Math.random() - 0.5) * 2 * mag;
+        shakeY = (Math.random() - 0.5) * 2 * mag;
+      }
+
+      const targetCamY = this.cameraBasePos.y + this.shipPos.y * 0.14;
+      const targetCamX = this.shipPos.x * 0.06;
+      const camDamp = 1 - Math.exp(-dt * 4.5);
+      camera.position.x += (targetCamX - camera.position.x) * camDamp + shakeX;
+      camera.position.y += (targetCamY - camera.position.y) * camDamp + shakeY;
+      camera.position.z += (this.cameraBasePos.z - camera.position.z) * camDamp;
+      camera.lookAt(
+        this.cameraBaseLook.x + targetCamX * 0.35 + shakeX * 0.25,
+        this.cameraBaseLook.y + this.shipPos.y * 0.08 + shakeY * 0.25,
+        0
+      );
+    }
+  }
+
+  // ===========================================================================
+  // Player Flight & Primary Twin Lasers
+  // ===========================================================================
+
+  _updateShipFlight(dt, elapsed) {
+    if (!this.shipPivot) return;
+
+    // Invulnerability blink feedback (~16Hz flicker for ~1.25s after taking damage)
+    if (this.invulnTimer > 0) {
+      this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+      this.shipPivot.visible = this.invulnTimer === 0 || Math.floor(elapsed * 18) % 2 === 0;
+    } else {
+      this.shipPivot.visible = true;
+    }
+
+    let desiredVx = 0;
+    let desiredVy = 0;
+
+    const kUp = this.keys.has('KeyW') || this.keys.has('ArrowUp');
+    const kDown = this.keys.has('KeyS') || this.keys.has('ArrowDown');
+    const kLeft = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
+    const kRight = this.keys.has('KeyD') || this.keys.has('ArrowRight');
+
+    if (kUp || kDown || kLeft || kRight) {
+      const ix = (kRight ? 1 : 0) - (kLeft ? 1 : 0);
+      const iy = (kUp ? 1 : 0) - (kDown ? 1 : 0);
+      const len = Math.hypot(ix, iy) || 1;
+      desiredVx = (ix / len) * SHIP_MAX_SPEED_X;
+      desiredVy = (iy / len) * SHIP_MAX_SPEED_Y;
+    } else if (this.pointerControl.active) {
+      const dx = this.pointerControl.target.x - this.shipPos.x;
+      const dy = this.pointerControl.target.y - this.shipPos.y;
+      const followGain = 11.5;
+      desiredVx = THREE.MathUtils.clamp(dx * followGain, -SHIP_MAX_SPEED_X * 1.25, SHIP_MAX_SPEED_X * 1.25);
+      desiredVy = THREE.MathUtils.clamp(dy * followGain, -SHIP_MAX_SPEED_Y * 1.25, SHIP_MAX_SPEED_Y * 1.25);
+    }
+
+    const accelDamp = 1 - Math.exp(-dt * 15.0);
+    this.shipVel.x += (desiredVx - this.shipVel.x) * accelDamp;
+    this.shipVel.y += (desiredVy - this.shipVel.y) * accelDamp;
+
+    this.shipPos.x = THREE.MathUtils.clamp(this.shipPos.x + this.shipVel.x * dt, this.bounds.minX, this.bounds.maxX);
+    this.shipPos.y = THREE.MathUtils.clamp(this.shipPos.y + this.shipVel.y * dt, this.bounds.minY, this.bounds.maxY);
+
+    const microBob = Math.sin(elapsed * 3.4) * 0.08;
+    this.shipPivot.position.set(this.shipPos.x, this.shipPos.y + microBob, 0);
+
+    const targetBank = THREE.MathUtils.clamp(this.shipVel.y * 0.032, -0.58, 0.58);
+    const targetPitch = THREE.MathUtils.clamp(this.shipVel.y * 0.011, -0.18, 0.18);
+    const rotDamp = 1 - Math.exp(-dt * 11.0);
+    this.currentBank += (targetBank - this.currentBank) * rotDamp;
+    this.currentPitch += (targetPitch - this.currentPitch) * rotDamp;
+    this.shipPivot.rotation.set(this.currentBank, 0, this.currentPitch);
+
+    if (this.shipModel && this.shipModel.userData.thrusterFX) {
+      const forwardBoost = THREE.MathUtils.clamp(this.shipVel.x / SHIP_MAX_SPEED_X, -0.35, 1.0);
+      const power = THREE.MathUtils.clamp(0.76 + forwardBoost * 0.30, 0.45, 1.0);
+      this.shipModel.userData.thrusterFX.setIntensity(power, elapsed);
+    }
+
+    if (this.fireTimer > 0) this.fireTimer -= dt;
+    const wantsFire =
+      this.boss.state !== 'defeated' &&
+      (this.autoFire || this.keys.has('Space') || this.pointerControl.firing);
+
+    if (wantsFire && this.fireTimer <= 0) {
+      this._fireTwinLasers();
+      this.fireTimer = FIRE_COOLDOWN;
+    }
+
+    if (this.muzzleFlashTimer > 0) {
+      this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
+      const alpha = (this.muzzleFlashTimer / 0.055) * 0.85;
+      if (this.muzzleFlashL) this.muzzleFlashL.material.opacity = alpha;
+      if (this.muzzleFlashR) this.muzzleFlashR.material.opacity = alpha;
+    }
+  }
+
+  _fireTwinLasers() {
+    if (!this.shipPivot) return;
+    this.shipPivot.updateMatrixWorld(true);
+
+    const spreadActive = this.buffs.spreadTimer > 0;
+
+    if (spreadActive) {
+      // 5-Way Spread Laser (amber-gold fanned volley: -20°, -10°, 0°, +10°, +20°)
+      let originX = this.shipPos.x + 1.45;
+      let originY = this.shipPos.y;
+      if (this.muzzleL && this.muzzleR) {
+        this.muzzleL.getWorldPosition(this._tmpWorldPos);
+        const lx = this._tmpWorldPos.x;
+        const ly = this._tmpWorldPos.y;
+        this.muzzleR.getWorldPosition(this._tmpWorldPos);
+        originX = (lx + this._tmpWorldPos.x) * 0.5;
+        originY = (ly + this._tmpWorldPos.y) * 0.5;
+      }
+
+      const spreadAnglesDeg = [-20, -10, 0, 10, 20];
+      for (const deg of spreadAnglesDeg) {
+        const rad = THREE.MathUtils.degToRad(deg);
+        this._spawnLaserBolt(
+          originX,
+          originY,
+          0,
+          Math.cos(rad) * LASER_SPEED,
+          Math.sin(rad) * LASER_SPEED,
+          rad,
+          0xffb300
+        );
+      }
+    } else {
+      // Standard Twin Nova-Cyan Lasers from real GLB Muzzle_Primary_L & Muzzle_Primary_R
+      const spawnFromNode = (node, fallbackOffset) => {
+        if (node) {
+          node.getWorldPosition(this._tmpWorldPos);
+        } else {
+          this._tmpWorldPos.copy(this.shipPos).add(fallbackOffset);
+        }
+        this._spawnLaserBolt(
+          this._tmpWorldPos.x,
+          this._tmpWorldPos.y,
+          0,
+          LASER_SPEED,
+          0,
+          0,
+          0x00e5ff
+        );
+      };
+
+      spawnFromNode(this.muzzleL, new THREE.Vector3(1.1, -0.15, 0));
+      spawnFromNode(this.muzzleR, new THREE.Vector3(1.1, -0.15, 0));
+    }
+
+    this.muzzleFlashTimer = 0.055;
+    if (this.audio) this.audio.playLaserShot();
+  }
+
+  _spawnLaserBolt(x, y, z, vx = LASER_SPEED, vy = 0, angleRad = 0, glowHex = 0x00e5ff) {
+    if (this.laserPool.length === 0) {
+      if (this.activeLasers.length > 0) this._recycleLaser(0);
+      else return;
+    }
+    const bolt = this.laserPool.pop();
+    bolt.group.position.set(x, y, z);
+    bolt.group.rotation.set(0, 0, angleRad);
+    bolt.vx = vx;
+    bolt.vy = vy;
+    bolt.glowMat.color.setHex(glowHex);
+    bolt.group.visible = true;
+    this.activeLasers.push(bolt);
+  }
+
+  _recycleLaser(activeIdx) {
+    const bolt = this.activeLasers[activeIdx];
+    bolt.group.visible = false;
+    this.activeLasers.splice(activeIdx, 1);
+    this.laserPool.push(bolt);
+  }
+
+  _updatePrimaryLasers(dt) {
+    const cullX = this.bounds.maxX + 10.0;
+    const minY = this.bounds.minY - 8.0;
+    const maxY = this.bounds.maxY + 8.0;
+    for (let i = this.activeLasers.length - 1; i >= 0; i--) {
+      const bolt = this.activeLasers[i];
+      bolt.group.position.x += bolt.vx * dt;
+      bolt.group.position.y += bolt.vy * dt;
+      if (
+        bolt.group.position.x > cullX ||
+        bolt.group.position.y < minY ||
+        bolt.group.position.y > maxY
+      ) {
+        this._recycleLaser(i);
+      }
+    }
+  }
+
+  // ===========================================================================
+  // Wave Spawner (ScoutDrone Swarms, StrikerGunships, MountedTurrets)
+  // ===========================================================================
+
+  _updateWaveSpawner(dt) {
+    // Pause normal waves once Boss Warning or Boss Fight has begun
+    if (this.boss.state !== 'inactive') return;
+
+    const ws = this.waveState;
+
+    // 1. Drain timed spawns in current wave
+    if (ws.pendingSpawns.length > 0) {
+      for (let i = ws.pendingSpawns.length - 1; i >= 0; i--) {
+        ws.pendingSpawns[i].delay -= dt;
+        if (ws.pendingSpawns[i].delay <= 0) {
+          const item = ws.pendingSpawns.splice(i, 1)[0];
+          this._spawnEnemy(item);
+        }
+      }
+      return;
+    }
+
+    // 2. When arena clears, either trigger Boss Warning (after Wave 3) or launch next wave
+    if (this.activeEnemies.length === 0) {
+      ws.intermissionTimer -= dt;
+      if (ws.intermissionTimer <= 0) {
+        if (ws.waveIndex >= BOSS_TRIGGER_AFTER_WAVE) {
+          this._startBossWarning();
+        } else {
+          this._queueNextWave();
+        }
+      }
+    }
+  }
+
+  _queueNextWave() {
+    const ws = this.waveState;
+    ws.waveIndex += 1;
+    if (this.callbacks.onWaveChange) {
+      this.callbacks.onWaveChange(ws.waveIndex);
+    }
+
+    const pattern = (ws.waveIndex - 1) % 5;
+    const minY = this.bounds.minY;
+    const maxY = this.bounds.maxY;
+    const midY = (minY + maxY) * 0.5;
+    const spanY = maxY - minY;
+    const spawns = [];
+
+    if (pattern === 0) {
+      // Wave A: Classic 4-ship ScoutDrone Sine Wave Squad
+      const laneY = midY + (Math.random() - 0.5) * spanY * 0.35;
+      for (let i = 0; i < 4; i++) {
+        spawns.push({
+          type: 'SCOUT_DRONE',
+          delay: i * 0.32,
+          baseY: laneY,
+          phase: i * 0.55,
+          amp: 2.9,
+          speed: 14.2,
+        });
+      }
+    } else if (pattern === 1) {
+      // Wave B: StrikerGunship Mid-Range Suppressor + 3 Scout Escorts
+      spawns.push({
+        type: 'STRIKER_GUNSHIP',
+        delay: 0.1,
+        baseY: midY + 1.8,
+        holdX: this.bounds.maxX * 0.56,
+        phase: 0,
+      });
+      for (let i = 0; i < 3; i++) {
+        spawns.push({
+          type: 'SCOUT_DRONE',
+          delay: 0.95 + i * 0.34,
+          baseY: midY - spanY * 0.22,
+          phase: i * 0.6,
+          amp: 2.4,
+          speed: 15.0,
+        });
+      }
+    } else if (pattern === 2) {
+      // Wave C: Orbital Perimeter MountedTurrets (Bottom + Top) + 4 ScoutDrones weaving center
+      spawns.push({
+        type: 'MOUNTED_TURRET',
+        mountSide: 'bottom',
+        delay: 0.15,
+      });
+      spawns.push({
+        type: 'MOUNTED_TURRET',
+        mountSide: 'top',
+        delay: 1.45,
+      });
+      for (let i = 0; i < 4; i++) {
+        spawns.push({
+          type: 'SCOUT_DRONE',
+          delay: 0.7 + i * 0.34,
+          baseY: midY,
+          phase: i * 0.7,
+          amp: 2.6,
+          speed: 14.5,
+        });
+      }
+    } else if (pattern === 3) {
+      // Wave D: Twin StrikerGunship Pincer + 5 Fast ScoutDrones
+      spawns.push({
+        type: 'STRIKER_GUNSHIP',
+        delay: 0.1,
+        baseY: midY + spanY * 0.24,
+        holdX: this.bounds.maxX * 0.52,
+        phase: 0.3,
+      });
+      spawns.push({
+        type: 'STRIKER_GUNSHIP',
+        delay: 0.65,
+        baseY: midY - spanY * 0.24,
+        holdX: this.bounds.maxX * 0.64,
+        phase: 2.6,
+      });
+      for (let i = 0; i < 5; i++) {
+        spawns.push({
+          type: 'SCOUT_DRONE',
+          delay: 1.4 + i * 0.28,
+          baseY: midY,
+          phase: i * 0.5,
+          amp: 3.2,
+          speed: 15.6,
+        });
+      }
+    } else {
+      // Wave E: Combined Perimeter Blitz (Top/Bottom Turrets + Gunship + 4 Scouts)
+      spawns.push({
+        type: 'MOUNTED_TURRET',
+        mountSide: 'bottom',
+        delay: 0.1,
+      });
+      spawns.push({
+        type: 'STRIKER_GUNSHIP',
+        delay: 0.5,
+        baseY: midY + 0.8,
+        holdX: this.bounds.maxX * 0.58,
+        phase: 1.1,
+      });
+      spawns.push({
+        type: 'MOUNTED_TURRET',
+        mountSide: 'top',
+        delay: 1.5,
+      });
+      for (let i = 0; i < 4; i++) {
+        spawns.push({
+          type: 'SCOUT_DRONE',
+          delay: 1.1 + i * 0.3,
+          baseY: midY - 1.5,
+          phase: i * 0.65,
+          amp: 2.7,
+          speed: 15.2,
+        });
+      }
+    }
+
+    ws.pendingSpawns = spawns;
+    ws.intermissionTimer = Math.max(1.25, 2.05 - ws.waveIndex * 0.08);
+  }
+
+  _spawnEnemy(cfg) {
+    const poolKey =
+      cfg.type === 'MOUNTED_TURRET'
+        ? cfg.mountSide === 'top'
+          ? 'MOUNTED_TURRET_TOP'
+          : 'MOUNTED_TURRET_BOTTOM'
+        : cfg.type;
+
+    const pool = this.enemyPools[poolKey];
+    if (!pool || pool.length === 0) return;
+
+    const enemy = pool.pop();
+    const spec = ENEMY_SPECS[cfg.type];
+
+    enemy.hp = spec.maxHp;
+    enemy.maxHp = spec.maxHp;
+    enemy.score = spec.score;
+    enemy.hitRadius = spec.hitRadius;
+    enemy.contactDamage = spec.contactDamage;
+    enemy.age = 0;
+    enemy.phase = cfg.phase ?? Math.random() * Math.PI * 2;
+    enemy.hitFlashTimer = 0;
+    this._resetEnemyMaterials(enemy);
+
+    const spawnX = this.bounds.maxX + 7.2;
+
+    if (cfg.type === 'SCOUT_DRONE') {
+      enemy.baseY = THREE.MathUtils.clamp(cfg.baseY ?? 0, this.bounds.minY + 2.6, this.bounds.maxY - 2.6);
+      enemy.vx = -(cfg.speed ?? 14.5);
+      enemy.amp = cfg.amp ?? 2.8;
+      enemy.state = 'fly';
+      enemy.root.position.set(spawnX, enemy.baseY, 0);
+      enemy.root.rotation.set(0, 0, 0);
+    } else if (cfg.type === 'STRIKER_GUNSHIP') {
+      enemy.baseY = THREE.MathUtils.clamp(cfg.baseY ?? 0, this.bounds.minY + 2.5, this.bounds.maxY - 2.5);
+      enemy.holdX = cfg.holdX ?? this.bounds.maxX * 0.56;
+      enemy.holdDuration = 8.0;
+      enemy.vx = -12.5;
+      enemy.state = 'enter';
+      enemy.fireCooldown = 1.05;
+      enemy.burstRemaining = 0;
+      enemy.burstTimer = 0;
+      enemy.root.position.set(spawnX + 1.5, enemy.baseY, 0);
+      enemy.root.rotation.set(0, 0, 0);
+    } else if (cfg.type === 'MOUNTED_TURRET') {
+      const edgeY =
+        enemy.mountSide === 'top' ? this.bounds.maxY + 0.35 : this.bounds.minY - 0.35;
+      enemy.baseY = edgeY;
+      enemy.vx = -4.6;
+      enemy.state = 'drift';
+      enemy.fireCooldown = 1.15;
+      enemy.root.position.set(spawnX + 1.0, edgeY, 0);
+      enemy.root.rotation.set(0, 0, 0);
+      if (enemy.turretAimPivot) {
+        enemy.turretAimPivot.rotation.set(0, 0, 0);
+      }
+    }
+
+    enemy.root.visible = true;
+    this.activeEnemies.push(enemy);
+  }
+
+  _recycleEnemy(activeIdx) {
+    const enemy = this.activeEnemies[activeIdx];
+    this._resetEnemyMaterials(enemy);
+    enemy.root.visible = false;
+    this.activeEnemies.splice(activeIdx, 1);
+    this.enemyPools[enemy.poolKey].push(enemy);
+  }
+
+  // ===========================================================================
+  // Enemy AI, Aiming, Hit Flash & Enemy Plasma Projectiles
+  // ===========================================================================
+
+  _updateEnemies(dt, elapsed) {
+    const cullLeftX = this.bounds.minX - 9.0;
+
+    for (let i = this.activeEnemies.length - 1; i >= 0; i--) {
+      const e = this.activeEnemies[i];
+      e.age += dt;
+
+      // Update Hit Flash decay
+      if (e.hitFlashTimer > 0) {
+        e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
+        if (e.hitFlashTimer === 0) {
+          this._resetEnemyMaterials(e);
+        }
+      }
+
+      if (e.type === 'SCOUT_DRONE') {
+        e.root.position.x += e.vx * dt;
+        const targetY = e.baseY + Math.sin(e.age * 4.1 + e.phase) * e.amp;
+        const prevY = e.root.position.y;
+        e.root.position.y = THREE.MathUtils.clamp(targetY, this.bounds.minY + 0.6, this.bounds.maxY - 0.6);
+        const dyRate = (e.root.position.y - prevY) / Math.max(dt, 0.001);
+        // Agile 2.5D bank roll around X
+        e.root.rotation.x = THREE.MathUtils.clamp(-dyRate * 0.045, -0.62, 0.62);
+        e.root.rotation.z = THREE.MathUtils.clamp(-dyRate * 0.015, -0.22, 0.22);
+      } else if (e.type === 'STRIKER_GUNSHIP') {
+        if (e.state === 'enter') {
+          e.root.position.x += e.vx * dt;
+          if (e.root.position.x <= e.holdX) {
+            e.root.position.x = e.holdX;
+            e.state = 'hold';
+            e.age = 0;
+          }
+        } else if (e.state === 'hold') {
+          const strafeY = e.baseY + Math.sin(e.age * 1.45 + e.phase) * 2.5;
+          const prevY = e.root.position.y;
+          e.root.position.y = THREE.MathUtils.clamp(strafeY, this.bounds.minY + 1.4, this.bounds.maxY - 1.4);
+          const dyRate = (e.root.position.y - prevY) / Math.max(dt, 0.001);
+          e.root.rotation.x = THREE.MathUtils.clamp(-dyRate * 0.04, -0.35, 0.35);
+
+          // Rhythmic 2-round plasma bursts toward player
+          if (this.playerAlive) {
+            e.fireCooldown -= dt;
+            if (e.fireCooldown <= 0 && e.burstRemaining === 0) {
+              e.burstRemaining = 2;
+              e.burstTimer = 0;
+              e.fireCooldown = 1.85;
+            }
+            if (e.burstRemaining > 0) {
+              e.burstTimer -= dt;
+              if (e.burstTimer <= 0) {
+                this._fireGunshipPlasma(e);
+                e.burstRemaining -= 1;
+                e.burstTimer = 0.24;
+              }
+            }
+          }
+
+          if (e.age >= e.holdDuration) {
+            e.state = 'leave';
+          }
+        } else {
+          // Leave smoothly off left edge
+          e.root.position.x -= 13.5 * dt;
+        }
+      } else if (e.type === 'MOUNTED_TURRET') {
+        e.root.position.x += e.vx * dt;
+
+        // Smoothly rotate turret barrels toward player in XY plane
+        if (e.turretAimPivot && this.playerAlive) {
+          const dx = this.shipPos.x - e.root.position.x;
+          const dy = this.shipPos.y - e.root.position.y;
+          // Native barrels point -X: bottom mount uses atan2(-dy, -dx); flipped top mount uses atan2(dy, -dx)
+          const rawAngle =
+            e.mountSide === 'top' ? Math.atan2(dy, -dx) : Math.atan2(-dy, -dx);
+          const clampedAngle = THREE.MathUtils.clamp(rawAngle, -1.25, 0.12);
+          e.turretAimPivot.rotation.z += (clampedAngle - e.turretAimPivot.rotation.z) * (1 - Math.exp(-dt * 8.0));
+        }
+
+        // Fire aimed amber plasma volley while inside visible arena
+        if (
+          this.playerAlive &&
+          e.root.position.x < this.bounds.maxX + 1.0 &&
+          e.root.position.x > this.bounds.minX + 1.5
+        ) {
+          e.fireCooldown -= dt;
+          if (e.fireCooldown <= 0) {
+            this._fireTurretPlasma(e);
+            e.fireCooldown = 1.65;
+          }
+        }
+      }
+
+      if (e.root.position.x < cullLeftX) {
+        this._recycleEnemy(i);
+      }
+    }
+  }
+
+  _fireGunshipPlasma(enemy) {
+    enemy.root.updateMatrixWorld(true);
+    const muzzle = enemy.muzzles[0] || null;
+    if (muzzle) {
+      muzzle.getWorldPosition(this._tmpWorldPos);
+    } else {
+      this._tmpWorldPos.copy(enemy.root.position).add(new THREE.Vector3(-1.8, 0, 0));
+    }
+
+    const dx = this.shipPos.x - this._tmpWorldPos.x;
+    const dy = this.shipPos.y - this._tmpWorldPos.y;
+    const len = Math.hypot(dx, dy) || 1;
+    // Slight angular clamp so gunship always shoots generally leftward toward player
+    const speed = 22.5;
+    const dirX = Math.min(-0.45, dx / len);
+    const dirY = dy / len;
+    const norm = Math.hypot(dirX, dirY) || 1;
+
+    this._spawnEnemyBullet(
+      this._tmpWorldPos.x,
+      this._tmpWorldPos.y,
+      (dirX / norm) * speed,
+      (dirY / norm) * speed,
+      14,
+      0xff4d4d
+    );
+  }
+
+  _fireTurretPlasma(enemy) {
+    enemy.root.updateMatrixWorld(true);
+    const muzzles = enemy.muzzles.length > 0 ? enemy.muzzles : [null];
+    const speed = 20.5;
+
+    for (const muzzle of muzzles) {
+      if (muzzle) {
+        muzzle.getWorldPosition(this._tmpWorldPos);
+      } else {
+        this._tmpWorldPos.copy(enemy.root.position);
+      }
+      const dx = this.shipPos.x - this._tmpWorldPos.x;
+      const dy = this.shipPos.y - this._tmpWorldPos.y;
+      const len = Math.hypot(dx, dy) || 1;
+      this._spawnEnemyBullet(
+        this._tmpWorldPos.x,
+        this._tmpWorldPos.y,
+        (dx / len) * speed,
+        (dy / len) * speed,
+        15,
+        0xffb300
+      );
+    }
+  }
+
+  _spawnEnemyBullet(x, y, vx, vy, damage, colorHex = 0xff4d4d) {
+    if (this.enemyBulletPool.length === 0) {
+      if (this.activeEnemyBullets.length > 0) this._recycleEnemyBullet(0);
+      else return;
+    }
+    const b = this.enemyBulletPool.pop();
+    b.mesh.position.set(x, y, 0);
+    b.vx = vx;
+    b.vy = vy;
+    b.damage = damage;
+    b.haloMat.color.setHex(colorHex);
+    b.mesh.visible = true;
+    this.activeEnemyBullets.push(b);
+  }
+
+  _recycleEnemyBullet(activeIdx) {
+    const b = this.activeEnemyBullets[activeIdx];
+    b.mesh.visible = false;
+    this.activeEnemyBullets.splice(activeIdx, 1);
+    this.enemyBulletPool.push(b);
+  }
+
+  _updateEnemyBullets(dt) {
+    const minX = this.bounds.minX - 9.0;
+    const maxX = this.bounds.maxX + 11.0;
+    const minY = this.bounds.minY - 8.0;
+    const maxY = this.bounds.maxY + 8.0;
+
+    for (let i = this.activeEnemyBullets.length - 1; i >= 0; i--) {
+      const b = this.activeEnemyBullets[i];
+      b.mesh.position.x += b.vx * dt;
+      b.mesh.position.y += b.vy * dt;
+
+      if (
+        b.mesh.position.x < minX ||
+        b.mesh.position.x > maxX ||
+        b.mesh.position.y < minY ||
+        b.mesh.position.y > maxY
+      ) {
+        this._recycleEnemyBullet(i);
+      }
+    }
+  }
+
+  // ===========================================================================
+  // Combat Collision Resolution (Lasers vs Enemies, Bullets/Enemies vs Player)
+  // ===========================================================================
+
+  _resolveCollisions() {
+    // 1. Player Cyan/Spread Lasers vs Active Enemies
+    for (let li = this.activeLasers.length - 1; li >= 0; li--) {
+      const laser = this.activeLasers[li];
+      const lx = laser.group.position.x;
+      const ly = laser.group.position.y;
+      let consumed = false;
+
+      for (let ei = this.activeEnemies.length - 1; ei >= 0; ei--) {
+        const enemy = this.activeEnemies[ei];
+        const ex = enemy.root.position.x;
+        const ey = enemy.root.position.y;
+        const dx = lx - ex;
+        const dy = ly - ey;
+        const hitR = enemy.hitRadius + 0.65;
+
+        if (dx * dx + dy * dy <= hitR * hitR) {
+          this._recycleLaser(li);
+          consumed = true;
+          this._damageEnemy(ei, PLAYER_LASER_DAMAGE, lx, ly);
+          break;
+        }
+      }
+
+      if (consumed) continue;
+
+      // 1b. Player Lasers vs Boss_VoidHarbinger (invulnerable while entering, damageable while fighting)
+      if (this.boss.root && (this.boss.state === 'entering' || this.boss.state === 'fighting')) {
+        const bx = this.boss.root.position.x;
+        const by = this.boss.root.position.y;
+        const dx = (lx - bx) / (BOSS_SPEC.hitRadiusX + 0.7);
+        const dy = (ly - by) / (BOSS_SPEC.hitRadiusY + 0.6);
+        if (dx * dx + dy * dy <= 1.0) {
+          this._recycleLaser(li);
+          if (this.boss.state === 'fighting') {
+            this._damageBoss(PLAYER_LASER_DAMAGE, lx, ly);
+          } else {
+            // Deflected spark while boss is gliding into battle position
+            this._spawnHitSpark(lx, ly, 0x99d6ff);
+          }
+          continue;
+        }
+      }
+    }
+
+    // 2. Enemy Plasma Bullets vs Player Ship (skipped during Invulnerability Frames)
+    if (this.invulnTimer <= 0 && this.playerAlive) {
+      const px = this.shipPos.x;
+      const py = this.shipPos.y;
+
+      for (let bi = this.activeEnemyBullets.length - 1; bi >= 0; bi--) {
+        const b = this.activeEnemyBullets[bi];
+        const dx = b.mesh.position.x - px;
+        const dy = b.mesh.position.y - py;
+        const hitR = PLAYER_HIT_RADIUS + 0.45;
+        if (dx * dx + dy * dy <= hitR * hitR) {
+          const dmg = b.damage;
+          this._spawnHitSpark(b.mesh.position.x, b.mesh.position.y, 0xff5533);
+          this._recycleEnemyBullet(bi);
+          this._applyPlayerDamage(dmg);
+          break;
+        }
+      }
+    }
+
+    // 2b. Boss Phase 2 Heavy Void Beam vs Player Ship
+    if (
+      this.invulnTimer <= 0 &&
+      this.playerAlive &&
+      this.boss.state === 'fighting' &&
+      this.boss.beamState === 'firing' &&
+      this.boss.beamGroup
+    ) {
+      const beamY = this.boss.beamGroup.position.y;
+      const beamStartX = this.boss.beamGroup.position.x;
+      if (this.shipPos.x < beamStartX + 0.5 && Math.abs(this.shipPos.y - beamY) < 1.38) {
+        this._spawnHitSpark(this.shipPos.x, this.shipPos.y, 0xff3b3b);
+        this._applyPlayerDamage(24);
+      }
+    }
+
+    // 3. Enemy Hull Collision vs Player Ship (skipped during Invulnerability Frames)
+    if (this.invulnTimer <= 0 && this.playerAlive) {
+      const px = this.shipPos.x;
+      const py = this.shipPos.y;
+
+      for (let ei = this.activeEnemies.length - 1; ei >= 0; ei--) {
+        const e = this.activeEnemies[ei];
+        const dx = e.root.position.x - px;
+        const dy = e.root.position.y - py;
+        const hitR = PLAYER_HIT_RADIUS + e.hitRadius * 0.72;
+        if (dx * dx + dy * dy <= hitR * hitR) {
+          const dmg = e.contactDamage;
+          // Ramming also deals heavy shock damage to the enemy
+          this._damageEnemy(ei, 35, px + dx * 0.5, py + dy * 0.5);
+          this._applyPlayerDamage(dmg);
+          break;
+        }
+      }
+
+      // 3b. Boss Hull Contact vs Player Ship
+      if (this.invulnTimer <= 0 && this.boss.root && this.boss.state === 'fighting') {
+        const dx = (px - this.boss.root.position.x) / (BOSS_SPEC.hitRadiusX * 0.82 + PLAYER_HIT_RADIUS);
+        const dy = (py - this.boss.root.position.y) / (BOSS_SPEC.hitRadiusY * 0.82 + PLAYER_HIT_RADIUS);
+        if (dx * dx + dy * dy <= 1.0) {
+          this._applyPlayerDamage(BOSS_SPEC.contactDamage);
+        }
+      }
+    }
+  }
+
+  _damageEnemy(activeIdx, dmg, hitX, hitY) {
+    const enemy = this.activeEnemies[activeIdx];
+    enemy.hp -= dmg;
+
+    if (enemy.hp <= 0) {
+      const pos = enemy.root.position;
+      const burstScale = enemy.type === 'SCOUT_DRONE' ? 0.95 : 1.35;
+      this._spawnExplosion(pos.x, pos.y, pos.z, burstScale);
+      if (this.audio) this.audio.playEnemyExplosion(burstScale);
+      this.screenShake = Math.max(this.screenShake, enemy.type === 'SCOUT_DRONE' ? 0.16 : 0.30);
+
+      const enemyType = enemy.type;
+      const dropX = pos.x;
+      const dropY = pos.y;
+      const pts = enemy.score;
+      this._recycleEnemy(activeIdx);
+
+      this._trySpawnEnemyPowerUp(enemyType, dropX, dropY);
+      if (this.callbacks.onScore) {
+        this.callbacks.onScore(pts, 1);
+      }
+    } else {
+      this._triggerEnemyHitFlash(enemy);
+      this._spawnHitSpark(hitX, hitY, 0x7ef6ff);
+      if (this.audio) this.audio.playEnemyHit();
+    }
+  }
+
+  _applyPlayerDamage(amount) {
+    // Active Energy Shield intercepts damage first (up to 2 hits within 10s)
+    if (this.buffs.shieldHits > 0 && this.buffs.shieldTimer > 0) {
+      this.buffs.shieldHits -= 1;
+      this.buffs.shieldFlashTimer = 0.24;
+      this.screenShake = Math.max(this.screenShake, 0.36);
+
+      if (this.buffs.shieldHits <= 0) {
+        // Shield shattered! Play shatter SFX + cyan burst + short safety invulnerability
+        this.buffs.shieldHits = 0;
+        this.buffs.shieldTimer = 0;
+        this.invulnTimer = 0.95;
+        if (this.shieldDome) this.shieldDome.group.visible = false;
+        this._spawnHitSpark(this.shipPos.x, this.shipPos.y, 0x00e5ff);
+        this._spawnExplosion(this.shipPos.x, this.shipPos.y, 0.2, 0.9);
+        if (this.audio) this.audio.playShieldBreak();
+        if (this.callbacks.onPickupToast) {
+          this.callbacks.onPickupToast('SHIELD', 'SHIELD BROKEN!');
+        }
+      } else {
+        // Shield absorbed hit cleanly (1 hit left)
+        this.invulnTimer = 0.72;
+        this._spawnHitSpark(this.shipPos.x + 0.6, this.shipPos.y, 0x7ef6ff);
+        if (this.audio) this.audio.playEnemyHit();
+      }
+
+      this._emitBuffsToHUD();
+      return;
+    }
+
+    this.invulnTimer = INVULN_DURATION;
+    this.screenShake = Math.max(this.screenShake, 0.65);
+    if (this.audio) this.audio.playPlayerHit();
+
+    let remainingHp = 100;
+    if (this.callbacks.onPlayerDamage) {
+      remainingHp = this.callbacks.onPlayerDamage(amount);
+    }
+
+    if (remainingHp <= 0) {
+      this.playerAlive = false;
+      this.keys.clear();
+      this.pointerControl.active = false;
+      this.pointerControl.firing = false;
+      this._resetPlayerBuffs();
+      if (this.shipPivot) this.shipPivot.visible = false;
+      this._spawnExplosion(this.shipPos.x, this.shipPos.y, 0, 1.65);
+      if (this.audio) this.audio.playEnemyExplosion(1.35);
+      this.screenShake = 0.95;
+    }
+  }
+
+  _triggerEnemyHitFlash(enemy) {
+    enemy.hitFlashTimer = 0.085;
+    for (const m of enemy.materials) {
+      if (m.emissive) {
+        m.emissive.setHex(0xffd28a);
+        m.emissiveIntensity = 2.4;
+      }
+    }
+  }
+
+  _resetEnemyMaterials(enemy) {
+    for (const m of enemy.materials) {
+      if (m.emissive) {
+        m.emissive.setHex(m.userData.baseEmissiveHex ?? 0x000000);
+        m.emissiveIntensity = m.userData.baseEmissiveIntensity ?? 0;
+      }
+    }
+  }
+
+  // ===========================================================================
+  // Stage 1 Boss — Boss_VoidHarbinger (Warning, Entrance, 2-Phase AI, Defeat)
+  // ===========================================================================
+
+  _resetBossState() {
+    const b = this.boss;
+    b.state = 'inactive';
+    b.stateTimer = 0;
+    b.hp = BOSS_SPEC.maxHp;
+    b.maxHp = BOSS_SPEC.maxHp;
+    b.phase = 1;
+    b.age = 0;
+    b.hitFlashTimer = 0;
+    b.attackCooldown = 1.6;
+    b.attackIndex = 0;
+    b.burstRemaining = 0;
+    b.burstTimer = 0;
+    b.beamState = 'none';
+    b.beamTimer = 0;
+    b.deathBurstCount = 0;
+    b.deathBurstTimer = 0;
+
+    if (b.root) {
+      b.root.visible = false;
+      b.root.rotation.set(0, 0, 0);
+      this._restoreBossMaterials(0);
+    }
+    if (b.beamGroup) {
+      b.beamGroup.visible = false;
+    }
+  }
+
+  _startBossWarning() {
+    const b = this.boss;
+    b.state = 'warning';
+    b.stateTimer = BOSS_WARNING_DURATION;
+
+    if (this.callbacks.onBossWarning) {
+      this.callbacks.onBossWarning(true);
+    }
+    if (this.audio) {
+      this.audio.triggerBossMusicSequence({
+        fadeOutSeconds: 0.4,
+        warningDurationMs: 2500,
+        bossFadeInSeconds: 1.0,
+      });
+    }
+  }
+
+  _beginBossEntrance() {
+    const b = this.boss;
+    b.state = 'entering';
+    b.stateTimer = 0;
+    b.hp = BOSS_SPEC.maxHp;
+    b.maxHp = BOSS_SPEC.maxHp;
+    b.phase = 1;
+    b.age = 0;
+    b.hitFlashTimer = 0;
+    b.attackCooldown = 1.35;
+    b.attackIndex = 0;
+    b.burstRemaining = 0;
+    b.beamState = 'none';
+
+    b.holdX = Math.max(8.5, this.bounds.maxX - 3.6);
+    b.startX = this.bounds.maxX + 14.5;
+
+    if (b.root) {
+      b.root.position.set(b.startX, 0, 0);
+      b.root.rotation.set(0, 0, 0);
+      b.root.visible = true;
+      this._restoreBossMaterials(0);
+    }
+    if (b.beamGroup) b.beamGroup.visible = false;
+
+    if (this.callbacks.onBossWarning) {
+      this.callbacks.onBossWarning(false);
+    }
+  }
+
+  _updateBoss(dt, elapsed) {
+    const b = this.boss;
+    if (b.state === 'inactive' || b.state === 'defeated') return;
+
+    // 1. Boss Warning Banner Countdown (2.5s)
+    if (b.state === 'warning') {
+      b.stateTimer -= dt;
+      if (b.stateTimer <= 0) {
+        this._beginBossEntrance();
+      }
+      return;
+    }
+
+    if (!b.root) return;
+
+    // Animate dreadnought thruster flicker
+    const thrusterFlicker = 0.86 + Math.sin(elapsed * 38) * 0.14;
+    for (const th of b.thrusterMeshes) {
+      th.mesh.scale.set(1, 1, thrusterFlicker * (b.phase === 2 ? 1.25 : 1.0));
+      th.mat.color.setHex(b.phase === 2 ? 0xff2a1a : 0xff6b24);
+    }
+
+    // 2. Smooth Boss Entrance Glide (invulnerable while entering)
+    if (b.state === 'entering') {
+      b.stateTimer += dt;
+      const p = Math.min(1, b.stateTimer / BOSS_ENTRANCE_DURATION);
+      const easeOut = 1 - Math.pow(1 - p, 3);
+      b.root.position.x = THREE.MathUtils.lerp(b.startX, b.holdX, easeOut);
+      b.root.position.y = Math.sin(elapsed * 2.2) * 0.35;
+      b.root.rotation.set(0, 0, 0);
+
+      if (p >= 1) {
+        b.state = 'fighting';
+        b.age = 0;
+        if (this.callbacks.onBossStatus) {
+          this.callbacks.onBossStatus({
+            active: true,
+            hp: b.hp,
+            maxHp: b.maxHp,
+            phase: 1,
+            name: BOSS_SPEC.name,
+          });
+        }
+      }
+      return;
+    }
+
+    // 3. Boss Active 2-Phase Combat
+    if (b.state === 'fighting') {
+      b.age += dt;
+
+      // Hit flash decay or Phase 2 enraged core pulse
+      if (b.hitFlashTimer > 0) {
+        b.hitFlashTimer = Math.max(0, b.hitFlashTimer - dt);
+        if (b.hitFlashTimer === 0) {
+          this._restoreBossMaterials(elapsed);
+        }
+      } else if (b.phase === 2) {
+        this._restoreBossMaterials(elapsed);
+      }
+
+      // Movement: slows gently during Phase 2 Heavy Beam telegraph/fire so player can dodge fairly
+      const moveScale = b.beamState !== 'none' ? 0.18 : 1.0;
+      const speedMult = b.phase === 2 ? 1.52 : 1.0;
+      const verticalSpan = (this.bounds.maxY - this.bounds.minY) * (b.phase === 2 ? 0.34 : 0.28);
+      const targetY = Math.sin(b.age * 1.15 * speedMult) * verticalSpan;
+      const targetX = b.holdX + Math.cos(b.age * 0.72 * speedMult) * (b.phase === 2 ? 1.55 : 1.0);
+
+      const prevY = b.root.position.y;
+      const posDamp = 1 - Math.exp(-dt * (b.phase === 2 ? 4.8 : 3.2) * moveScale);
+      b.root.position.x += (targetX - b.root.position.x) * posDamp;
+      b.root.position.y += (targetY - b.root.position.y) * posDamp;
+      const dyRate = (b.root.position.y - prevY) / Math.max(dt, 0.001);
+      b.root.rotation.x = THREE.MathUtils.clamp(-dyRate * 0.032, -0.28, 0.28);
+
+      // Update active Phase 2 Telegraph / Heavy Beam
+      if (b.beamState !== 'none') {
+        this._updateBossBeam(dt, elapsed);
+      }
+
+      // Update active multi-shot aimed burst
+      if (b.burstRemaining > 0 && this.playerAlive) {
+        b.burstTimer -= dt;
+        if (b.burstTimer <= 0) {
+          this._fireBossAimedPair();
+          b.burstRemaining -= 1;
+          b.burstTimer = b.phase === 2 ? 0.18 : 0.23;
+        }
+      }
+
+      // Trigger next attack pattern when idle
+      if (this.playerAlive && b.beamState === 'none' && b.burstRemaining === 0) {
+        b.attackCooldown -= dt;
+        if (b.attackCooldown <= 0) {
+          this._executeBossAttackPattern();
+        }
+      }
+      return;
+    }
+
+    // 4. Boss Defeat Chain Explosions (5-6 bursts -> Stage 1 Clear)
+    if (b.state === 'dying') {
+      b.stateTimer += dt;
+      b.deathBurstTimer -= dt;
+
+      // Dramatic shudder & slow downward listing tilt
+      b.root.position.x = b.holdX + (Math.random() - 0.5) * 0.45;
+      b.root.position.y -= dt * 0.45;
+      b.root.rotation.z = Math.sin(elapsed * 24) * 0.06 - b.stateTimer * 0.08;
+
+      if (b.deathBurstTimer <= 0 && b.deathBurstCount < 6) {
+        const ox = (Math.random() - 0.5) * 7.2;
+        const oy = (Math.random() - 0.5) * 4.0;
+        const oz = (Math.random() - 0.5) * 2.5;
+        this._spawnExplosion(
+          b.root.position.x + ox,
+          b.root.position.y + oy,
+          oz,
+          1.35 + Math.random() * 0.35
+        );
+        if (this.audio) this.audio.playEnemyExplosion(1.25);
+        this.screenShake = Math.max(this.screenShake, 0.58);
+        b.deathBurstCount += 1;
+        b.deathBurstTimer = 0.34;
+      }
+
+      if (b.stateTimer >= BOSS_DEATH_DURATION) {
+        // Final massive core detonation
+        this._spawnExplosion(b.root.position.x, b.root.position.y, 0, 2.45);
+        if (this.audio) {
+          this.audio.playEnemyExplosion(1.35);
+          this.audio.playVictoryChime();
+        }
+        this.screenShake = 1.0;
+
+        b.root.visible = false;
+        b.state = 'defeated';
+        if (this.callbacks.onStageClear) {
+          this.callbacks.onStageClear(BOSS_SPEC.score);
+        }
+      }
+    }
+  }
+
+  _executeBossAttackPattern() {
+    const b = this.boss;
+    const idx = b.attackIndex;
+    b.attackIndex += 1;
+
+    if (b.phase === 1) {
+      // Phase 1: Alternates 5-way Spread Volley & 3-round Aimed Railgun Burst
+      if (idx % 2 === 0) {
+        this._fireBossSpread(5, 0.52, 19.5, 0xff4d4d);
+        b.attackCooldown = 1.85;
+      } else {
+        b.burstRemaining = 3;
+        b.burstTimer = 0;
+        b.attackCooldown = 2.05;
+      }
+    } else {
+      // Phase 2 (Enraged): Leads immediately with Heavy Void Beam so player sees 2-3+ beams!
+      // Cycles: Heavy Void Beam -> Wide 7-Way Fan Barrage -> Rapid 4-Round Aimed Railgun Volley
+      const cycle = idx % 3;
+      if (cycle === 0) {
+        this._startBossTelegraphBeam();
+        b.attackCooldown = 1.45;
+      } else if (cycle === 1) {
+        this._fireBossSpread(7, 0.78, 21.5, 0xff3b3b);
+        b.attackCooldown = 1.35;
+      } else {
+        b.burstRemaining = 4;
+        b.burstTimer = 0;
+        b.attackCooldown = 1.45;
+      }
+    }
+  }
+
+  _getBossMuzzlePos(key, fallbackOffset) {
+    const node = this.boss.muzzles[key];
+    if (node && this.boss.root) {
+      this.boss.root.updateMatrixWorld(true);
+      node.getWorldPosition(this._tmpWorldPos);
+      return this._tmpWorldPos;
+    }
+    return this._tmpWorldPos.copy(this.boss.root.position).add(fallbackOffset);
+  }
+
+  _fireBossSpread(count, maxHalfAngleRad, speed, colorHex) {
+    const origin = this._getBossMuzzlePos('main', new THREE.Vector3(-4.8, 0, 0));
+    const ox = origin.x;
+    const oy = origin.y;
+
+    for (let i = 0; i < count; i++) {
+      const frac = count === 1 ? 0 : (i / (count - 1)) * 2 - 1; // -1 .. +1
+      const ang = Math.PI + frac * maxHalfAngleRad; // Centered along -X
+      const vx = Math.cos(ang) * speed;
+      const vy = Math.sin(ang) * speed;
+      const col = i % 2 === 0 ? colorHex : 0xffb300;
+      this._spawnEnemyBullet(ox, oy, vx, vy, 14, col);
+    }
+  }
+
+  _fireBossAimedPair() {
+    const speed = this.boss.phase === 2 ? 25.0 : 22.0;
+    const muzzleKeys = ['railgunL', 'railgunR'];
+    for (let k = 0; k < muzzleKeys.length; k++) {
+      const pos = this._getBossMuzzlePos(muzzleKeys[k], new THREE.Vector3(-4.6, k === 0 ? 0.6 : -0.6, 0));
+      const dx = this.shipPos.x - pos.x;
+      const dy = this.shipPos.y - pos.y;
+      const dirX = Math.min(-0.4, dx / (Math.hypot(dx, dy) || 1));
+      const dirY = dy / (Math.hypot(dx, dy) || 1);
+      const norm = Math.hypot(dirX, dirY) || 1;
+      this._spawnEnemyBullet(pos.x, pos.y, (dirX / norm) * speed, (dirY / norm) * speed, 15, 0xffb300);
+    }
+  }
+
+  _startBossTelegraphBeam() {
+    const b = this.boss;
+    b.beamState = 'telegraph';
+    b.beamTimer = 0.82; // 0.82s readable warning sight line before firing
+    if (b.beamGroup) {
+      const origin = this._getBossMuzzlePos('main', new THREE.Vector3(-4.8, 0, 0));
+      b.beamGroup.position.set(origin.x, origin.y, 0);
+      b.beamGroup.visible = true;
+      b.telegraphMesh.visible = true;
+      b.chargeSphere.visible = true;
+      b.beamCoreMesh.visible = false;
+      b.beamOuterMesh.visible = false;
+    }
+    if (this.audio) this.audio.playBossBeamCharge();
+  }
+
+  _updateBossBeam(dt, elapsed) {
+    const b = this.boss;
+    if (!b.beamGroup) return;
+
+    const origin = this._getBossMuzzlePos('main', new THREE.Vector3(-4.8, 0, 0));
+    b.beamGroup.position.set(origin.x, origin.y, 0);
+
+    b.beamTimer -= dt;
+
+    if (b.beamState === 'telegraph') {
+      const progress = 1 - Math.max(0, b.beamTimer / 0.82);
+      const pulse = 0.45 + 0.55 * Math.abs(Math.sin(elapsed * 32));
+      b.telegraphMat.opacity = (0.35 + progress * 0.55) * pulse;
+      b.telegraphMesh.scale.y = 0.7 + progress * 1.4;
+      b.chargeSphere.scale.setScalar(0.35 + progress * 1.55);
+      b.chargeMat.opacity = 0.45 + progress * 0.5;
+
+      if (b.beamTimer <= 0) {
+        // Snap into full Heavy Void Laser Beam!
+        b.beamState = 'firing';
+        b.beamTimer = 0.95;
+        b.telegraphMesh.visible = false;
+        b.chargeSphere.visible = true;
+        b.beamCoreMesh.visible = true;
+        b.beamOuterMesh.visible = true;
+        if (this.audio) this.audio.playBossBeamFire();
+        this.screenShake = Math.max(this.screenShake, 0.45);
+      }
+    } else if (b.beamState === 'firing') {
+      const flicker = 0.88 + Math.sin(elapsed * 65) * 0.14;
+      const tailFade = Math.min(1, b.beamTimer / 0.16);
+      b.beamCoreMesh.scale.y = flicker * tailFade;
+      b.beamOuterMesh.scale.y = (1.0 + Math.cos(elapsed * 48) * 0.12) * tailFade;
+      b.beamOuterMat.opacity = 0.78 * tailFade;
+      b.chargeSphere.scale.setScalar(1.85 * flicker * tailFade);
+      this.screenShake = Math.max(this.screenShake, 0.20 * tailFade);
+
+      if (b.beamTimer <= 0) {
+        b.beamState = 'none';
+        b.beamGroup.visible = false;
+      }
+    }
+  }
+
+  _damageBoss(dmg, hitX, hitY) {
+    const b = this.boss;
+    if (b.state !== 'fighting') return;
+
+    b.hp = Math.max(0, b.hp - dmg);
+    this._spawnHitSpark(hitX, hitY, b.phase === 2 ? 0xffb300 : 0x7ef6ff);
+
+    // Hit Flash white-gold briefly
+    b.hitFlashTimer = 0.065;
+    for (const m of b.materials) {
+      if (m.emissive) {
+        m.emissive.setHex(0xffdf99);
+        m.emissiveIntensity = 2.2;
+      }
+    }
+    if (this.audio) this.audio.playEnemyHit();
+
+    // Check Phase 2 Enraged Transition (< 50% HP = <= 1,400 HP)
+    if (b.phase === 1 && b.hp > 0 && b.hp <= b.maxHp * 0.5) {
+      b.phase = 2;
+      b.attackIndex = 0; // Immediately showcase Heavy Void Beam on first Phase 2 attack!
+      b.attackCooldown = 0.85;
+      b.burstRemaining = 0;
+      this.screenShake = Math.max(this.screenShake, 0.78);
+      if (b.root) {
+        this._spawnExplosion(b.root.position.x, b.root.position.y, 0.6, 1.55);
+        // Guaranteed Phase 2 Helper Drop (random HEAL or SPREAD LASER)
+        const helperType = Math.random() < 0.5 ? 'HEAL' : 'SPREAD';
+        this._spawnPowerUp(helperType, b.root.position.x - 2.6, b.root.position.y);
+      }
+      if (this.audio) this.audio.playBossBeamCharge();
+    }
+
+    if (this.callbacks.onBossStatus) {
+      this.callbacks.onBossStatus({
+        active: true,
+        hp: b.hp,
+        maxHp: b.maxHp,
+        phase: b.phase,
+        name: BOSS_SPEC.name,
+      });
+    }
+
+    // Check Boss Defeat (HP === 0)
+    if (b.hp <= 0) {
+      b.state = 'dying';
+      b.stateTimer = 0;
+      b.deathBurstCount = 0;
+      b.deathBurstTimer = 0.05;
+      b.beamState = 'none';
+      b.burstRemaining = 0;
+      if (b.beamGroup) b.beamGroup.visible = false;
+
+      // Clear remaining enemy bullets cleanly so player celebrates safely
+      for (let i = this.activeEnemyBullets.length - 1; i >= 0; i--) {
+        this._recycleEnemyBullet(i);
+      }
+    }
+  }
+
+  _restoreBossMaterials(elapsed) {
+    const b = this.boss;
+    const enraged = b.phase === 2;
+    const pulse = enraged ? 2.1 + Math.sin(elapsed * 12) * 0.65 : 1.0;
+
+    for (const m of b.materials) {
+      if (!m.emissive) continue;
+      if (enraged && m.userData.isCoreOrEmissive) {
+        m.emissive.setHex(0xff2b14);
+        m.emissiveIntensity = pulse;
+      } else {
+        m.emissive.setHex(m.userData.baseEmissiveHex ?? 0x000000);
+        m.emissiveIntensity = m.userData.baseEmissiveIntensity ?? 0;
+      }
+    }
+  }
+
+  _buildBossBeamVisuals() {
+    const beamLen = 52.0;
+    const group = new THREE.Group();
+    group.name = 'Boss_Heavy_Beam_Group';
+    group.visible = false;
+
+    // 1. Telegraph Aim Line (stretching left along -X from Muzzle_Main)
+    const teleGeo = new THREE.PlaneGeometry(beamLen, 0.28);
+    teleGeo.translate(-beamLen * 0.5, 0, 0);
+    const teleMat = new THREE.MeshBasicMaterial({
+      color: 0xff3b3b,
+      transparent: true,
+      opacity: 0.75,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const telegraphMesh = new THREE.Mesh(teleGeo, teleMat);
+    group.add(telegraphMesh);
+
+    // 2. Charging Core Sphere at Muzzle_Main
+    const chargeMat = new THREE.MeshBasicMaterial({
+      color: 0xff9a3c,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const chargeSphere = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 12), chargeMat);
+    group.add(chargeSphere);
+
+    // 3. Active Heavy Void Beam Core (White-Hot) + Crimson Plasma Sheath
+    const coreGeo = new THREE.PlaneGeometry(beamLen, 0.82);
+    coreGeo.translate(-beamLen * 0.5, 0, 0.05);
+    const beamCoreMesh = new THREE.Mesh(
+      coreGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xfff5dc,
+        side: THREE.DoubleSide,
+      })
+    );
+    beamCoreMesh.visible = false;
+    group.add(beamCoreMesh);
+
+    const outerGeo = new THREE.PlaneGeometry(beamLen, 2.25);
+    outerGeo.translate(-beamLen * 0.5, 0, 0);
+    const outerMat = new THREE.MeshBasicMaterial({
+      color: 0xff3b1f,
+      transparent: true,
+      opacity: 0.82,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const beamOuterMesh = new THREE.Mesh(outerGeo, outerMat);
+    beamOuterMesh.visible = false;
+    group.add(beamOuterMesh);
+
+    this.group.add(group);
+    this.boss.beamGroup = group;
+    this.boss.telegraphMesh = telegraphMesh;
+    this.boss.telegraphMat = teleMat;
+    this.boss.chargeSphere = chargeSphere;
+    this.boss.chargeMat = chargeMat;
+    this.boss.beamCoreMesh = beamCoreMesh;
+    this.boss.beamOuterMesh = beamOuterMesh;
+    this.boss.beamOuterMat = outerMat;
+  }
+
+  // ===========================================================================
+  // Particle Burst Explosions & Hit Sparks (Object Pooled)
+  // ===========================================================================
+
+  _spawnExplosion(x, y, z, scale = 1.0) {
+    if (this.explosionPool.length === 0) {
+      if (this.activeExplosions.length > 0) this._recycleExplosion(0);
+      else return;
+    }
+    const exp = this.explosionPool.pop();
+    exp.group.position.set(x, y, z);
+    exp.age = 0;
+    exp.duration = 0.56 * Math.sqrt(scale);
+    exp.scale = scale;
+
+    exp.flashMesh.scale.setScalar(0.35 * scale);
+    exp.flashMat.opacity = 0.95;
+    exp.ringMesh.scale.setScalar(0.3 * scale);
+    exp.ringMat.opacity = 0.85;
+
+    for (const p of exp.particles) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (6.5 + Math.random() * 14.5) * scale;
+      p.vx = Math.cos(ang) * spd;
+      p.vy = Math.sin(ang) * spd;
+      p.vz = (Math.random() - 0.5) * 6.0 * scale;
+      p.mesh.position.set(0, 0, 0);
+      p.mesh.scale.setScalar((0.65 + Math.random() * 0.75) * scale);
+      p.mesh.visible = true;
+    }
+
+    exp.group.visible = true;
+    this.activeExplosions.push(exp);
+  }
+
+  _recycleExplosion(activeIdx) {
+    const exp = this.activeExplosions[activeIdx];
+    exp.group.visible = false;
+    this.activeExplosions.splice(activeIdx, 1);
+    this.explosionPool.push(exp);
+  }
+
+  _updateExplosions(dt) {
+    for (let i = this.activeExplosions.length - 1; i >= 0; i--) {
+      const exp = this.activeExplosions[i];
+      exp.age += dt;
+      const t = exp.age / exp.duration;
+
+      if (t >= 1) {
+        this._recycleExplosion(i);
+        continue;
+      }
+
+      const easeOut = 1 - Math.pow(1 - t, 3);
+      exp.flashMesh.scale.setScalar((0.35 + easeOut * 2.4) * exp.scale);
+      exp.flashMat.opacity = Math.max(0, (1 - t * 1.45) * 0.92);
+
+      exp.ringMesh.scale.setScalar((0.35 + easeOut * 3.8) * exp.scale);
+      exp.ringMat.opacity = Math.max(0, (1 - t) * 0.75);
+
+      const drag = Math.exp(-dt * 3.6);
+      const pFade = Math.max(0, 1 - t);
+      exp.particleMatHot.opacity = pFade;
+      exp.particleMatCore.opacity = pFade;
+
+      for (const p of exp.particles) {
+        p.vx *= drag;
+        p.vy *= drag;
+        p.vz *= drag;
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.mesh.scale.setScalar(Math.max(0.01, pFade * exp.scale));
+      }
+    }
+  }
+
+  _spawnHitSpark(x, y, colorHex = 0x7ef6ff) {
+    if (this.hitSparkPool.length === 0) {
+      if (this.activeHitSparks.length > 0) this._recycleHitSpark(0);
+      else return;
+    }
+    const sp = this.hitSparkPool.pop();
+    sp.mesh.position.set(x, y, 0.2);
+    sp.age = 0;
+    sp.mat.color.setHex(colorHex);
+    sp.mat.opacity = 0.9;
+    sp.mesh.scale.setScalar(0.35);
+    sp.mesh.visible = true;
+    this.activeHitSparks.push(sp);
+  }
+
+  _recycleHitSpark(activeIdx) {
+    const sp = this.activeHitSparks[activeIdx];
+    sp.mesh.visible = false;
+    this.activeHitSparks.splice(activeIdx, 1);
+    this.hitSparkPool.push(sp);
+  }
+
+  _updateHitSparks(dt) {
+    for (let i = this.activeHitSparks.length - 1; i >= 0; i--) {
+      const sp = this.activeHitSparks[i];
+      sp.age += dt;
+      const t = sp.age / 0.14;
+      if (t >= 1) {
+        this._recycleHitSpark(i);
+        continue;
+      }
+      sp.mesh.scale.setScalar(0.35 + t * 1.05);
+      sp.mat.opacity = (1 - t) * 0.85;
+    }
+  }
+
+  // ===========================================================================
+  // Pool Builders, Parallax Space & Lighting
+  // ===========================================================================
+
+  _buildLaserPool() {
+    const coreGeo = new THREE.BoxGeometry(2.1, 0.09, 0.09);
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0xe6fdff });
+    const glowGeo = new THREE.BoxGeometry(2.55, 0.24, 0.24);
+
+    for (let i = 0; i < LASER_POOL_SIZE; i++) {
+      const group = new THREE.Group();
+      const glowMat = new THREE.MeshBasicMaterial({
+        color: 0x00e5ff,
+        transparent: true,
+        opacity: 0.64,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      group.add(new THREE.Mesh(coreGeo, coreMat));
+      group.add(new THREE.Mesh(glowGeo, glowMat));
+      group.visible = false;
+      this.group.add(group);
+      this.laserPool.push({
+        group,
+        glowMat,
+        vx: LASER_SPEED,
+        vy: 0,
+      });
+    }
+  }
+
+  // ===========================================================================
+  // 3D Power-Up Drops (HEAL, SHIELD, SPREAD), Magnet Pull & Active Ship Buffs
+  // ===========================================================================
+
+  _createShieldDome() {
+    const group = new THREE.Group();
+    group.name = 'Player_Energy_Shield_Dome';
+    group.visible = false;
+
+    const shellGeo = new THREE.IcosahedronGeometry(2.65, 2);
+    const shellMat = new THREE.MeshBasicMaterial({
+      color: 0x00e5ff,
+      transparent: true,
+      opacity: 0.16,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const shellMesh = new THREE.Mesh(shellGeo, shellMat);
+    group.add(shellMesh);
+
+    const wireMat = new THREE.MeshBasicMaterial({
+      color: 0x7ef6ff,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.36,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const wireMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(2.72, 1), wireMat);
+    group.add(wireMesh);
+
+    return { group, shellMesh, shellMat, wireMesh, wireMat };
+  }
+
+  _buildPowerUpPools() {
+    const types = ['HEAL', 'SHIELD', 'SPREAD'];
+    for (const type of types) {
+      const pool = this.powerUpPools[type];
+      for (let i = 0; i < POWERUP_POOL_PER_TYPE; i++) {
+        const mesh = this._createPowerUpCapsuleMesh(type);
+        mesh.visible = false;
+        this.group.add(mesh);
+        pool.push({
+          type,
+          mesh,
+          baseY: 0,
+          age: 0,
+          vx: -4.2,
+          vy: 0,
+        });
+      }
+    }
+  }
+
+  _createPowerUpCapsuleMesh(type) {
+    const root = new THREE.Group();
+    root.name = `PowerUp_${type}`;
+
+    if (type === 'HEAL') {
+      // Neon Green (#00FF88) 3D Medical Cross + Rotating Energy Ring
+      const coreMat = new THREE.MeshBasicMaterial({ color: 0x00ff88 });
+      const glowMat = new THREE.MeshBasicMaterial({
+        color: 0x00ff88,
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      root.add(new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.30, 0.30), coreMat));
+      root.add(new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.95, 0.30), coreMat));
+      root.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.88, 0), glowMat));
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.96, 0.06, 8, 24),
+        new THREE.MeshBasicMaterial({ color: 0x9effcc })
+      );
+      root.add(ring);
+    } else if (type === 'SHIELD') {
+      // Bright Nova Cyan (#00E5FF) Faceted Shield Orb + Dual Tilted Orbital Rings
+      const coreMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, wireframe: true });
+      const innerMat = new THREE.MeshBasicMaterial({
+        color: 0x7ef6ff,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      root.add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.76, 1), coreMat));
+      root.add(new THREE.Mesh(new THREE.SphereGeometry(0.46, 12, 10), innerMat));
+      const r1 = new THREE.Mesh(
+        new THREE.TorusGeometry(0.98, 0.055, 8, 24),
+        new THREE.MeshBasicMaterial({ color: 0x00e5ff })
+      );
+      r1.rotation.x = Math.PI / 3;
+      const r2 = r1.clone();
+      r2.rotation.y = Math.PI / 2;
+      root.add(r1, r2);
+    } else {
+      // Safety Amber (#FFB300) Diamond Weapon Core + 3 Fanned Prongs + Gold Ring
+      const coreMat = new THREE.MeshBasicMaterial({ color: 0xffb300 });
+      const glowMat = new THREE.MeshBasicMaterial({
+        color: 0xffd266,
+        transparent: true,
+        opacity: 0.35,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      root.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.62, 0), coreMat));
+      root.add(new THREE.Mesh(new THREE.SphereGeometry(0.86, 10, 10), glowMat));
+      for (const deg of [-24, 0, 24]) {
+        const prong = new THREE.Mesh(
+          new THREE.BoxGeometry(0.75, 0.14, 0.14),
+          new THREE.MeshBasicMaterial({ color: 0xfff0b8 })
+        );
+        const rad = THREE.MathUtils.degToRad(deg);
+        prong.position.set(Math.cos(rad) * 0.45, Math.sin(rad) * 0.45, 0);
+        prong.rotation.z = rad;
+        root.add(prong);
+      }
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.98, 0.06, 8, 24),
+        new THREE.MeshBasicMaterial({ color: 0xffb300 })
+      );
+      root.add(ring);
+    }
+
+    return root;
+  }
+
+  _trySpawnEnemyPowerUp(enemyType, x, y) {
+    const chance = POWERUP_DROP_RATES[enemyType] ?? 0;
+    if (chance <= 0 || Math.random() > chance) return;
+
+    const r = Math.random();
+    const type = r < 0.34 ? 'HEAL' : r < 0.67 ? 'SHIELD' : 'SPREAD';
+    this._spawnPowerUp(type, x, y);
+  }
+
+  _spawnPowerUp(type, x, y) {
+    const pool = this.powerUpPools[type];
+    if (!pool || pool.length === 0) return;
+    const item = pool.pop();
+    item.age = 0;
+    item.baseY = THREE.MathUtils.clamp(y, this.bounds.minY + 1.5, this.bounds.maxY - 1.5);
+    item.vx = -4.2;
+    item.vy = 0;
+    item.mesh.position.set(x, item.baseY, 0);
+    item.mesh.rotation.set(0, 0, 0);
+    item.mesh.visible = true;
+    this.activePowerUps.push(item);
+  }
+
+  _recyclePowerUp(activeIdx) {
+    const item = this.activePowerUps[activeIdx];
+    item.mesh.visible = false;
+    this.activePowerUps.splice(activeIdx, 1);
+    this.powerUpPools[item.type].push(item);
+  }
+
+  _updatePowerUps(dt, elapsed) {
+    const cullLeftX = this.bounds.minX - 6.5;
+    const magnetRadius = 7.4;
+    const pickupRadius = 1.95;
+
+    for (let i = this.activePowerUps.length - 1; i >= 0; i--) {
+      const p = this.activePowerUps[i];
+      p.age += dt;
+
+      // Gentle 3D rotation & luminous pulse
+      p.mesh.rotation.y = elapsed * 2.4 + i;
+      p.mesh.rotation.x = Math.sin(elapsed * 2.0 + i) * 0.35;
+      const pulse = 0.94 + Math.sin(elapsed * 6.5 + i) * 0.08;
+      p.mesh.scale.setScalar(pulse);
+
+      // Magnet Pull smoothly draws capsule toward player ship when flying nearby
+      if (this.playerAlive) {
+        const dx = this.shipPos.x - p.mesh.position.x;
+        const dy = this.shipPos.y - p.mesh.position.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist <= pickupRadius) {
+          this._collectPowerUp(p.type);
+          this._recyclePowerUp(i);
+          continue;
+        }
+
+        if (dist < magnetRadius && dist > 0.01) {
+          const pullStrength = 1 - dist / magnetRadius;
+          const pullSpeed = 10.0 + pullStrength * 22.0;
+          p.mesh.position.x += (dx / dist) * pullSpeed * dt;
+          p.mesh.position.y += (dy / dist) * pullSpeed * dt;
+        } else {
+          p.mesh.position.x += p.vx * dt;
+          p.mesh.position.y = p.baseY + Math.sin(p.age * 3.2) * 0.55;
+        }
+      } else {
+        p.mesh.position.x += p.vx * dt;
+      }
+
+      if (p.mesh.position.x < cullLeftX) {
+        this._recyclePowerUp(i);
+      }
+    }
+  }
+
+  _collectPowerUp(type) {
+    if (this.audio) this.audio.playPowerUp(type);
+
+    if (type === 'HEAL') {
+      this._spawnHitSpark(this.shipPos.x, this.shipPos.y, 0x00ff88);
+      if (this.callbacks.onPlayerHeal) this.callbacks.onPlayerHeal(30);
+      if (this.callbacks.onPickupToast) this.callbacks.onPickupToast('HEAL', '+30 HULL');
+    } else if (type === 'SHIELD') {
+      this.buffs.shieldHits = SHIELD_MAX_HITS;
+      this.buffs.shieldTimer = SHIELD_MAX_DURATION;
+      this.buffs.shieldFlashTimer = 0.2;
+      if (this.shieldDome) this.shieldDome.group.visible = true;
+      this._spawnHitSpark(this.shipPos.x, this.shipPos.y, 0x00e5ff);
+      if (this.callbacks.onPickupToast) this.callbacks.onPickupToast('SHIELD', 'SHIELD UP // 2 HITS');
+      this._emitBuffsToHUD();
+    } else if (type === 'SPREAD') {
+      this.buffs.spreadTimer = SPREAD_MAX_DURATION;
+      this._spawnHitSpark(this.shipPos.x, this.shipPos.y, 0xffb300);
+      if (this.callbacks.onPickupToast) this.callbacks.onPickupToast('SPREAD', 'SPREAD LASER!');
+      this._emitBuffsToHUD();
+    }
+  }
+
+  _resetPlayerBuffs() {
+    this.buffs.shieldHits = 0;
+    this.buffs.shieldTimer = 0;
+    this.buffs.shieldFlashTimer = 0;
+    this.buffs.spreadTimer = 0;
+    this.buffs.uiSyncTimer = 0;
+    if (this.shieldDome) this.shieldDome.group.visible = false;
+    this._emitBuffsToHUD();
+  }
+
+  _updatePlayerBuffs(dt, elapsed) {
+    const b = this.buffs;
+    let changed = false;
+
+    if (b.shieldTimer > 0) {
+      b.shieldTimer = Math.max(0, b.shieldTimer - dt);
+      if (b.shieldTimer === 0) {
+        b.shieldHits = 0;
+        changed = true;
+      }
+    }
+
+    if (b.spreadTimer > 0) {
+      b.spreadTimer = Math.max(0, b.spreadTimer - dt);
+      if (b.spreadTimer === 0) changed = true;
+    }
+
+    if (b.shieldFlashTimer > 0) {
+      b.shieldFlashTimer = Math.max(0, b.shieldFlashTimer - dt);
+    }
+
+    // Animate 3D Energy Shield Dome on Ship_Velocity
+    if (this.shieldDome) {
+      const shieldActive = this.playerAlive && b.shieldHits > 0 && b.shieldTimer > 0;
+      this.shieldDome.group.visible = shieldActive;
+      if (shieldActive) {
+        this.shieldDome.wireMesh.rotation.y = elapsed * 1.1;
+        this.shieldDome.wireMesh.rotation.x = elapsed * 0.55;
+        const lowWarn = b.shieldTimer < 2.5 ? 0.55 + 0.45 * Math.abs(Math.sin(elapsed * 16)) : 1.0;
+        const hitBoost = b.shieldFlashTimer > 0 ? 0.45 : 0;
+        const hitsTint = b.shieldHits === 1 ? 0x66f0ff : 0x00e5ff;
+        this.shieldDome.shellMat.color.setHex(b.shieldFlashTimer > 0 ? 0xffffff : hitsTint);
+        this.shieldDome.shellMat.opacity = (0.15 + hitBoost) * lowWarn;
+        this.shieldDome.wireMat.opacity = (0.36 + hitBoost * 0.9) * lowWarn;
+      }
+    }
+
+    // Throttle smooth HUD countdown updates (~15Hz while buffs are ticking)
+    const anyActive = b.shieldTimer > 0 || b.spreadTimer > 0;
+    if (changed) {
+      this._emitBuffsToHUD();
+      b.uiSyncTimer = 0;
+    } else if (anyActive) {
+      b.uiSyncTimer += dt;
+      if (b.uiSyncTimer >= 0.065) {
+        b.uiSyncTimer = 0;
+        this._emitBuffsToHUD();
+      }
+    }
+  }
+
+  _emitBuffsToHUD() {
+    if (this.callbacks.onBuffsChange) {
+      this.callbacks.onBuffsChange({
+        shieldHits: this.buffs.shieldHits,
+        shieldTime: this.buffs.shieldTimer,
+        spreadTime: this.buffs.spreadTimer,
+      });
+    }
+  }
+
+  _buildEnemyBulletPool() {
+    const coreGeo = new THREE.SphereGeometry(0.24, 10, 10);
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0xfff3cc });
+    const haloGeo = new THREE.SphereGeometry(0.52, 10, 10);
+
+    for (let i = 0; i < ENEMY_BULLET_POOL_SIZE; i++) {
+      const mesh = new THREE.Group();
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: 0xff4d4d,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      mesh.add(new THREE.Mesh(coreGeo, coreMat));
+      mesh.add(new THREE.Mesh(haloGeo, haloMat));
+      mesh.visible = false;
+      this.group.add(mesh);
+
+      this.enemyBulletPool.push({
+        mesh,
+        haloMat,
+        vx: -20,
+        vy: 0,
+        damage: 14,
+      });
+    }
+  }
+
+  _buildExplosionPools() {
+    const flashGeo = new THREE.SphereGeometry(0.95, 14, 12);
+    const ringGeo = new THREE.RingGeometry(0.68, 0.96, 24);
+    const particleGeo = new THREE.OctahedronGeometry(0.24, 0);
+
+    for (let i = 0; i < EXPLOSION_POOL_SIZE; i++) {
+      const group = new THREE.Group();
+
+      const flashMat = new THREE.MeshBasicMaterial({
+        color: 0xffdf99,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const flashMesh = new THREE.Mesh(flashGeo, flashMat);
+      group.add(flashMesh);
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xff8c24,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      group.add(ringMesh);
+
+      const particleMatHot = new THREE.MeshBasicMaterial({
+        color: 0xff5a24,
+        transparent: true,
+        opacity: 1,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const particleMatCore = new THREE.MeshBasicMaterial({
+        color: 0xffd266,
+        transparent: true,
+        opacity: 1,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+
+      const particles = [];
+      for (let p = 0; p < 14; p++) {
+        const pm = new THREE.Mesh(particleGeo, p % 2 === 0 ? particleMatHot : particleMatCore);
+        group.add(pm);
+        particles.push({ mesh: pm, vx: 0, vy: 0, vz: 0 });
+      }
+
+      group.visible = false;
+      this.group.add(group);
+      this.explosionPool.push({
+        group,
+        flashMesh,
+        flashMat,
+        ringMesh,
+        ringMat,
+        particleMatHot,
+        particleMatCore,
+        particles,
+        age: 0,
+        duration: 0.55,
+        scale: 1,
+      });
+    }
+
+    const sparkGeo = new THREE.SphereGeometry(0.36, 8, 8);
+    for (let i = 0; i < HIT_SPARK_POOL_SIZE; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x7ef6ff,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(sparkGeo, mat);
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.hitSparkPool.push({ mesh, mat, age: 0 });
+    }
+  }
+
+  _createNebulaTexture(innerColor, midColor, seed = 1) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, 512, 256);
+
+    let s = 4201 + seed * 131;
+    const rand = () => {
+      s = (s * 16807) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+
+    for (let i = 0; i < 24; i++) {
+      const cx = 64 + rand() * 384;
+      const cy = 40 + rand() * 176;
+      const r = 45 + rand() * 95;
+      const g = ctx.createRadialGradient(cx, cy, r * 0.08, cx, cy, r);
+      g.addColorStop(0.0, innerColor);
+      g.addColorStop(0.45, midColor);
+      g.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  _buildParallaxSpace() {
+    const bgGroup = new THREE.Group();
+    bgGroup.name = 'Stage1_Parallax_Space';
+    this.group.add(bgGroup);
+
+    const starSpecs = [
+      { count: 420, zMin: -44, zMax: -34, spanX: 140, spanY: 66, size: 0.28, speed: 4.5, color: 0x8cc2ff },
+      { count: 300, zMin: -28, zMax: -18, spanX: 120, spanY: 54, size: 0.36, speed: 12.0, color: 0xc8eeff },
+      { count: 160, zMin: -14, zMax: -6,  spanX: 100, spanY: 42, size: 0.44, speed: 24.0, color: 0xffffff },
+    ];
+
+    for (const spec of starSpecs) {
+      const positions = new Float32Array(spec.count * 3);
+      for (let i = 0; i < spec.count; i++) {
+        positions[i * 3] = (Math.random() - 0.5) * spec.spanX;
+        positions[i * 3 + 1] = (Math.random() - 0.5) * spec.spanY;
+        positions[i * 3 + 2] = spec.zMin + Math.random() * (spec.zMax - spec.zMin);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.PointsMaterial({
+        color: spec.color,
+        size: spec.size,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false,
+        fog: false,
+      });
+      const points = new THREE.Points(geo, mat);
+      bgGroup.add(points);
+      this.starLayers.push({ points, positions, spanX: spec.spanX, speed: spec.speed });
+    }
+
+    const nebSpecs = [
+      { x: -18, y: 6,  z: -36, w: 68, h: 34, speed: 1.6, inner: 'rgba(20, 68, 175, 0.34)', mid: 'rgba(10, 32, 95, 0.14)', seed: 1 },
+      { x:  28, y: -4, z: -30, w: 62, h: 32, speed: 2.4, inner: 'rgba(102, 46, 172, 0.28)', mid: 'rgba(42, 18, 92, 0.11)', seed: 2 },
+      { x:  66, y: 4,  z: -24, w: 54, h: 26, speed: 3.5, inner: 'rgba(0, 205, 255, 0.22)', mid: 'rgba(12, 92, 168, 0.08)', seed: 3 },
+    ];
+
+    for (const n of nebSpecs) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: this._createNebulaTexture(n.inner, n.mid, n.seed),
+        transparent: true,
+        opacity: 0.82,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(n.w, n.h), mat);
+      mesh.position.set(n.x, n.y, n.z);
+      bgGroup.add(mesh);
+      this.nebulaLayers.push({ mesh, speed: n.speed, wrapHalf: 78 });
+    }
+
+    const pGeo = new THREE.SphereGeometry(38, 48, 32);
+    const pMat = new THREE.MeshStandardMaterial({
+      color: 0x0c2c58,
+      emissive: 0x071d3d,
+      emissiveIntensity: 0.65,
+      roughness: 0.82,
+      metalness: 0.12,
+      fog: false,
+    });
+    this.horizonPlanet = new THREE.Mesh(pGeo, pMat);
+    this.horizonPlanet.position.set(16, -44, -54);
+    bgGroup.add(this.horizonPlanet);
+
+    const atmoGeo = new THREE.SphereGeometry(39.4, 48, 32);
+    const atmoMat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(0x00d8ff) } },
+      vertexShader: `
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        void main() {
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vNormal = normalize(normalMatrix * normal);
+          vViewDir = normalize(-mvPos.xyz);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        void main() {
+          float rim = pow(1.0 - max(dot(vNormal, vViewDir), 0.0), 3.6);
+          gl_FragColor = vec4(uColor, rim * 0.85);
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const atmoMesh = new THREE.Mesh(atmoGeo, atmoMat);
+    atmoMesh.position.copy(this.horizonPlanet.position);
+    bgGroup.add(atmoMesh);
+  }
+
+  _updateParallaxSpace(dt, elapsed) {
+    for (const layer of this.starLayers) {
+      const posAttr = layer.points.geometry.attributes.position;
+      const arr = posAttr.array;
+      const half = layer.spanX * 0.5;
+      const step = layer.speed * dt;
+      for (let i = 0; i < arr.length; i += 3) {
+        arr[i] -= step;
+        if (arr[i] < -half) arr[i] += layer.spanX;
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    for (const neb of this.nebulaLayers) {
+      neb.mesh.position.x -= neb.speed * dt;
+      if (neb.mesh.position.x < -neb.wrapHalf) {
+        neb.mesh.position.x += neb.wrapHalf * 2;
+      }
+    }
+
+    if (this.horizonPlanet) {
+      this.horizonPlanet.rotation.y = elapsed * 0.015;
+    }
+  }
+
+  _buildLighting() {
+    const hemi = new THREE.HemisphereLight(0xb2e0ff, 0x101a2a, 0.95);
+    this.group.add(hemi);
+
+    const key = new THREE.DirectionalLight(0xeef7ff, 1.85);
+    key.position.set(12, 22, 18);
+    this.group.add(key);
+
+    const rim = new THREE.DirectionalLight(0x00d8ff, 0.95);
+    rim.position.set(-18, -6, -12);
+    this.group.add(rim);
+  }
+}
