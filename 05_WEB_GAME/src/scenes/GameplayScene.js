@@ -20,8 +20,15 @@ const BOSS_DEATH_DURATION = 2.35;
 
 const LASER_POOL_SIZE = 130;
 const LASER_SPEED = 84;
+const HEAVY_BOLT_SPEED = 72;
 const PLAYER_LASER_DAMAGE = 15;
-const FIRE_COOLDOWN = 0.13;
+const FIRE_COOLDOWN = 0.14;
+
+const MISSILE_POOL_SIZE = 24;
+const MISSILE_BASE_DAMAGE = 35;
+const MISSILE_INTERVAL = 1.8;
+const MISSILE_MAX_SPEED = 44;
+const MISSILE_TURN_RATE = 3.55; // Smooth soft-homing angular steering (rad/s)
 
 const ENEMY_BULLET_POOL_SIZE = 90;
 const EXPLOSION_POOL_SIZE = 16;
@@ -75,11 +82,15 @@ export class GameplayScene {
       maxY: 10.2,
     };
 
-    // Player ship rig & physics state
+    // Player ship rig & physics state (supports VELOCITY and TITAN)
     this.shipPivot = null;
+    this.shipModels = { VELOCITY: null, TITAN: null };
     this.shipModel = null;
+    this.activeShipId = 'VELOCITY';
     this.muzzleL = null;
     this.muzzleR = null;
+    this.muzzleMissileL = null;
+    this.muzzleMissileR = null;
     this.muzzleFlashL = null;
     this.muzzleFlashR = null;
     this.muzzleFlashTimer = 0;
@@ -89,12 +100,18 @@ export class GameplayScene {
     this.currentBank = 0;
     this.currentPitch = 0;
     this.playerAlive = true;
+    this.playerHitRadius = PLAYER_HIT_RADIUS;
     this.invulnTimer = 0;
     this.screenShake = 0;
     this.playerStats = {
+      shipId: 'VELOCITY',
       maxHp: 100,
       laserDamage: PLAYER_LASER_DAMAGE,
+      fireInterval: FIRE_COOLDOWN,
       thrusterMult: 1.0,
+      hasMissiles: false,
+      missileDamage: MISSILE_BASE_DAMAGE,
+      missileInterval: MISSILE_INTERVAL,
     };
 
     // Active Power-Up Buffs (Shield Dome + 5-Way Spread Laser)
@@ -117,10 +134,14 @@ export class GameplayScene {
     };
     this.autoFire = false;
     this.fireTimer = 0;
+    this.missileTimer = 0;
 
     // Object pools
     this.laserPool = [];
     this.activeLasers = [];
+
+    this.missilePool = [];
+    this.activeMissiles = [];
 
     this.enemyBulletPool = [];
     this.activeEnemyBullets = [];
@@ -205,6 +226,7 @@ export class GameplayScene {
     this._buildLighting();
     this._buildParallaxSpace();
     this._buildLaserPool();
+    this._buildMissilePool();
     this._buildEnemyBulletPool();
     this._buildExplosionPools();
     this._buildPowerUpPools();
@@ -212,45 +234,54 @@ export class GameplayScene {
   }
 
   /**
-   * Instantiates Ship_Velocity.glb (v2) and pre-warms pools of all 3 enemy 3D models.
+   * Instantiates player ships (VELOCITY & TITAN) and pre-warms pools of all enemy 3D models.
    * Called once after AssetLoader.preloadCoreAssets() resolves.
    */
   initAssets() {
-    // 1. Player Ship (Ship_Velocity Hybrid v2, Landing_Gear hidden, centered on FX_Core)
+    // 1. Player Ship Pivot hosting both VELOCITY & TITAN (Landing_Gear hidden, centered on FX_Core)
     this.shipPivot = new THREE.Group();
     this.shipPivot.name = 'Player_Ship_Flight_Pivot';
 
-    this.shipModel = this.assetLoader.createVelocityRealModel({
-      scale: 0.42,
-      hideLandingGear: true,
-      centerOnCore: true,
-    });
+    const buildShipRig = (shipId, scale, flashColorHex) => {
+      const model = this.assetLoader.createShipModel(shipId, {
+        scale,
+        hideLandingGear: true,
+        centerOnCore: true,
+      });
+      // Rotate -90° around Y so native nose (-Z) points Right (+X) with dorsal top (+Y) up
+      model.rotation.y = -Math.PI / 2;
+      model.visible = false;
 
-    // Rotate -90° around Y so native nose (-Z) points Right (+X) with dorsal top (+Y) up
-    this.shipModel.rotation.y = -Math.PI / 2;
-    this.shipPivot.add(this.shipModel);
+      const att = model.userData.attachments || {};
+      const flashRadius = shipId === 'TITAN' ? 0.46 : 0.32;
+      const flashGeo = new THREE.SphereGeometry(flashRadius, 10, 10);
+      const createFlash = () =>
+        new THREE.Mesh(
+          flashGeo,
+          new THREE.MeshBasicMaterial({
+            color: flashColorHex,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+      const flashL = createFlash();
+      const flashR = createFlash();
+      if (att.muzzleLeft) att.muzzleLeft.add(flashL);
+      if (att.muzzleRight) att.muzzleRight.add(flashR);
+      model.userData.muzzleFlashL = flashL;
+      model.userData.muzzleFlashR = flashR;
 
-    const att = this.shipModel.userData.attachments || {};
-    this.muzzleL = att.muzzleLeft || null;
-    this.muzzleR = att.muzzleRight || null;
+      this.shipPivot.add(model);
+      return model;
+    };
 
-    const flashGeo = new THREE.SphereGeometry(0.32, 10, 10);
-    const createFlash = () =>
-      new THREE.Mesh(
-        flashGeo,
-        new THREE.MeshBasicMaterial({
-          color: 0x7ef6ff,
-          transparent: true,
-          opacity: 0,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        })
-      );
+    this.shipModels.VELOCITY = buildShipRig('VELOCITY', 0.42, 0x7ef6ff);
+    this.shipModels.TITAN = buildShipRig('TITAN', 0.41, 0xff9a2e);
 
-    this.muzzleFlashL = createFlash();
-    this.muzzleFlashR = createFlash();
-    if (this.muzzleL) this.muzzleL.add(this.muzzleFlashL);
-    if (this.muzzleR) this.muzzleR.add(this.muzzleFlashR);
+    // Default active ship = VELOCITY
+    this._selectActiveShipModel('VELOCITY');
 
     // Translucent 3D Energy Shield Dome attached to shipPivot (shown while SHIELD buff is active)
     this.shieldDome = this._createShieldDome();
@@ -315,6 +346,34 @@ export class GameplayScene {
     }
   }
 
+  _selectActiveShipModel(shipId = 'VELOCITY') {
+    const key = String(shipId || 'VELOCITY').toUpperCase() === 'TITAN' ? 'TITAN' : 'VELOCITY';
+    this.activeShipId = key;
+    const isTitan = key === 'TITAN';
+
+    for (const [id, mdl] of Object.entries(this.shipModels)) {
+      if (!mdl) continue;
+      mdl.visible = id === key;
+      if (mdl.userData.muzzleFlashL) mdl.userData.muzzleFlashL.material.opacity = 0;
+      if (mdl.userData.muzzleFlashR) mdl.userData.muzzleFlashR.material.opacity = 0;
+    }
+
+    this.shipModel = this.shipModels[key] || this.shipModels.VELOCITY;
+    const att = this.shipModel?.userData?.attachments || {};
+    this.muzzleL = att.muzzleLeft || null;
+    this.muzzleR = att.muzzleRight || null;
+    this.muzzleMissileL = att.muzzleMissileLeft || null;
+    this.muzzleMissileR = att.muzzleMissileRight || null;
+    this.muzzleFlashL = this.shipModel?.userData?.muzzleFlashL || null;
+    this.muzzleFlashR = this.shipModel?.userData?.muzzleFlashR || null;
+
+    // Expand Energy Shield Dome to comfortably wrap Ship_Titan's bulkier heavy gunship frame
+    if (this.shieldDome && this.shieldDome.group) {
+      this.shieldDome.group.scale.setScalar(isTitan ? 1.24 : 1.0);
+    }
+    this.playerHitRadius = isTitan ? 1.32 : PLAYER_HIT_RADIUS;
+  }
+
   /**
    * Resets player ship, enemies, projectiles, explosions, applies upgraded ship stats,
    * and starts Wave 1 cleanly.
@@ -322,15 +381,28 @@ export class GameplayScene {
   enter(camera, autoFire = false, effectiveStats = null) {
     this.group.visible = true;
     this.autoFire = Boolean(autoFire);
+    const shipId = effectiveStats?.shipId || 'VELOCITY';
     if (effectiveStats) {
+      this.playerStats.shipId = shipId;
       this.playerStats.maxHp = effectiveStats.maxHp ?? 100;
       this.playerStats.laserDamage = effectiveStats.laserDamage ?? PLAYER_LASER_DAMAGE;
+      this.playerStats.fireInterval = effectiveStats.fireInterval ?? FIRE_COOLDOWN;
       this.playerStats.thrusterMult = effectiveStats.thrusterMult ?? 1.0;
+      this.playerStats.hasMissiles = Boolean(effectiveStats.hasMissiles);
+      this.playerStats.missileDamage = effectiveStats.missileDamage ?? MISSILE_BASE_DAMAGE;
+      this.playerStats.missileInterval = effectiveStats.missileInterval || MISSILE_INTERVAL;
     } else {
+      this.playerStats.shipId = 'VELOCITY';
       this.playerStats.maxHp = 100;
       this.playerStats.laserDamage = PLAYER_LASER_DAMAGE;
+      this.playerStats.fireInterval = FIRE_COOLDOWN;
       this.playerStats.thrusterMult = 1.0;
+      this.playerStats.hasMissiles = false;
+      this.playerStats.missileDamage = MISSILE_BASE_DAMAGE;
+      this.playerStats.missileInterval = MISSILE_INTERVAL;
     }
+    this._selectActiveShipModel(this.playerStats.shipId);
+
     this.playerAlive = true;
     this.invulnTimer = 0;
     this.screenShake = 0;
@@ -343,11 +415,11 @@ export class GameplayScene {
       spreadTimer: 0,
       uiSyncTimer: 0,
     };
-    this.shieldDome = null; // { group, shellMat, wireMat }
     this.keys.clear();
     this.pointerControl.active = false;
     this.pointerControl.firing = false;
     this.fireTimer = 0;
+    this.missileTimer = 0.45; // First twin missile salvo launches briskly once player begins firing!
 
     this.updateViewportBounds(camera);
 
@@ -386,6 +458,7 @@ export class GameplayScene {
 
   _clearAllCombatEntities() {
     for (let i = this.activeLasers.length - 1; i >= 0; i--) this._recycleLaser(i);
+    for (let i = this.activeMissiles.length - 1; i >= 0; i--) this._recycleMissile(i);
     for (let i = this.activeEnemyBullets.length - 1; i >= 0; i--) this._recycleEnemyBullet(i);
     for (let i = this.activeEnemies.length - 1; i >= 0; i--) this._recycleEnemy(i);
     for (let i = this.activeExplosions.length - 1; i >= 0; i--) this._recycleExplosion(i);
@@ -481,6 +554,7 @@ export class GameplayScene {
     }
 
     this._updatePrimaryLasers(dt);
+    this._updatePlayerMissiles(dt, elapsed);
     this._updateEnemies(dt, elapsed);
     this._updateBoss(dt, elapsed);
     this._updateEnemyBullets(dt);
@@ -559,7 +633,9 @@ export class GameplayScene {
       desiredVy = THREE.MathUtils.clamp(dy * followGain, -maxSpeedY * 1.25, maxSpeedY * 1.25);
     }
 
-    const accelDamp = 1 - Math.exp(-dt * 15.0);
+    const isTitan = this.activeShipId === 'TITAN';
+    const accelRate = isTitan ? 11.2 : 15.0;
+    const accelDamp = 1 - Math.exp(-dt * accelRate);
     this.shipVel.x += (desiredVx - this.shipVel.x) * accelDamp;
     this.shipVel.y += (desiredVy - this.shipVel.y) * accelDamp;
 
@@ -569,9 +645,11 @@ export class GameplayScene {
     const microBob = Math.sin(elapsed * 3.4) * 0.08;
     this.shipPivot.position.set(this.shipPos.x, this.shipPos.y + microBob, 0);
 
-    const targetBank = THREE.MathUtils.clamp(this.shipVel.y * 0.032, -0.58, 0.58);
+    const bankGain = isTitan ? 0.025 : 0.032;
+    const maxBank = isTitan ? 0.44 : 0.58;
+    const targetBank = THREE.MathUtils.clamp(this.shipVel.y * bankGain, -maxBank, maxBank);
     const targetPitch = THREE.MathUtils.clamp(this.shipVel.y * 0.011, -0.18, 0.18);
-    const rotDamp = 1 - Math.exp(-dt * 11.0);
+    const rotDamp = 1 - Math.exp(-dt * (isTitan ? 8.5 : 11.0));
     this.currentBank += (targetBank - this.currentBank) * rotDamp;
     this.currentPitch += (targetPitch - this.currentPitch) * rotDamp;
     this.shipPivot.rotation.set(this.currentBank, 0, this.currentPitch);
@@ -583,18 +661,26 @@ export class GameplayScene {
     }
 
     if (this.fireTimer > 0) this.fireTimer -= dt;
+    if (this.missileTimer > 0) this.missileTimer -= dt;
+
     const wantsFire =
       this.boss.state !== 'defeated' &&
       (this.autoFire || this.keys.has('Space') || this.pointerControl.firing);
 
     if (wantsFire && this.fireTimer <= 0) {
       this._fireTwinLasers();
-      this.fireTimer = FIRE_COOLDOWN;
+      this.fireTimer = this.playerStats.fireInterval || FIRE_COOLDOWN;
+    }
+
+    // TITAN Secondary Weapon: Auto-firing Twin Soft-Homing Micro-Missiles while firing (~1.8s)
+    if (this.playerStats.hasMissiles && wantsFire && this.missileTimer <= 0) {
+      this._fireTitanMissiles();
+      this.missileTimer = this.playerStats.missileInterval || MISSILE_INTERVAL;
     }
 
     if (this.muzzleFlashTimer > 0) {
       this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
-      const alpha = (this.muzzleFlashTimer / 0.055) * 0.85;
+      const alpha = (this.muzzleFlashTimer / 0.065) * 0.88;
       if (this.muzzleFlashL) this.muzzleFlashL.material.opacity = alpha;
       if (this.muzzleFlashR) this.muzzleFlashR.material.opacity = alpha;
     }
@@ -604,11 +690,16 @@ export class GameplayScene {
     if (!this.shipPivot) return;
     this.shipPivot.updateMatrixWorld(true);
 
+    const isTitan = this.activeShipId === 'TITAN';
     const spreadActive = this.buffs.spreadTimer > 0;
+    const boltSpeed = isTitan ? HEAVY_BOLT_SPEED : LASER_SPEED;
+    const scaleX = isTitan ? 1.38 : 1.0;
+    const scaleYZ = isTitan ? 2.25 : 1.0;
+    const coreHex = isTitan ? 0xfff0be : 0xe6fdff;
 
     if (spreadActive) {
-      // 5-Way Spread Laser (amber-gold fanned volley: -20°, -10°, 0°, +10°, +20°)
-      let originX = this.shipPos.x + 1.45;
+      // 5-Way Spread Laser (Heavy molten orange-gold fan for TITAN; amber-gold fan for VELOCITY)
+      let originX = this.shipPos.x + 1.55;
       let originY = this.shipPos.y;
       if (this.muzzleL && this.muzzleR) {
         this.muzzleL.getWorldPosition(this._tmpWorldPos);
@@ -626,14 +717,18 @@ export class GameplayScene {
           originX,
           originY,
           0,
-          Math.cos(rad) * LASER_SPEED,
-          Math.sin(rad) * LASER_SPEED,
+          Math.cos(rad) * boltSpeed,
+          Math.sin(rad) * boltSpeed,
           rad,
-          0xffb300
+          isTitan ? 0xff7a1a : 0xffb300,
+          coreHex,
+          scaleX,
+          scaleYZ
         );
       }
     } else {
-      // Standard Twin Nova-Cyan Lasers from real GLB Muzzle_Primary_L & Muzzle_Primary_R
+      // Primary Twin Weapons from real GLB Muzzle_Primary_L & Muzzle_Primary_R
+      const primaryGlowHex = isTitan ? 0xff6b10 : 0x00e5ff;
       const spawnFromNode = (node, fallbackOffset) => {
         if (node) {
           node.getWorldPosition(this._tmpWorldPos);
@@ -644,22 +739,39 @@ export class GameplayScene {
           this._tmpWorldPos.x,
           this._tmpWorldPos.y,
           0,
-          LASER_SPEED,
+          boltSpeed,
           0,
           0,
-          0x00e5ff
+          primaryGlowHex,
+          coreHex,
+          scaleX,
+          scaleYZ
         );
       };
 
-      spawnFromNode(this.muzzleL, new THREE.Vector3(1.1, -0.15, 0));
-      spawnFromNode(this.muzzleR, new THREE.Vector3(1.1, -0.15, 0));
+      spawnFromNode(this.muzzleL, new THREE.Vector3(1.2, -0.18, 0));
+      spawnFromNode(this.muzzleR, new THREE.Vector3(1.2, -0.18, 0));
     }
 
-    this.muzzleFlashTimer = 0.055;
-    if (this.audio) this.audio.playLaserShot();
+    this.muzzleFlashTimer = isTitan ? 0.068 : 0.055;
+    if (this.audio) {
+      if (isTitan) this.audio.playHeavyCannonShot();
+      else this.audio.playLaserShot();
+    }
   }
 
-  _spawnLaserBolt(x, y, z, vx = LASER_SPEED, vy = 0, angleRad = 0, glowHex = 0x00e5ff) {
+  _spawnLaserBolt(
+    x,
+    y,
+    z,
+    vx = LASER_SPEED,
+    vy = 0,
+    angleRad = 0,
+    glowHex = 0x00e5ff,
+    coreHex = 0xe6fdff,
+    scaleX = 1.0,
+    scaleYZ = 1.0
+  ) {
     if (this.laserPool.length === 0) {
       if (this.activeLasers.length > 0) this._recycleLaser(0);
       else return;
@@ -667,11 +779,174 @@ export class GameplayScene {
     const bolt = this.laserPool.pop();
     bolt.group.position.set(x, y, z);
     bolt.group.rotation.set(0, 0, angleRad);
+    bolt.group.scale.set(scaleX, scaleYZ, scaleYZ);
     bolt.vx = vx;
     bolt.vy = vy;
     bolt.glowMat.color.setHex(glowHex);
+    bolt.coreMat.color.setHex(coreHex);
     bolt.group.visible = true;
     this.activeLasers.push(bolt);
+  }
+
+  // ===========================================================================
+  // TITAN Secondary Weapon — Twin Soft-Homing Micro-Missiles (Object Pooled)
+  // ===========================================================================
+
+  _fireTitanMissiles() {
+    if (!this.shipPivot) return;
+    this.shipPivot.updateMatrixWorld(true);
+
+    const launchSide = (node, verticalKick, fallbackOffset) => {
+      if (node) {
+        node.getWorldPosition(this._tmpWorldPos);
+      } else {
+        this._tmpWorldPos.copy(this.shipPos).add(fallbackOffset);
+      }
+      this._spawnPlayerMissile(
+        this._tmpWorldPos.x,
+        this._tmpWorldPos.y,
+        18.5,
+        verticalKick,
+        this.playerStats.missileDamage || MISSILE_BASE_DAMAGE
+      );
+    };
+
+    launchSide(this.muzzleMissileL, 7.6, new THREE.Vector3(0.4, 0.75, 0));
+    launchSide(this.muzzleMissileR, -7.6, new THREE.Vector3(0.4, -0.75, 0));
+    if (this.audio) this.audio.playMissileLaunch();
+  }
+
+  _spawnPlayerMissile(x, y, vx, vy, damage) {
+    if (this.missilePool.length === 0) {
+      if (this.activeMissiles.length > 0) this._recycleMissile(0);
+      else return;
+    }
+    const m = this.missilePool.pop();
+    m.group.position.set(x, y, 0);
+    m.vx = vx;
+    m.vy = vy;
+    m.speed = Math.hypot(vx, vy);
+    m.damage = damage;
+    m.age = 0;
+    m.group.rotation.set(0, 0, Math.atan2(vy, vx));
+    m.group.visible = true;
+
+    for (const puff of m.trailPuffs) {
+      puff.mesh.position.set(x, y, 0);
+      puff.mesh.visible = true;
+    }
+    this.activeMissiles.push(m);
+  }
+
+  _recycleMissile(activeIdx) {
+    const m = this.activeMissiles[activeIdx];
+    m.group.visible = false;
+    for (const puff of m.trailPuffs) {
+      puff.mesh.visible = false;
+    }
+    this.activeMissiles.splice(activeIdx, 1);
+    this.missilePool.push(m);
+  }
+
+  _findNearestMissileTarget(mx, my) {
+    let bestX = null;
+    let bestY = null;
+    let bestDistSq = Infinity;
+
+    for (let i = 0; i < this.activeEnemies.length; i++) {
+      const e = this.activeEnemies[i];
+      const ex = e.root.position.x;
+      const ey = e.root.position.y;
+      if (ex < mx - 3.5) continue; // Prefer enemies ahead or flanking
+      const dx = ex - mx;
+      const dy = ey - my;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestX = ex;
+        bestY = ey;
+      }
+    }
+
+    if (this.boss.root && this.boss.state === 'fighting') {
+      const bx = this.boss.root.position.x;
+      const by = this.boss.root.position.y;
+      const dx = bx - mx;
+      const dy = by - my;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) {
+        bestX = bx;
+        bestY = by;
+      }
+    }
+
+    return bestX !== null ? { x: bestX, y: bestY } : null;
+  }
+
+  _updatePlayerMissiles(dt, elapsed) {
+    const cullMaxX = this.bounds.maxX + 11.0;
+    const cullMinX = this.bounds.minX - 9.0;
+    const minY = this.bounds.minY - 9.0;
+    const maxY = this.bounds.maxY + 9.0;
+
+    for (let i = this.activeMissiles.length - 1; i >= 0; i--) {
+      const m = this.activeMissiles[i];
+      m.age += dt;
+
+      // Accelerate smoothly up to cruising missile speed
+      m.speed = Math.min(MISSILE_MAX_SPEED, m.speed + 52.0 * dt);
+      let heading = Math.atan2(m.vy, m.vx);
+
+      // Soft Homing engages smoothly after a tiny 0.08s launch clearance arc
+      if (m.age > 0.08) {
+        const target = this._findNearestMissileTarget(m.group.position.x, m.group.position.y);
+        if (target) {
+          const desired = Math.atan2(target.y - m.group.position.y, target.x - m.group.position.x);
+          let diff = desired - heading;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const maxTurn = MISSILE_TURN_RATE * dt;
+          heading += THREE.MathUtils.clamp(diff, -maxTurn, maxTurn);
+        } else {
+          // Gently level out horizontally along +X if no targets on screen
+          heading += (0 - heading) * Math.min(1, dt * 2.8);
+        }
+      }
+
+      m.vx = Math.cos(heading) * m.speed;
+      m.vy = Math.sin(heading) * m.speed;
+      m.group.position.x += m.vx * dt;
+      m.group.position.y += m.vy * dt;
+      m.group.rotation.set(0, 0, heading);
+
+      // Flickering amber-orange exhaust flame
+      const flicker = 0.82 + Math.sin(elapsed * 58 + i * 2.1) * 0.22;
+      m.flameMesh.scale.set(flicker, 1.0, 1.0);
+
+      // Smooth orange smoke/ember trailing orbs following behind missile tail
+      const tailX = m.group.position.x - Math.cos(heading) * 0.65;
+      const tailY = m.group.position.y - Math.sin(heading) * 0.65;
+      let prevX = tailX;
+      let prevY = tailY;
+      for (let p = 0; p < m.trailPuffs.length; p++) {
+        const puff = m.trailPuffs[p];
+        const follow = 1 - Math.exp(-dt * (22 - p * 4.5));
+        puff.mesh.position.x += (prevX - puff.mesh.position.x) * follow;
+        puff.mesh.position.y += (prevY - puff.mesh.position.y) * follow;
+        prevX = puff.mesh.position.x;
+        prevY = puff.mesh.position.y;
+      }
+
+      if (
+        m.age > 3.6 ||
+        m.group.position.x > cullMaxX ||
+        m.group.position.x < cullMinX ||
+        m.group.position.y < minY ||
+        m.group.position.y > maxY
+      ) {
+        this._recycleMissile(i);
+      }
+    }
   }
 
   _recycleLaser(activeIdx) {
@@ -1181,6 +1456,46 @@ export class GameplayScene {
       }
     }
 
+    // 1c. TITAN Soft-Homing Micro-Missiles vs Active Enemies & Boss
+    for (let mi = this.activeMissiles.length - 1; mi >= 0; mi--) {
+      const missile = this.activeMissiles[mi];
+      const mx = missile.group.position.x;
+      const my = missile.group.position.y;
+      const mDmg = missile.damage;
+      let hit = false;
+
+      for (let ei = this.activeEnemies.length - 1; ei >= 0; ei--) {
+        const enemy = this.activeEnemies[ei];
+        const dx = mx - enemy.root.position.x;
+        const dy = my - enemy.root.position.y;
+        const hitR = enemy.hitRadius + 0.85;
+        if (dx * dx + dy * dy <= hitR * hitR) {
+          this._recycleMissile(mi);
+          this._spawnHitSpark(mx, my, 0xff8c24);
+          this._spawnExplosion(mx, my, 0.2, 0.54);
+          this._damageEnemy(ei, mDmg, mx, my);
+          hit = true;
+          break;
+        }
+      }
+      if (hit) continue;
+
+      if (this.boss.root && (this.boss.state === 'entering' || this.boss.state === 'fighting')) {
+        const bx = this.boss.root.position.x;
+        const by = this.boss.root.position.y;
+        const dx = (mx - bx) / (BOSS_SPEC.hitRadiusX + 0.85);
+        const dy = (my - by) / (BOSS_SPEC.hitRadiusY + 0.75);
+        if (dx * dx + dy * dy <= 1.0) {
+          this._recycleMissile(mi);
+          this._spawnHitSpark(mx, my, 0xff8c24);
+          this._spawnExplosion(mx, my, 0.3, 0.6);
+          if (this.boss.state === 'fighting') {
+            this._damageBoss(mDmg, mx, my);
+          }
+        }
+      }
+    }
+
     // 2. Enemy Plasma Bullets vs Player Ship (skipped during Invulnerability Frames)
     if (this.invulnTimer <= 0 && this.playerAlive) {
       const px = this.shipPos.x;
@@ -1190,7 +1505,7 @@ export class GameplayScene {
         const b = this.activeEnemyBullets[bi];
         const dx = b.mesh.position.x - px;
         const dy = b.mesh.position.y - py;
-        const hitR = PLAYER_HIT_RADIUS + 0.45;
+        const hitR = this.playerHitRadius + 0.45;
         if (dx * dx + dy * dy <= hitR * hitR) {
           const dmg = b.damage;
           this._spawnHitSpark(b.mesh.position.x, b.mesh.position.y, 0xff5533);
@@ -1226,7 +1541,7 @@ export class GameplayScene {
         const e = this.activeEnemies[ei];
         const dx = e.root.position.x - px;
         const dy = e.root.position.y - py;
-        const hitR = PLAYER_HIT_RADIUS + e.hitRadius * 0.72;
+        const hitR = this.playerHitRadius + e.hitRadius * 0.72;
         if (dx * dx + dy * dy <= hitR * hitR) {
           const dmg = e.contactDamage;
           // Ramming also deals heavy shock damage to the enemy
@@ -1238,8 +1553,8 @@ export class GameplayScene {
 
       // 3b. Boss Hull Contact vs Player Ship
       if (this.invulnTimer <= 0 && this.boss.root && this.boss.state === 'fighting') {
-        const dx = (px - this.boss.root.position.x) / (BOSS_SPEC.hitRadiusX * 0.82 + PLAYER_HIT_RADIUS);
-        const dy = (py - this.boss.root.position.y) / (BOSS_SPEC.hitRadiusY * 0.82 + PLAYER_HIT_RADIUS);
+        const dx = (px - this.boss.root.position.x) / (BOSS_SPEC.hitRadiusX * 0.82 + this.playerHitRadius);
+        const dy = (py - this.boss.root.position.y) / (BOSS_SPEC.hitRadiusY * 0.82 + this.playerHitRadius);
         if (dx * dx + dy * dy <= 1.0) {
           this._applyPlayerDamage(BOSS_SPEC.contactDamage);
         }
@@ -1270,7 +1585,7 @@ export class GameplayScene {
       }
     } else {
       this._triggerEnemyHitFlash(enemy);
-      this._spawnHitSpark(hitX, hitY, 0x7ef6ff);
+      this._spawnHitSpark(hitX, hitY, this.activeShipId === 'TITAN' ? 0xff9e3d : 0x7ef6ff);
       if (this.audio) this.audio.playEnemyHit();
     }
   }
@@ -1966,11 +2281,11 @@ export class GameplayScene {
 
   _buildLaserPool() {
     const coreGeo = new THREE.BoxGeometry(2.1, 0.09, 0.09);
-    const coreMat = new THREE.MeshBasicMaterial({ color: 0xe6fdff });
     const glowGeo = new THREE.BoxGeometry(2.55, 0.24, 0.24);
 
     for (let i = 0; i < LASER_POOL_SIZE; i++) {
       const group = new THREE.Group();
+      const coreMat = new THREE.MeshBasicMaterial({ color: 0xe6fdff });
       const glowMat = new THREE.MeshBasicMaterial({
         color: 0x00e5ff,
         transparent: true,
@@ -1984,9 +2299,75 @@ export class GameplayScene {
       this.group.add(group);
       this.laserPool.push({
         group,
+        coreMat,
         glowMat,
         vx: LASER_SPEED,
         vy: 0,
+      });
+    }
+  }
+
+  _buildMissilePool() {
+    const bodyGeo = new THREE.CylinderGeometry(0.11, 0.12, 0.92, 8);
+    bodyGeo.rotateZ(-Math.PI / 2); // Align along +X
+    const noseGeo = new THREE.ConeGeometry(0.115, 0.34, 8);
+    noseGeo.rotateZ(-Math.PI / 2);
+    noseGeo.translate(0.62, 0, 0);
+    const flameGeo = new THREE.ConeGeometry(0.14, 0.72, 8, 1, true);
+    flameGeo.rotateZ(Math.PI / 2);
+    flameGeo.translate(-0.78, 0, 0);
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4656,
+      metalness: 0.75,
+      roughness: 0.32,
+    });
+    const noseMat = new THREE.MeshBasicMaterial({ color: 0xff5722 });
+    const flameMat = new THREE.MeshBasicMaterial({
+      color: 0xffb300,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const puffGeo = new THREE.SphereGeometry(0.18, 6, 6);
+
+    for (let i = 0; i < MISSILE_POOL_SIZE; i++) {
+      const group = new THREE.Group();
+      group.add(new THREE.Mesh(bodyGeo, bodyMat));
+      group.add(new THREE.Mesh(noseGeo, noseMat));
+      const flameMesh = new THREE.Mesh(flameGeo, flameMat);
+      group.add(flameMesh);
+      group.visible = false;
+      this.group.add(group);
+
+      // 3 Soft orange smoke/ember trail orbs following behind each micro-missile
+      const trailPuffs = [];
+      for (let p = 0; p < 3; p++) {
+        const puffMat = new THREE.MeshBasicMaterial({
+          color: p === 0 ? 0xffb300 : p === 1 ? 0xff6b10 : 0xff4500,
+          transparent: true,
+          opacity: 0.62 - p * 0.16,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const puffMesh = new THREE.Mesh(puffGeo, puffMat);
+        puffMesh.scale.setScalar(1.0 + p * 0.35);
+        puffMesh.visible = false;
+        this.group.add(puffMesh);
+        trailPuffs.push({ mesh: puffMesh });
+      }
+
+      this.missilePool.push({
+        group,
+        flameMesh,
+        trailPuffs,
+        vx: 20,
+        vy: 0,
+        speed: 20,
+        damage: MISSILE_BASE_DAMAGE,
+        age: 0,
       });
     }
   }

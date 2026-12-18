@@ -330,13 +330,14 @@ export class UIManager {
           <span class="locked-badge-sub" id="locked-badge-sub">CLASS 02 TITAN &bull; HOLOGRAPHIC PREVIEW</span>
         </div>
 
-        <!-- Ship_Velocity Compact Upgrade Panel (Right Side of Hangar; drawer on Mobile Landscape) -->
+        <!-- Ship Compact Upgrade Panel (Right Side of Hangar; drawer on Mobile Landscape) -->
         <aside class="ship-upgrades-panel" id="ship-upgrades-panel">
           <div class="upg-panel-head">
             <span class="upg-panel-title">SHIP UPGRADES</span>
-            <span class="upg-panel-sub">VELOCITY MK-I</span>
+            <span class="upg-panel-sub" id="upg-panel-sub">VELOCITY MK-I</span>
             <button class="upg-mobile-close" id="btn-close-upgrades" type="button" aria-label="Close Upgrades">[X]</button>
           </div>
+          <div class="upg-ship-spec-line" id="upg-ship-spec-line">TWIN NOVA LASERS &bull; 0.14s FIRE</div>
           <div class="upg-list">
             ${Object.values(UPGRADE_CONFIG.stats)
               .map(
@@ -388,7 +389,7 @@ export class UIManager {
             <div class="segmented-bar-shell">
               <div class="segmented-ticks" id="segmented-ticks">${ticksHTML}</div>
               <div class="segmented-caption" id="segmented-caption">
-                SELECT [ VELOCITY ] TO INITIATE NANO-ASSEMBLY
+                SELECT [ VELOCITY ] OR [ TITAN ] TO INITIATE NANO-ASSEMBLY
               </div>
             </div>
           </div>
@@ -400,8 +401,8 @@ export class UIManager {
         </footer>
 
         <div class="launch-toast" id="launch-toast">
-          <div class="launch-toast-title">VELOCITY CONFIRMED // LAUNCH SEQUENCE ARMED</div>
-          <div class="launch-toast-sub">MILESTONE 1 SYSTEMS VERIFIED &mdash; READY FOR STAGE 1 SORTIE</div>
+          <div class="launch-toast-title" id="launch-toast-title">VELOCITY CONFIRMED // LAUNCH SEQUENCE ARMED</div>
+          <div class="launch-toast-sub" id="launch-toast-sub">SYSTEMS VERIFIED &mdash; READY FOR STAGE 1 SORTIE</div>
         </div>
 
         <!-- 3D Raycaster Interactive Hover Tooltip -->
@@ -643,6 +644,8 @@ export class UIManager {
       hangarCreditsVal: this.container.querySelector('#hangar-credits-val'),
       hangarHighScoreVal: this.container.querySelector('#hangar-highscore-val'),
       shipUpgradesPanel: this.container.querySelector('#ship-upgrades-panel'),
+      upgPanelSub: this.container.querySelector('#upg-panel-sub'),
+      upgShipSpecLine: this.container.querySelector('#upg-ship-spec-line'),
       btnToggleUpgrades: this.container.querySelector('#btn-toggle-upgrades'),
       btnCloseUpgrades: this.container.querySelector('#btn-close-upgrades'),
       fullscreenBtns: Array.from(this.container.querySelectorAll('.btn-fullscreen-toggle')),
@@ -690,9 +693,15 @@ export class UIManager {
       lockedBadgeSub: this.container.querySelector('#locked-badge-sub'),
       segTicks: Array.from(this.container.querySelectorAll('.seg-tick')),
       segCaption: this.container.querySelector('#segmented-caption'),
-      cardStatusVelocity: this.container.querySelector('#card-status-VELOCITY'),
+      cardStatusMap: {
+        VELOCITY: this.container.querySelector('#card-status-VELOCITY'),
+        TITAN: this.container.querySelector('#card-status-TITAN'),
+        PHANTOM: this.container.querySelector('#card-status-PHANTOM'),
+      },
       shipCards: Array.from(this.container.querySelectorAll('.ship-card')),
       launchToast: this.container.querySelector('#launch-toast'),
+      launchToastTitle: this.container.querySelector('#launch-toast-title'),
+      launchToastSub: this.container.querySelector('#launch-toast-sub'),
       raycastTooltip: this.container.querySelector('#raycast-tooltip'),
       raycastTooltipTitle: this.container.querySelector('#raycast-tooltip-title'),
       raycastTooltipSub: this.container.querySelector('#raycast-tooltip-sub'),
@@ -1000,7 +1009,7 @@ export class UIManager {
         `
           <div class="modal-row"><span>UNIVERSE &amp; DESIGN</span><strong>PROJECT NOVA TEAM</strong></div>
           <div class="modal-row"><span>3D ENGINE</span><strong style="color:#42ecff;">THREE.JS + VITE + BLENDER 5.3</strong></div>
-          <div class="modal-row"><span>3D ASSETS</span><span>HANGAR_BAY + HANGAR_PROPS + VELOCITY V2</span></div>
+          <div class="modal-row"><span>3D ASSETS</span><span>HANGAR_BAY + HANGAR_PROPS + VELOCITY V2 + TITAN</span></div>
           <div class="modal-row"><span>VERSION</span><strong style="color:#ffe28a;">V1.2 &bull; &copy; 2026</strong></div>
         `
       );
@@ -1081,29 +1090,47 @@ export class UIManager {
       card.classList.toggle('selected', card.dataset.ship === selectedShip);
     }
 
-    // Show Ship Upgrades panel whenever Hangar is displaying VELOCITY (standby, assembling, or ready)
+    const selectedMeta = selectedShip ? SHIP_CLASSES[selectedShip] : null;
+    const isUnlockedSelection = !selectedShip || Boolean(selectedMeta?.unlocked);
+    const isTitanTheme = selectedShip === 'TITAN';
+
+    // Show Ship Upgrades panel whenever Hangar is displaying an unlocked ship (VELOCITY, TITAN, or standby)
+    const inHangar =
+      screen === SCREENS.HANGAR || screen === SCREENS.ASSEMBLING || screen === SCREENS.READY;
     if (this.els.shipUpgradesPanel) {
-      const showUpgrades =
-        (screen === SCREENS.HANGAR || screen === SCREENS.ASSEMBLING || screen === SCREENS.READY) &&
-        (!selectedShip || selectedShip === 'VELOCITY');
+      const showUpgrades = inHangar && isUnlockedSelection;
       this.els.shipUpgradesPanel.classList.toggle('visible', showUpgrades);
+      this.els.shipUpgradesPanel.classList.toggle('theme-titan', isTitanTheme);
       if (!showUpgrades) {
         this.els.shipUpgradesPanel.classList.remove('mobile-open');
       }
     }
     if (this.els.btnToggleUpgrades) {
-      const canUpgrade =
-        (screen === SCREENS.HANGAR || screen === SCREENS.ASSEMBLING || screen === SCREENS.READY) &&
-        (!selectedShip || selectedShip === 'VELOCITY');
-      this.els.btnToggleUpgrades.style.display = canUpgrade ? '' : 'none';
+      this.els.btnToggleUpgrades.style.display = inHangar && isUnlockedSelection ? '' : 'none';
     }
+    if (this.els.layerHangar) {
+      this.els.layerHangar.classList.toggle('theme-titan', isTitanTheme);
+    }
+
+    // Update 3D callout SVG line & dot colors to match active ship theme
+    const lineColor = isTitanTheme ? '#ff7a33' : '#45e8ff';
+    const dotColor = isTitanTheme ? '#ffb347' : '#6ef6ff';
+    for (const poly of [this.els.lineAssembly, this.els.lineCraft, this.els.lineSystem]) {
+      if (poly) poly.setAttribute('stroke', lineColor);
+    }
+    for (const dot of [this.els.dotAssembly, this.els.dotCraft, this.els.dotSystem]) {
+      if (dot) dot.setAttribute('fill', dotColor);
+    }
+
     this._syncProgressionUI();
 
     if (!selectedShip) {
       // Standby in Hangar
       this.els.lockedBadge.className = 'locked-floating-badge';
       this.els.btnLaunch.disabled = true;
-      this.els.cardStatusVelocity.textContent = '• STANDBY';
+      if (this.els.cardStatusMap.VELOCITY) this.els.cardStatusMap.VELOCITY.textContent = '• ONLINE';
+      if (this.els.cardStatusMap.TITAN) this.els.cardStatusMap.TITAN.textContent = '• ONLINE';
+      if (this.els.cardStatusMap.PHANTOM) this.els.cardStatusMap.PHANTOM.textContent = '• LOCKED';
 
       this.els.coAsmTitle.textContent = 'HOLOGRAM STANDBY';
       this.els.coAsmSub.textContent = 'SELECT CLASS BELOW';
@@ -1111,10 +1138,10 @@ export class UIManager {
       this.els.coCraftBar.style.width = '30%';
       this.els.coCraftBar.style.background = '#2ae2ff';
       this.els.coSysLine1.textContent = '• HANGAR BAY 01 ONLINE';
-      this.els.coSysLine2.textContent = '• CLICK [VELOCITY] TO ASSEMBLE';
+      this.els.coSysLine2.textContent = '• SELECT [VELOCITY] OR [TITAN]';
 
       this._paintSegments(0, 'standby');
-      this.els.segCaption.textContent = 'SELECT [ VELOCITY ] TO INITIATE NANO-ASSEMBLY';
+      this.els.segCaption.textContent = 'SELECT [ VELOCITY ] OR [ TITAN ] TO INITIATE NANO-ASSEMBLY';
       return;
     }
 
@@ -1122,17 +1149,27 @@ export class UIManager {
 
     if (meta.unlocked) {
       this.els.lockedBadge.className = 'locked-floating-badge';
-      this.els.coCraftTitle.textContent = 'VELOCITY • LV. 1';
-      this.els.coCraftBar.style.background = '#2ae2ff';
+      if (this.els.cardStatusMap.VELOCITY && selectedShip !== 'VELOCITY') {
+        this.els.cardStatusMap.VELOCITY.textContent = '• ONLINE';
+      }
+      if (this.els.cardStatusMap.TITAN && selectedShip !== 'TITAN') {
+        this.els.cardStatusMap.TITAN.textContent = '• ONLINE';
+      }
+      if (this.els.cardStatusMap.PHANTOM) {
+        this.els.cardStatusMap.PHANTOM.textContent = '• LOCKED';
+      }
+      this.els.coCraftTitle.textContent = `${meta.name} • ${meta.code}`;
+      this.els.coCraftBar.style.background = isTitanTheme ? '#ff6b10' : '#2ae2ff';
       this._updateAssemblyVisuals(assemblyProgress);
       this.els.btnLaunch.disabled = screen !== SCREENS.READY;
     } else {
-      // TITAN or PHANTOM Locked Preview
+      // PHANTOM Locked Preview
       const isPhantom = selectedShip === 'PHANTOM';
       this.els.lockedBadge.className = `locked-floating-badge visible ${isPhantom ? 'phantom' : ''}`;
       this.els.lockedBadgeSub.textContent = `${meta.code} ${meta.name} • ${meta.role}`;
       this.els.btnLaunch.disabled = true;
-      this.els.cardStatusVelocity.textContent = '• ONLINE';
+      if (this.els.cardStatusMap.VELOCITY) this.els.cardStatusMap.VELOCITY.textContent = '• ONLINE';
+      if (this.els.cardStatusMap.TITAN) this.els.cardStatusMap.TITAN.textContent = '• ONLINE';
 
       this.els.coAsmTitle.textContent = 'BLUEPRINT LOCKED';
       this.els.coAsmSub.textContent = isPhantom ? 'STEALTH PROTOTYPE' : 'HEAVY ARMOR PROTOTYPE';
@@ -1148,34 +1185,42 @@ export class UIManager {
   }
 
   _updateAssemblyVisuals(progress) {
+    const shipId =
+      this.gameState.selectedShip && SHIP_CLASSES[this.gameState.selectedShip]?.unlocked
+        ? this.gameState.selectedShip
+        : 'VELOCITY';
+    const meta = SHIP_CLASSES[shipId];
+    const isTitan = shipId === 'TITAN';
     const pct = Math.round(progress);
-    this._paintSegments(progress, 'velocity');
+    const activeCardStatus = this.els.cardStatusMap[shipId];
+
+    this._paintSegments(progress, isTitan ? 'titan' : 'velocity');
 
     if (pct >= 100) {
-      this.els.cardStatusVelocity.textContent = '• READY 100%';
+      if (activeCardStatus) activeCardStatus.textContent = '• READY 100%';
       this.els.coAsmTitle.textContent = 'NANO-ASSEMBLY COMPLETE';
       this.els.coAsmSub.textContent = 'HULL INTEGRITY: 100%';
       this.els.coCraftBar.style.width = '100%';
-      this.els.coSysLine1.textContent = '• THRUSTERS IGNITED';
-      this.els.coSysLine2.textContent = '• FLIGHT SYSTEMS ONLINE';
-      this.els.segCaption.textContent = '100% • VELOCITY ASSEMBLED & READY TO LAUNCH';
+      this.els.coSysLine1.textContent = isTitan ? '• TRIPLE THRUSTERS IGNITED' : '• THRUSTERS IGNITED';
+      this.els.coSysLine2.textContent = isTitan ? '• HEAVY CANNONS + MISSILES ARMED' : '• FLIGHT SYSTEMS ONLINE';
+      this.els.segCaption.textContent = `100% • ${meta.name} ASSEMBLED & READY TO LAUNCH`;
     } else {
-      this.els.cardStatusVelocity.textContent = `• ASSEMBLING ${pct}%`;
+      if (activeCardStatus) activeCardStatus.textContent = `• ASSEMBLING ${pct}%`;
       this.els.coAsmTitle.textContent = 'NANO-ASSEMBLY';
       this.els.coAsmSub.textContent = `IN PROGRESS: ${pct}%`;
       this.els.coCraftBar.style.width = `${Math.max(12, pct)}%`;
 
       if (pct >= 75) {
-        this.els.coSysLine1.textContent = '• IGNITING PLASMA THRUSTERS';
+        this.els.coSysLine1.textContent = isTitan ? '• IGNITING SIEGE THRUSTERS' : '• IGNITING PLASMA THRUSTERS';
         this.els.coSysLine2.textContent = '• FINAL WELDING SEAL...';
       } else if (pct >= 40) {
-        this.els.coSysLine1.textContent = '• SYSTEM CALIBRATION';
-        this.els.coSysLine2.textContent = '• ARMOR ENGAGING...';
+        this.els.coSysLine1.textContent = isTitan ? '• ARMING MISSILE PODS' : '• SYSTEM CALIBRATION';
+        this.els.coSysLine2.textContent = isTitan ? '• HEAVY PLATING ENGAGING...' : '• ARMOR ENGAGING...';
       } else {
         this.els.coSysLine1.textContent = '• SCANNING WIREFRAME';
         this.els.coSysLine2.textContent = '• SYNTHESIZING HULL ALLOY...';
       }
-      this.els.segCaption.textContent = `${pct}% • ASSEMBLING VELOCITY (SPEED & ASSAULT)`;
+      this.els.segCaption.textContent = `${pct}% • ASSEMBLING ${meta.name} (${meta.role})`;
     }
   }
 
@@ -1187,6 +1232,10 @@ export class UIManager {
       if (mode === 'velocity') {
         if (i < litCount) {
           el.classList.add(progress >= 100 && i >= SEGMENT_COUNT - 4 ? 'lit-gold' : 'lit');
+        }
+      } else if (mode === 'titan') {
+        if (i < litCount) {
+          el.classList.add(progress >= 100 && i >= SEGMENT_COUNT - 4 ? 'lit-gold' : 'lit-titan');
         }
       } else if (mode === 'locked-red' && i < 6) {
         el.classList.add('locked-red');
@@ -1286,22 +1335,37 @@ export class UIManager {
 
   _syncProgressionUI() {
     const { credits, highScore, upgrades } = this.gameState;
+    const eff = this.gameState.getEffectiveStats();
+    const shipMeta = SHIP_CLASSES[eff.shipId] || SHIP_CLASSES.VELOCITY;
+
     if (this.els.hangarCreditsVal) {
       this.els.hangarCreditsVal.textContent = `${credits.toLocaleString()} CR`;
     }
     if (this.els.hangarHighScoreVal) {
       this.els.hangarHighScoreVal.textContent = `BEST ${String(highScore).padStart(6, '0')}`;
     }
+    if (this.els.upgPanelSub) {
+      this.els.upgPanelSub.textContent = `${shipMeta.name} MK-I`;
+    }
+    if (this.els.upgShipSpecLine) {
+      this.els.upgShipSpecLine.textContent = eff.hasMissiles
+        ? `${shipMeta.weaponLabel} • ${eff.missileDamage} MSL DMG`
+        : `${shipMeta.weaponLabel} • ${eff.fireInterval.toFixed(2)}s FIRE`;
+    }
+
+    const effectiveVals = {
+      hull: `${eff.maxHp} HP`,
+      weapon: `${eff.laserDamage} DMG`,
+      thruster: `${eff.thrusterMult.toFixed(2)}x`,
+    };
 
     for (const stat of Object.values(UPGRADE_CONFIG.stats)) {
       const lv = upgrades[stat.key] ?? 1;
-      const val = stat.values[lv - 1];
       const cost = this.gameState.getUpgradeCost(stat.key);
 
       const valEl = this.container.querySelector(`#upg-val-${stat.key}`);
       if (valEl) {
-        const formatted = stat.key === 'thruster' ? `${val.toFixed(2)}x` : `${val} ${stat.unit}`;
-        valEl.textContent = `LV.${lv} • ${formatted}`;
+        valEl.textContent = `LV.${lv} • ${effectiveVals[stat.key]}`;
       }
 
       const pipsWrap = this.container.querySelector(`#upg-pips-${stat.key}`);
@@ -1377,6 +1441,17 @@ export class UIManager {
   }
 
   _showLaunchToast() {
+    const shipId = this.gameState.selectedShip || 'VELOCITY';
+    const meta = SHIP_CLASSES[shipId] || SHIP_CLASSES.VELOCITY;
+    if (this.els.launchToastTitle) {
+      this.els.launchToastTitle.textContent = `${meta.name} CONFIRMED // LAUNCH SEQUENCE ARMED`;
+    }
+    if (this.els.launchToastSub) {
+      this.els.launchToastSub.textContent =
+        shipId === 'TITAN'
+          ? 'HEAVY CANNONS & HOMING MISSILES ONLINE — ENTERING STAGE 1'
+          : 'INTERCEPTOR SYSTEMS VERIFIED — ENTERING STAGE 1 SORTIE';
+    }
     this.els.launchToast.classList.add('visible');
     if (this._toastTimer) clearTimeout(this._toastTimer);
     this._toastTimer = setTimeout(() => this._hideLaunchToast(), 4500);

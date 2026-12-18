@@ -424,6 +424,7 @@ class ProjectNovaApp {
     this.controls.update();
 
     this.gameState.returnToHangar();
+    this.hangarScene.showReadyShip(this.gameState.selectedShip || 'VELOCITY');
   }
 
   toggleGameplayAutoFire() {
@@ -619,15 +620,35 @@ class ProjectNovaApp {
           this.selectShipInHangar('VELOCITY');
         } else {
           const v = SHIP_CLASSES.VELOCITY;
-          const st = this.gameState.getEffectiveStats();
+          const st = this.gameState.getEffectiveStats('VELOCITY');
           this.ui.openInfoModal(
             'CLASS 01 // VELOCITY INTERCEPTOR',
             `
               <div class="modal-row"><span>CLASS DESIGNATION</span><strong style="color:#00e5ff;">${v.name} (HYBRID V2)</strong></div>
               <div class="modal-row"><span>HULL ARMOR (LV.${st.hullLevel})</span><strong style="color:#00ff88;">${st.maxHp} HP</strong></div>
-              <div class="modal-row"><span>LASER OUTPUT (LV.${st.weaponLevel})</span><strong style="color:#00e5ff;">${st.laserDamage} DMG / BOLT</strong></div>
+              <div class="modal-row"><span>TWIN LASERS (LV.${st.weaponLevel})</span><strong style="color:#00e5ff;">${st.laserDamage} DMG &bull; ${st.fireInterval.toFixed(2)}s</strong></div>
               <div class="modal-row"><span>THRUSTER DRIVE (LV.${st.thrusterLevel})</span><strong style="color:#ffb300;">${st.thrusterMult.toFixed(2)}x FLIGHT SPEED</strong></div>
               <div class="modal-row"><span>LANDING GEAR</span><span>3-POINT RETRACTABLE (LOCKED ON PAD)</span></div>
+            `
+          );
+        }
+        break;
+      }
+
+      case 'SHIP_TITAN': {
+        if (this.gameState.selectedShip !== 'TITAN') {
+          this.selectShipInHangar('TITAN');
+        } else {
+          const t = SHIP_CLASSES.TITAN;
+          const st = this.gameState.getEffectiveStats('TITAN');
+          this.ui.openInfoModal(
+            'CLASS 02 // TITAN HEAVY GUNSHIP',
+            `
+              <div class="modal-row"><span>CLASS DESIGNATION</span><strong style="color:#ff6b10;">${t.name} (HEAVY GUNSHIP)</strong></div>
+              <div class="modal-row"><span>HULL ARMOR (LV.${st.hullLevel})</span><strong style="color:#00ff88;">${st.maxHp} HP</strong></div>
+              <div class="modal-row"><span>HEAVY CANNONS (LV.${st.weaponLevel})</span><strong style="color:#ff7a1a;">${st.laserDamage} DMG &bull; ${st.fireInterval.toFixed(2)}s</strong></div>
+              <div class="modal-row"><span>SECONDARY WEAPON</span><strong style="color:#ffb300;">TWIN HOMING MISSILES (${st.missileDamage} DMG / ${st.missileInterval.toFixed(1)}s)</strong></div>
+              <div class="modal-row"><span>THRUSTER DRIVE (LV.${st.thrusterLevel})</span><strong style="color:#ffb300;">${st.thrusterMult.toFixed(2)}x (3x SIEGE NOZZLES)</strong></div>
             `
           );
         }
@@ -861,12 +882,14 @@ class ProjectNovaApp {
           this.raycaster.setFromCamera(this.rayNdc, this.camera);
           const hit = this.hangarScene.pickInteractable(this.raycaster);
 
-          if (hit && hit.id === 'SHIP_VELOCITY') {
+          if (hit && (hit.id === 'SHIP_VELOCITY' || hit.id === 'SHIP_TITAN')) {
             this.shipDrag.active = true;
+            this.shipDrag.hitId = hit.id;
             this.shipDrag.lastX = e.clientX;
             this.controls.enabled = false;
           } else {
             this.shipDrag.active = false;
+            this.shipDrag.hitId = null;
             this.controls.enabled = true;
           }
 
@@ -898,7 +921,7 @@ class ProjectNovaApp {
         if (dragDist < 6) {
           // Short click (< 6px drag) fires standard Raycaster Click on Ship or Hangar object!
           if (wasShipDrag) {
-            this._handleInteractableClick({ id: 'SHIP_VELOCITY' });
+            this._handleInteractableClick({ id: this.shipDrag.hitId || 'SHIP_VELOCITY' });
           } else {
             updateNormalizedPointer(e.clientX, e.clientY);
             this.rayNdc.set(this.pointer.x, -this.pointer.y);

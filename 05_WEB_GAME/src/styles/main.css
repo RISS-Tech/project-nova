@@ -791,7 +791,7 @@ body {
   min-height: 14px;
 }
 
-.ship-card[data-ship='TITAN'] .ship-card-status { color: #ff9c9c; }
+.ship-card[data-ship='TITAN'] .ship-card-status { color: #ffab66; }
 .ship-card[data-ship='PHANTOM'] .ship-card-status { color: #e2a8ff; }
 
 /* Center: Segmented Nano-Assembly Progress Bar (28 glowing vertical LED ticks) */
@@ -832,9 +832,72 @@ body {
   box-shadow: 0 0 8px rgba(42, 226, 255, 0.85);
 }
 
+.seg-tick.lit-titan {
+  background: #ff6b10;
+  box-shadow: 0 0 8px rgba(255, 107, 16, 0.88);
+}
+
 .seg-tick.lit-gold {
   background: #ffd86b;
   box-shadow: 0 0 8px rgba(240, 184, 64, 0.85);
+}
+
+/* TITAN Hangar Accent Theme (Crimson-Orange) */
+#layer-hangar.theme-titan .segmented-bar-shell {
+  border-color: rgba(255, 107, 16, 0.68);
+  box-shadow: 0 0 22px rgba(255, 87, 51, 0.24), inset 0 0 14px rgba(255, 107, 16, 0.14);
+}
+
+#layer-hangar.theme-titan .callout-label {
+  border-color: rgba(255, 107, 16, 0.55);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6), inset 0 0 10px rgba(255, 107, 16, 0.12);
+}
+
+#layer-hangar.theme-titan .callout-sub {
+  color: #ffc58f;
+}
+
+#layer-hangar.theme-titan .callout-mini-bar {
+  background: rgba(255, 107, 16, 0.28);
+}
+
+#layer-hangar.theme-titan .callout-mini-bar-fill {
+  box-shadow: 0 0 8px rgba(255, 107, 16, 0.85);
+}
+
+.upg-ship-spec-line {
+  font-family: var(--font-display);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #7eeeff;
+  padding: 4px 7px;
+  margin-bottom: 6px;
+  background: rgba(0, 229, 255, 0.08);
+  border-left: 2px solid #00e5ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ship-upgrades-panel.theme-titan {
+  border-color: rgba(255, 107, 16, 0.62);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.62), inset 0 0 16px rgba(255, 87, 51, 0.12);
+}
+
+.ship-upgrades-panel.theme-titan .upg-panel-sub {
+  color: #ff9457;
+}
+
+.ship-upgrades-panel.theme-titan .upg-ship-spec-line {
+  color: #ffc994;
+  background: rgba(255, 107, 16, 0.14);
+  border-left-color: #ff6b10;
+}
+
+.ship-upgrades-panel.theme-titan .upg-pip.filled {
+  background: #ff6b10;
+  box-shadow: 0 0 8px rgba(255, 107, 16, 0.85);
 }
 
 .seg-tick.locked-red {
@@ -2277,6 +2340,12 @@ body {
 
   .upg-panel-sub {
     display: none;
+  }
+
+  .upg-ship-spec-line {
+    font-size: 0.54rem;
+    padding: 3px 6px;
+    margin-bottom: 5px;
   }
 
   .upg-mobile-close {

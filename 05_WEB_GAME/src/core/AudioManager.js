@@ -67,6 +67,8 @@ export class AudioManager {
     // Debounce timers so rapid hovers / rapid laser shots / multi-hits never clip or sound harsh
     this._lastHoverTime = 0;
     this._lastLaserTime = 0;
+    this._lastHeavyCannonTime = 0;
+    this._lastMissileTime = 0;
     this._lastEnemyHitTime = 0;
     this._lastExplosionTime = 0;
 
@@ -866,6 +868,131 @@ export class AudioManager {
     subGain.connect(lp);
     sub.start(t);
     sub.stop(t + 0.062);
+  }
+
+  /**
+   * Deep, punchy heavy plasma autocannon shot for CLASS 02: TITAN.
+   */
+  playHeavyCannonShot() {
+    if (!this._canPlay()) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastHeavyCannonTime < 95) return;
+    this._lastHeavyCannonTime = nowMs;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const jitter = 0.95 + Math.random() * 0.1;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 2.4;
+    lp.frequency.setValueAtTime(1180 * jitter, t);
+    lp.frequency.exponentialRampToValueAtTime(185, t + 0.16);
+    lp.connect(this.sfxGain);
+
+    // Layer A: Heavy low-end kinetic sub thump
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(180 * jitter, t);
+    sub.frequency.exponentialRampToValueAtTime(46, t + 0.15);
+    subGain.gain.setValueAtTime(0.0001, t);
+    subGain.gain.linearRampToValueAtTime(0.17, t + 0.007);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 0.185);
+
+    // Layer B: Muscular mid-bass plasma cannon bark
+    const body = ctx.createOscillator();
+    const bodyGain = ctx.createGain();
+    body.type = 'sawtooth';
+    body.frequency.setValueAtTime(420 * jitter, t);
+    body.frequency.exponentialRampToValueAtTime(108 * jitter, t + 0.145);
+    bodyGain.gain.setValueAtTime(0.0001, t);
+    bodyGain.gain.linearRampToValueAtTime(0.095, t + 0.006);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.155);
+    body.connect(bodyGain);
+    bodyGain.connect(lp);
+    body.start(t);
+    body.stop(t + 0.17);
+
+    // Layer C: Short filtered percussive muzzle burst
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(760 * jitter, t);
+      bp.Q.value = 1.1;
+
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.085, t + 0.005);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.095);
+
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      noise.start(t, Math.random() * 1.1, 0.11);
+    }
+  }
+
+  /**
+   * Tactical twin micro-missile pod ignition whoosh + lock chirp for CLASS 02: TITAN.
+   */
+  playMissileLaunch() {
+    if (!this._canPlay()) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastMissileTime < 160) return;
+    this._lastMissileTime = nowMs;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    // Layer A: Rocket motor bandpass ignition swoosh
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.6;
+      bp.frequency.setValueAtTime(520, t);
+      bp.frequency.exponentialRampToValueAtTime(2150, t + 0.11);
+      bp.frequency.exponentialRampToValueAtTime(640, t + 0.28);
+
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.115, t + 0.028);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.29);
+
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      noise.start(t, Math.random() * 1.0, 0.32);
+    }
+
+    // Layer B: Crisp dual homing-seeker lock chirp
+    [740, 1080].forEach((freq, idx) => {
+      const st = t + idx * 0.045;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, st);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.24, st + 0.065);
+
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.linearRampToValueAtTime(0.048, st + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.075);
+
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(st);
+      osc.stop(st + 0.085);
+    });
   }
 
   /**

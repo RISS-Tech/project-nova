@@ -21,11 +21,21 @@ export const SHIP_CLASSES = Object.freeze({
     code: 'CLASS 01',
     name: 'VELOCITY',
     role: 'SPEED / INTERCEPTOR',
-    tagline: 'Hyper-agile twin-engine starfighter engineered for precision evasion & chain overdrive.',
+    weaponLabel: 'TWIN NOVA LASERS',
+    tagline: 'Hyper-agile twin-engine starfighter engineered for precision evasion & rapid-fire overdrive.',
     unlocked: true,
     accentHex: '#00d2ff',
     accentInt: 0x00d2ff,
     secondaryHex: '#f5b942',
+    baseStats: Object.freeze({
+      baseHp: 100,
+      baseDamage: 15,
+      fireInterval: 0.14,
+      moveSpeedMult: 1.0,
+      hasMissiles: false,
+      missileDamage: 0,
+      missileInterval: 0,
+    }),
     stats: {
       SPEED: 96,
       ARMOR: 54,
@@ -38,30 +48,50 @@ export const SHIP_CLASSES = Object.freeze({
     id: 'TITAN',
     code: 'CLASS 02',
     name: 'TITAN',
-    role: 'HEAVY ARMOR / VANGUARD',
-    tagline: 'Heavily armored dreadnought frame with frontal barrier matrices and quad siege thrusters.',
-    unlocked: false,
-    accentHex: '#ff3b3b',
-    accentInt: 0xff3b3b,
-    secondaryHex: '#ff7a45',
+    role: 'HEAVY GUNSHIP / VANGUARD',
+    weaponLabel: 'HEAVY CANNONS + MISSILES',
+    tagline: 'Armored heavy gunship equipped with twin heavy plasma cannons, triple thrusters & auto-homing micro-missiles.',
+    unlocked: true,
+    accentHex: '#ff5733',
+    accentInt: 0xff5733,
+    secondaryHex: '#ffb300',
+    baseStats: Object.freeze({
+      baseHp: 160,
+      baseDamage: 24,
+      fireInterval: 0.24,
+      moveSpeedMult: 0.78,
+      hasMissiles: true,
+      missileDamage: 35,
+      missileInterval: 1.8,
+    }),
     stats: {
       SPEED: 52,
       ARMOR: 98,
-      FIREPOWER: 92,
-      TECH: 60,
+      FIREPOWER: 94,
+      TECH: 66,
     },
-    abilities: ['ENERGY SHIELD', 'REFLECT FIELD', 'GUARDIAN CORE', 'FORTRESS MODE'],
+    abilities: ['HEAVY PLASMA', 'HOMING MISSILES', 'GUARDIAN CORE', 'FORTRESS HULL'],
   },
   PHANTOM: {
     id: 'PHANTOM',
     code: 'CLASS 03',
     name: 'PHANTOM',
     role: 'STEALTH / TACTICAL TECH',
+    weaponLabel: 'PHASE DISRUPTOR',
     tagline: 'Forward-swept stealth interceptor featuring phase-warp drives and holographic decoy arrays.',
     unlocked: false,
     accentHex: '#b44cff',
     accentInt: 0xb44cff,
     secondaryHex: '#e879f9',
+    baseStats: Object.freeze({
+      baseHp: 110,
+      baseDamage: 17,
+      fireInterval: 0.16,
+      moveSpeedMult: 0.94,
+      hasMissiles: false,
+      missileDamage: 0,
+      missileInterval: 0,
+    }),
     stats: {
       SPEED: 84,
       ARMOR: 58,
@@ -80,18 +110,22 @@ export const UPGRADE_CONFIG = Object.freeze({
       key: 'hull',
       label: 'HULL ARMOR',
       unit: 'HP',
+      multipliers: Object.freeze([1.0, 1.25, 1.5]), // VELOCITY: 100/125/150 | TITAN: 160/200/240
       values: Object.freeze([100, 125, 150]),
     }),
     weapon: Object.freeze({
       key: 'weapon',
-      label: 'LASER OUTPUT',
+      label: 'WEAPON OUTPUT',
       unit: 'DMG',
+      multipliers: Object.freeze([1.0, 1.2667, 1.6]), // VELOCITY: 15/19/24 | TITAN: 24/30/38
+      missileMultipliers: Object.freeze([1.0, 1.15, 1.3]), // TITAN Missiles: 35/40/46
       values: Object.freeze([15, 19, 24]),
     }),
     thruster: Object.freeze({
       key: 'thruster',
       label: 'THRUSTER DRIVE',
       unit: 'x',
+      multipliers: Object.freeze([1.0, 1.15, 1.3]), // VELOCITY: 1.00/1.15/1.30x | TITAN: 0.78/0.90/1.01x
       values: Object.freeze([1.0, 1.15, 1.3]),
     }),
   }),
@@ -260,9 +294,10 @@ export class GameState {
   }
 
   confirmLaunch() {
-    if (this.screen !== SCREENS.READY || this.selectedShip !== 'VELOCITY') return;
+    const meta = SHIP_CLASSES[this.selectedShip];
+    if (this.screen !== SCREENS.READY || !meta || !meta.unlocked) return;
     this.launchConfirmed = true;
-    this.emit('launchConfirmed', { shipId: this.selectedShip });
+    this.emit('launchConfirmed', { shipId: this.selectedShip, meta });
   }
 
   enterGameplay() {
@@ -299,7 +334,10 @@ export class GameState {
 
   returnToHangar() {
     this.launchConfirmed = false;
-    this.selectedShip = 'VELOCITY';
+    const activeMeta = SHIP_CLASSES[this.selectedShip];
+    if (!activeMeta || !activeMeta.unlocked) {
+      this.selectedShip = 'VELOCITY';
+    }
     this.assemblyProgress = 100;
     this.bossWarning = false;
     this.bossActive = false;
@@ -396,17 +434,38 @@ export class GameState {
   // Hangar Progression: Effective Ship Stats, Run Rewards & Persistent Upgrades
   // ===========================================================================
 
-  getEffectiveStats() {
+  getEffectiveStats(shipId = null) {
+    const targetId =
+      shipId && SHIP_CLASSES[shipId]
+        ? shipId
+        : this.selectedShip && SHIP_CLASSES[this.selectedShip]?.unlocked
+          ? this.selectedShip
+          : 'VELOCITY';
+    const shipMeta = SHIP_CLASSES[targetId] || SHIP_CLASSES.VELOCITY;
+    const base = shipMeta.baseStats;
+
     const hullLv = this.upgrades?.hull ?? 1;
     const weaponLv = this.upgrades?.weapon ?? 1;
     const thrusterLv = this.upgrades?.thruster ?? 1;
+
+    const hullMult = UPGRADE_CONFIG.stats.hull.multipliers[hullLv - 1] ?? 1.0;
+    const weaponMult = UPGRADE_CONFIG.stats.weapon.multipliers[weaponLv - 1] ?? 1.0;
+    const missileMult = UPGRADE_CONFIG.stats.weapon.missileMultipliers[weaponLv - 1] ?? 1.0;
+    const thrusterUpgradeMult = UPGRADE_CONFIG.stats.thruster.multipliers[thrusterLv - 1] ?? 1.0;
+
     return {
+      shipId: targetId,
       hullLevel: hullLv,
       weaponLevel: weaponLv,
       thrusterLevel: thrusterLv,
-      maxHp: UPGRADE_CONFIG.stats.hull.values[hullLv - 1],
-      laserDamage: UPGRADE_CONFIG.stats.weapon.values[weaponLv - 1],
-      thrusterMult: UPGRADE_CONFIG.stats.thruster.values[thrusterLv - 1],
+      maxHp: Math.round(base.baseHp * hullMult),
+      laserDamage: Math.round(base.baseDamage * weaponMult),
+      fireInterval: base.fireInterval,
+      thrusterMult: Number((base.moveSpeedMult * thrusterUpgradeMult).toFixed(2)),
+      baseMoveSpeedMult: base.moveSpeedMult,
+      hasMissiles: Boolean(base.hasMissiles),
+      missileDamage: base.hasMissiles ? Math.round(base.missileDamage * missileMult) : 0,
+      missileInterval: base.missileInterval || 0,
     };
   }
 

@@ -13,7 +13,7 @@
 
 import * as THREE from 'three';
 import { SHIP_CLASSES } from '../core/GameState.js';
-import { SHIP_VELOCITY_STATS } from '../core/AssetLoader.js';
+import { SHIP_VELOCITY_STATS, SHIP_TITAN_STATS } from '../core/AssetLoader.js';
 
 export const HANGAR_INTERACTABLES = Object.freeze({
   SHIP_VELOCITY: {
@@ -22,6 +22,13 @@ export const HANGAR_INTERACTABLES = Object.freeze({
     sublabel: 'DRAG TO ROTATE 360° • CLICK TO ASSEMBLE / SPECS',
     accentHex: '#00e5ff',
     highlightHex: 0x00e5ff,
+  },
+  SHIP_TITAN: {
+    id: 'SHIP_TITAN',
+    label: 'CLASS 02 // TITAN',
+    sublabel: 'HEAVY GUNSHIP • DRAG TO ROTATE 360° • CLICK FOR SPECS',
+    accentHex: '#ff6b10',
+    highlightHex: 0xff6b10,
   },
   LANDING_PAD: {
     id: 'LANDING_PAD',
@@ -125,13 +132,20 @@ export class HangarScene {
 
     this.velocityReal = null;
     this.velocityHolo = null;
+    this.titanReal = null;
     this.titanHolo = null;
     this.phantomHolo = null;
+    this.activeRealShip = null;
+    this.activeHoloShip = null;
+    this.activeShipStats = SHIP_VELOCITY_STATS;
 
     // Scan ring & welding plasma effects
     this.scanRingGroup = null;
+    this.scanRingPrimaryMat = null;
+    this.scanDiscMat = null;
     this.scanSparks = null;
     this.weldBeam = null;
+    this.weldBeamMat = null;
     this.weldSparks = null;
     this.weldSparkData = [];
     this.weldLight = null;
@@ -230,8 +244,8 @@ export class HangarScene {
   }
 
   _initShips() {
-    // Ship_Velocity (Hybrid v2) parked flush on LANDING_PAD at (0, 0, 0) with Landing_Gear visible
-    this.velocityReal = this.assetLoader.createVelocityRealModel({
+    // 1. Ship_Velocity (Hybrid v2) parked flush on LANDING_PAD at (0, 0, 0) with Landing_Gear visible
+    this.velocityReal = this.assetLoader.createShipModel('VELOCITY', {
       scale: 1.0,
       clippingPlanes: [this.realClipPlane],
       hideLandingGear: false,
@@ -239,7 +253,7 @@ export class HangarScene {
     this.velocityReal.visible = false;
     this.shipStageGroup.add(this.velocityReal);
 
-    this.velocityHolo = this.assetLoader.createVelocityHologram({
+    this.velocityHolo = this.assetLoader.createShipHologram('VELOCITY', {
       scale: 1.0,
       color: 0x00e5ff,
       edgeColor: 0x62f4ff,
@@ -250,16 +264,27 @@ export class HangarScene {
     this.velocityHolo.visible = false;
     this.shipStageGroup.add(this.velocityHolo);
 
-    // Locked procedural prototype holograms (floated cleanly above LANDING_PAD)
-    this.titanHolo = this.assetLoader.createTitanHologram({
-      scale: 1.48,
-      color: 0xff3038,
-      edgeColor: 0xff6e54,
+    // 2. Ship_Titan (Heavy Gunship) parked flush on LANDING_PAD at (0, 0, 0) with Landing_Gear visible
+    this.titanReal = this.assetLoader.createShipModel('TITAN', {
+      scale: 1.0,
+      clippingPlanes: [this.realClipPlane],
+      hideLandingGear: false,
     });
-    this.titanHolo.position.y = 1.95;
+    this.titanReal.visible = false;
+    this.shipStageGroup.add(this.titanReal);
+
+    this.titanHolo = this.assetLoader.createShipHologram('TITAN', {
+      scale: 1.0,
+      color: 0xff5a1f,
+      edgeColor: 0xffb347,
+      clippingPlanes: [this.holoClipPlane],
+      hideLandingGear: false,
+      centerOnCore: false,
+    });
     this.titanHolo.visible = false;
     this.shipStageGroup.add(this.titanHolo);
 
+    // 3. Locked procedural prototype hologram for CLASS 03: PHANTOM
     this.phantomHolo = this.assetLoader.createPhantomHologram({
       scale: 1.52,
       color: 0xa838ff,
@@ -268,6 +293,10 @@ export class HangarScene {
     this.phantomHolo.position.y = 1.95;
     this.phantomHolo.visible = false;
     this.shipStageGroup.add(this.phantomHolo);
+
+    this.activeRealShip = this.velocityReal;
+    this.activeHoloShip = this.velocityHolo;
+    this.activeShipStats = SHIP_VELOCITY_STATS;
 
     this._buildNanoScanEffect();
     this._buildWeldSparks();
@@ -302,9 +331,11 @@ export class HangarScene {
     registerObject('BANNER_SLOT_01', this.bayTargets.BANNER_SLOT_01);
     registerObject('BANNER_SLOT_02', this.bayTargets.BANNER_SLOT_02);
 
-    // Ship_Velocity real + hologram meshes
+    // Ship_Velocity & Ship_Titan real + hologram meshes
     registerObject('SHIP_VELOCITY', this.velocityReal);
     registerObject('SHIP_VELOCITY', this.velocityHolo);
+    registerObject('SHIP_TITAN', this.titanReal);
+    registerObject('SHIP_TITAN', this.titanHolo);
   }
 
   /**
@@ -406,6 +437,9 @@ export class HangarScene {
 
   enterStandbyHologram() {
     this.activeShipId = null;
+    this.activeRealShip = this.velocityReal;
+    this.activeHoloShip = this.velocityHolo;
+    this.activeShipStats = SHIP_VELOCITY_STATS;
     this.isAssembling = false;
     this.isReady = false;
     this.assemblyProgress = 0;
@@ -414,6 +448,7 @@ export class HangarScene {
     this.targetYawOffset = 0;
 
     this.targetAccentColor.setHex(0x00e5ff);
+    this._applyScanTheme(0x00e5ff, 0x5ef4ff);
     this._hideAllShipMeshes();
     if (this.velocityHolo) {
       this.velocityHolo.visible = true;
@@ -423,7 +458,19 @@ export class HangarScene {
       this.velocityReal.visible = false;
       this.velocityReal.userData.thrusterFX.setIntensity(0);
     }
+    if (this.titanReal) {
+      this.titanReal.visible = false;
+      this.titanReal.userData.thrusterFX.setIntensity(0);
+    }
     this._setScanVisualsActive(false);
+  }
+
+  _applyScanTheme(primaryHex, beamHex) {
+    if (this.scanRingPrimaryMat) this.scanRingPrimaryMat.color.setHex(primaryHex);
+    if (this.scanDiscMat) this.scanDiscMat.color.setHex(primaryHex);
+    if (this.scanSparks?.material) this.scanSparks.material.color.setHex(beamHex);
+    if (this.weldBeamMat) this.weldBeamMat.color.setHex(beamHex);
+    if (this.upgradeRingMat) this.upgradeRingMat.color.setHex(beamHex);
   }
 
   showShipClass(shipId) {
@@ -434,30 +481,66 @@ export class HangarScene {
     this.targetAccentColor.setHex(meta.accentInt);
     this._hideAllShipMeshes();
 
-    if (shipId === 'VELOCITY') {
+    if (shipId === 'VELOCITY' || shipId === 'TITAN') {
+      const isTitan = shipId === 'TITAN';
+      this.activeRealShip = isTitan ? this.titanReal : this.velocityReal;
+      this.activeHoloShip = isTitan ? this.titanHolo : this.velocityHolo;
+      this.activeShipStats = isTitan ? SHIP_TITAN_STATS : SHIP_VELOCITY_STATS;
+
+      this._applyScanTheme(isTitan ? 0xff6b10 : 0x00e5ff, isTitan ? 0xffb347 : 0x5ef4ff);
+
       this.isAssembling = true;
       this.isReady = false;
       this.assemblyProgress = 0;
       this.thrusterPower = 0;
 
-      this.velocityHolo.visible = true;
-      this.velocityReal.visible = true;
-      this.velocityReal.userData.thrusterFX.setIntensity(0);
+      if (this.activeHoloShip) this.activeHoloShip.visible = true;
+      if (this.activeRealShip) {
+        this.activeRealShip.visible = true;
+        this.activeRealShip.userData.thrusterFX.setIntensity(0);
+      }
+      this._setClipBoundsForProgress(0);
       this._setScanVisualsActive(true);
-    } else if (shipId === 'TITAN') {
-      this.isAssembling = false;
-      this.isReady = false;
-      this.assemblyProgress = 0;
-      this.thrusterPower = 0;
-      this.titanHolo.visible = true;
-      this._setScanVisualsActive(false);
     } else if (shipId === 'PHANTOM') {
+      this.activeRealShip = null;
+      this.activeHoloShip = this.phantomHolo;
+      this.activeShipStats = SHIP_VELOCITY_STATS;
       this.isAssembling = false;
       this.isReady = false;
       this.assemblyProgress = 0;
       this.thrusterPower = 0;
-      this.phantomHolo.visible = true;
+      if (this.phantomHolo) this.phantomHolo.visible = true;
       this._setScanVisualsActive(false);
+    }
+  }
+
+  /**
+   * Immediately displays an unlocked ship fully assembled on LANDING_PAD
+   * (used when returning to Hangar from Stage 1 Gameplay).
+   */
+  showReadyShip(shipId = 'VELOCITY') {
+    const key = SHIP_CLASSES[shipId]?.unlocked ? shipId : 'VELOCITY';
+    const meta = SHIP_CLASSES[key];
+    const isTitan = key === 'TITAN';
+
+    this.activeShipId = key;
+    this.activeRealShip = isTitan ? this.titanReal : this.velocityReal;
+    this.activeHoloShip = isTitan ? this.titanHolo : this.velocityHolo;
+    this.activeShipStats = isTitan ? SHIP_TITAN_STATS : SHIP_VELOCITY_STATS;
+    this.targetAccentColor.setHex(meta.accentInt);
+    this._applyScanTheme(isTitan ? 0xff6b10 : 0x00e5ff, isTitan ? 0xffb347 : 0x5ef4ff);
+
+    this._hideAllShipMeshes();
+    this.isAssembling = false;
+    this.isReady = true;
+    this.assemblyProgress = 100;
+    this.thrusterPower = 1;
+    this._setScanVisualsActive(false);
+    this._setClipBoundsForProgress(100);
+
+    if (this.activeRealShip) {
+      this.activeRealShip.visible = true;
+      this.activeRealShip.userData.thrusterFX.setIntensity(1, 0);
     }
   }
 
@@ -547,8 +630,9 @@ export class HangarScene {
         this.padAccentLight.intensity = 3.4 + flash * 10.5;
       }
 
-      if (this.velocityReal && this.velocityReal.userData.materials) {
-        for (const m of this.velocityReal.userData.materials) {
+      const pulseHex = this.activeShipId === 'TITAN' ? 0xff6b10 : 0x00e5ff;
+      if (this.activeRealShip && this.activeRealShip.userData.materials) {
+        for (const m of this.activeRealShip.userData.materials) {
           if (!m.emissive) continue;
           const baseInt = m.userData.baseEmissiveIntensity ?? 0;
           const baseHex = m.userData.baseEmissiveHex ?? 0x000000;
@@ -556,7 +640,7 @@ export class HangarScene {
             if (baseInt > 0.2) {
               m.emissiveIntensity = baseInt + flash * 1.65;
             } else {
-              m.emissive.setHex(0x00e5ff);
+              m.emissive.setHex(pulseHex);
               m.emissiveIntensity = flash * 0.45;
             }
           } else {
@@ -575,18 +659,14 @@ export class HangarScene {
     this.shipStageGroup.position.set(0, 0, 0);
     this.shipStageGroup.rotation.set(0, this.padShipRotY + this.userYawOffset, 0);
 
-    // Gentle hover bob ONLY for locked floating holographic prototypes (TITAN / PHANTOM)
+    // Gentle hover bob ONLY for locked floating holographic prototype (PHANTOM)
     const protoBob = Math.sin(elapsed * 1.9) * 0.14;
-    if (this.titanHolo && this.titanHolo.visible) {
-      this.titanHolo.position.y = 1.95 + protoBob;
-      this.titanHolo.rotation.y = Math.sin(elapsed * 0.45) * 0.25;
-    }
     if (this.phantomHolo && this.phantomHolo.visible) {
       this.phantomHolo.position.y = 1.95 + protoBob;
       this.phantomHolo.rotation.y = Math.sin(elapsed * 0.45) * 0.25;
     }
 
-    // 3. Nano-Assembly progression (Nose -Z -> Tail +Z across 11.6m hull)
+    // 3. Nano-Assembly progression (Nose -Z -> Tail +Z across active ship hull)
     if (this.isAssembling) {
       this.assemblyProgress = Math.min(100, this.assemblyProgress + (dt / this.assemblyDuration) * 100);
       if (onProgress) onProgress(this.assemblyProgress);
@@ -601,7 +681,7 @@ export class HangarScene {
         this.isAssembling = false;
         this.isReady = true;
         this.thrusterPower = 1;
-        this.velocityHolo.visible = false;
+        if (this.activeHoloShip) this.activeHoloShip.visible = false;
         this._setScanVisualsActive(false);
         this._setClipBoundsForProgress(100);
       }
@@ -612,8 +692,8 @@ export class HangarScene {
       this._setClipBoundsForProgress(0);
     }
 
-    if (this.velocityReal && this.velocityReal.visible) {
-      this.velocityReal.userData.thrusterFX.setIntensity(this.thrusterPower, elapsed);
+    if (this.activeRealShip && this.activeRealShip.visible) {
+      this.activeRealShip.userData.thrusterFX.setIntensity(this.thrusterPower, elapsed);
     }
 
     // 4. Animate Nano-Scan Ring, Rigged Welding Arm, Sparks & Rigged Maintenance Drone
@@ -627,12 +707,10 @@ export class HangarScene {
     this._updateMaintDroneRig(dt, elapsed);
 
     // 5. Locked Hologram shimmer
-    for (const locked of [this.titanHolo, this.phantomHolo]) {
-      if (locked && locked.visible && locked.userData.holoMaterials) {
-        const m = locked.userData.holoMaterials;
-        m.edge.opacity = 0.84 + Math.sin(elapsed * 9) * 0.07;
-        m.fill.opacity = 0.12 + Math.sin(elapsed * 3.0) * 0.025;
-      }
+    if (this.phantomHolo && this.phantomHolo.visible && this.phantomHolo.userData.holoMaterials) {
+      const m = this.phantomHolo.userData.holoMaterials;
+      m.edge.opacity = 0.84 + Math.sin(elapsed * 9) * 0.07;
+      m.fill.opacity = 0.12 + Math.sin(elapsed * 3.0) * 0.025;
     }
   }
 
@@ -726,8 +804,9 @@ export class HangarScene {
       if (this.droneScanCone) this.droneScanCone.visible = false;
     }
 
-    // MAINT_DRONE native forward is +Z -> lookAt aims Optic Sensor directly at Ship_Velocity core!
-    pivot.lookAt(0, SHIP_VELOCITY_STATS.coreY + 0.15, 0);
+    // MAINT_DRONE native forward is +Z -> lookAt aims Optic Sensor directly at active ship core!
+    const coreY = this.activeShipStats?.coreY ?? SHIP_VELOCITY_STATS.coreY;
+    pivot.lookAt(0, coreY + 0.15, 0);
 
     // 1. Bone_Drone_Root subtle hover pitch/roll stabilization
     if (bones.root && restQuats.root) {
@@ -761,8 +840,9 @@ export class HangarScene {
   }
 
   _setClipBoundsForProgress(progress) {
-    const startZ = -6.0;
-    const endZ = 6.0;
+    const stats = this.activeShipStats || SHIP_VELOCITY_STATS;
+    const startZ = stats.noseZ - 0.35;
+    const endZ = stats.tailZ + 0.35;
     const t = Math.max(0, Math.min(1, progress / 100));
     const localScanZ = THREE.MathUtils.lerp(startZ, endZ, t);
 
@@ -778,9 +858,10 @@ export class HangarScene {
     this.holoClipPlane.setFromNormalAndCoplanarPoint(this._tmpNormal, this._tmpPoint);
 
     if (this.scanRingGroup) {
-      this.scanRingGroup.position.set(0, SHIP_VELOCITY_STATS.coreY, localScanZ);
-      const profile = 0.58 + Math.sin(t * Math.PI) * 0.45;
-      this.scanRingGroup.scale.set(profile, profile * 0.42, 1);
+      this.scanRingGroup.position.set(0, stats.coreY, localScanZ);
+      const scaleMult = this.activeShipId === 'TITAN' ? 1.12 : 1.0;
+      const profile = (0.58 + Math.sin(t * Math.PI) * 0.45) * scaleMult;
+      this.scanRingGroup.scale.set(profile, profile * 0.45, 1);
     }
   }
 
@@ -793,6 +874,7 @@ export class HangarScene {
   _hideAllShipMeshes() {
     if (this.velocityReal) this.velocityReal.visible = false;
     if (this.velocityHolo) this.velocityHolo.visible = false;
+    if (this.titanReal) this.titanReal.visible = false;
     if (this.titanHolo) this.titanHolo.visible = false;
     if (this.phantomHolo) this.phantomHolo.visible = false;
   }
@@ -802,14 +884,14 @@ export class HangarScene {
     this.scanRingGroup.visible = false;
 
     const ringGeo = new THREE.TorusGeometry(4.8, 0.055, 10, 48);
-    const ringMat = new THREE.MeshBasicMaterial({
+    this.scanRingPrimaryMat = new THREE.MeshBasicMaterial({
       color: 0x00e5ff,
       transparent: true,
       opacity: 0.9,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    this.scanRingGroup.add(new THREE.Mesh(ringGeo, ringMat));
+    this.scanRingGroup.add(new THREE.Mesh(ringGeo, this.scanRingPrimaryMat));
 
     const goldRingGeo = new THREE.TorusGeometry(5.05, 0.03, 8, 48);
     const goldRingMat = new THREE.MeshBasicMaterial({
@@ -822,7 +904,7 @@ export class HangarScene {
     this.scanRingGroup.add(new THREE.Mesh(goldRingGeo, goldRingMat));
 
     const discGeo = new THREE.CircleGeometry(4.7, 40);
-    const discMat = new THREE.MeshBasicMaterial({
+    this.scanDiscMat = new THREE.MeshBasicMaterial({
       color: 0x00e5ff,
       transparent: true,
       opacity: 0.08,
@@ -830,7 +912,7 @@ export class HangarScene {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    this.scanRingGroup.add(new THREE.Mesh(discGeo, discMat));
+    this.scanRingGroup.add(new THREE.Mesh(discGeo, this.scanDiscMat));
 
     const sparkCount = 72;
     const sparkPos = new Float32Array(sparkCount * 3);
@@ -856,18 +938,18 @@ export class HangarScene {
 
     this.shipStageGroup.add(this.scanRingGroup);
 
-    // Bright Cyan Plasma Welding Beam from WELDING_ARM_RIG Torch_Tip to active scan seam
+    // Bright Plasma Welding Beam from WELDING_ARM_RIG Torch_Tip to active scan seam
     const beamGeo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(0, 0, 0),
       new THREE.Vector3(0, 1, 0),
     ]);
-    const beamMat = new THREE.LineBasicMaterial({
+    this.weldBeamMat = new THREE.LineBasicMaterial({
       color: 0x5ef4ff,
       transparent: true,
       opacity: 0.95,
       blending: THREE.AdditiveBlending,
     });
-    this.weldBeam = new THREE.Line(beamGeo, beamMat);
+    this.weldBeam = new THREE.Line(beamGeo, this.weldBeamMat);
     this.weldBeam.visible = false;
     this.group.add(this.weldBeam);
   }

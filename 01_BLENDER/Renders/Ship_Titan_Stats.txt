@@ -1,0 +1,32 @@
+MESH | Body_Hull | tris=1448 | verts=2812 | mats=8
+MESH | Canopy_Glass | tris=152 | verts=302 | mats=3
+MESH | Engine_L | tris=318 | verts=544 | mats=7
+MESH | Engine_Main | tris=264 | verts=414 | mats=5
+MESH | Engine_R | tris=318 | verts=544 | mats=7
+MESH | Landing_Gear | tris=648 | verts=1014 | mats=6
+EMPTY | FX_Core | loc=(0.000, 1.650, 0.000)
+EMPTY | FX_Thruster_L | loc=(-2.150, 1.720, 6.500)
+EMPTY | FX_Thruster_Main | loc=(0.000, 1.780, 6.680)
+EMPTY | FX_Thruster_R | loc=(2.150, 1.720, 6.500)
+EMPTY | Muzzle_Missile_L | loc=(-4.550, 1.760, -1.480)
+EMPTY | Muzzle_Missile_R | loc=(4.550, 1.760, -1.480)
+EMPTY | Muzzle_Primary_L | loc=(-2.950, 1.260, -4.580)
+EMPTY | Muzzle_Primary_R | loc=(2.950, 1.260, -4.580)
+TOTAL_TRIS: 3148
+TOTAL_VERTS: 5630
+TOTAL_MATERIALS: 10
+DIMS_X_Y_Z: 11.179m x 3.873m x 12.875m
+BOUNDS_X: [-5.589, 5.589]
+BOUNDS_Y: [0.000, 3.873]
+BOUNDS_Z: [-6.225, 6.650]
+GLB_SIZE_KB: 173.77 KB
+GLB_SIZE_BYTES: 177944
+BLEND_SIZE_KB: 127.58 KB
+BLEND_SIZE_BYTES: 130637
+BUDGET_CHECK (PLAYER): PASS (3148 / 3500 tris)
+AUDIT_STATUS: OK
+FACING_AXIS_BLENDER: +Y Forward / +Z Up / -X Left / +X Right (Matches Ship_Velocity.glb)
+FACING_AXIS_GLTF: -Z Forward / +Y Up / -X Left / +X Right (Matches Ship_Velocity.glb)
+WHEEL_BASE_GROUND_LINE: Y=0.000m (glTF) / Z=0.000m (Blender)
+LANDING_GEAR_OBJECT: Landing_Gear (Separate Mesh & Collection, supports hideLandingGear: true)
+SCALE_VS_SHIP_VELOCITY: Width 1.15x (11.179m vs 9.710m) | Height 1.21x (3.873m vs 3.212m) | Length 1.11x (12.875m vs 11.600m)
