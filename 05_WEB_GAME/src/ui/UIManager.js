@@ -1,0 +1,694 @@
+/**
+ * UIManager.js
+ * Mockup-faithful Sci-Fi HUD Overlay for PROJECT NOVA (Milestone 1):
+ * - Title Screen: Chamfered PROJECT NOVA logo frame, glowing START dock,
+ *   corner [SETTINGS], [AUDIO], [CREDITS], PRESS START TO LAUNCH & PILOT ID.
+ * - Hangar Screen: Top bar with BACK + 2,450 Coins + 50 NOVA CHIPS + Settings,
+ *   live 3D-projected ship SVG callout lines, bottom-left 3 ship cards with icons,
+ *   bottom-center 28-segment Nano-Assembly LED bar, and bottom-right gold-cyan CONFIRM & LAUNCH.
+ */
+
+import { SCREENS, SHIP_CLASSES } from '../core/GameState.js';
+
+const SEGMENT_COUNT = 28;
+
+const SHIP_SVGS = {
+  VELOCITY: `
+    <svg viewBox="0 0 80 54" width="64" height="44" fill="none">
+      <path d="M40 4 L47 22 L72 36 L68 42 L48 36 L45 48 L40 44 L35 48 L32 36 L12 42 L8 36 L33 22 Z" fill="#2a78c8" stroke="#78efff" stroke-width="1.6"/>
+      <path d="M40 8 L44 24 L40 34 L36 24 Z" fill="#d8eeff"/>
+      <path d="M37 18 L43 18 L42 26 L38 26 Z" fill="#103654" stroke="#62ecff" stroke-width="1"/>
+    </svg>
+  `,
+  TITAN: `
+    <svg viewBox="0 0 80 54" width="64" height="44" fill="none">
+      <path d="M26 7 L34 14 L46 14 L54 7 L60 22 L70 30 L64 44 L50 42 L48 48 L32 48 L30 42 L16 44 L10 30 L20 22 Z" fill="#6b3438" stroke="#ff7a6b" stroke-width="1.6"/>
+      <rect x="34" y="18" width="12" height="16" rx="2" fill="#291418" stroke="#ff9a76" stroke-width="1.2"/>
+      <path d="M22 14 L28 14 L28 36 L22 36 Z M52 14 L58 14 L58 36 L52 36 Z" fill="#a8433b" opacity="0.85"/>
+    </svg>
+  `,
+  PHANTOM: `
+    <svg viewBox="0 0 80 54" width="64" height="44" fill="none">
+      <path d="M40 6 L46 20 L62 12 L58 34 L72 42 L50 44 L44 48 L40 42 L36 48 L30 44 L8 42 L22 34 L18 12 L34 20 Z" fill="#3a2452" stroke="#d07cff" stroke-width="1.6"/>
+      <path d="M40 12 L44 26 L40 34 L36 26 Z" fill="#231236" stroke="#e9a8ff" stroke-width="1.1"/>
+    </svg>
+  `,
+};
+
+export class UIManager {
+  constructor(container, gameState, callbacks = {}) {
+    this.container = container;
+    this.gameState = gameState;
+    this.callbacks = callbacks;
+    this.audio = callbacks.audio || null;
+
+    this.els = {};
+    this._toastTimer = null;
+
+    this._renderDOM();
+    this._bindEvents();
+    this._subscribeState();
+    this._syncAudioUI();
+    this._syncUI();
+  }
+
+  hideLoader() {
+    if (this.els.loader) this.els.loader.classList.add('hidden');
+  }
+
+  openInfoModal(title, bodyHTML) {
+    this._openModal(title, bodyHTML);
+  }
+
+  showHoverTooltip(label, sublabel, accentHex, clientX, clientY) {
+    if (!this.els.raycastTooltip) return;
+    this.els.raycastTooltipTitle.textContent = label;
+    this.els.raycastTooltipSub.textContent = sublabel;
+    this.els.raycastTooltip.style.setProperty('--tip-accent', accentHex || '#00e5ff');
+
+    const pad = 18;
+    const tipW = 290;
+    const tipH = 64;
+    const left = Math.min(window.innerWidth - tipW - 14, clientX + pad);
+    const top = Math.max(76, Math.min(window.innerHeight - tipH - 110, clientY - 14));
+    this.els.raycastTooltip.style.left = `${left}px`;
+    this.els.raycastTooltip.style.top = `${top}px`;
+    this.els.raycastTooltip.classList.add('visible');
+  }
+
+  hideHoverTooltip() {
+    if (this.els.raycastTooltip) {
+      this.els.raycastTooltip.classList.remove('visible');
+    }
+  }
+
+  /**
+   * Controls the smooth cyan-white Energy Portal warp flash when transitioning
+   * from the Hexagonal Portal tunnel into HangarScene.
+   */
+  setPortalFlash(opacity) {
+    if (!this.els.portalFlash) return;
+    const clamped = Math.max(0, Math.min(1, opacity));
+    this.els.portalFlash.style.opacity = clamped.toFixed(3);
+  }
+
+  /**
+   * Updates the 3 SVG leader lines & callout labels to track live projected 3D ship anchors.
+   */
+  updateCalloutPositions(points) {
+    if (!this.els.calloutLayer || !points) return;
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const clampX = (v, min, max) => Math.max(min, Math.min(max, v));
+    const clampY = (v, min, max) => Math.max(min, Math.min(max, v));
+
+    // 1. Upper-Left: NANO-ASSEMBLY / HULL STATUS
+    const p1 = points.assembly;
+    const p1x = clampX(p1.x, w * 0.25, w * 0.65);
+    const p1y = clampY(p1.y, h * 0.22, h * 0.62);
+    const l1x = clampX(p1x - 105, 145, w * 0.42);
+    const l1y = clampY(p1y - 68, 108, h * 0.45);
+    this._setPolyline(this.els.lineAssembly, this.els.dotAssembly, p1x, p1y, l1x + 18, l1y, l1x, l1y);
+    this.els.labelAssembly.style.left = `${l1x - 8}px`;
+    this.els.labelAssembly.style.top = `${l1y}px`;
+
+    // 2. Upper-Right: CRAFT CLASS & LEVEL
+    const p2 = points.craft;
+    const p2x = clampX(p2.x, w * 0.35, w * 0.72);
+    const p2y = clampY(p2.y, h * 0.20, h * 0.56);
+    const l2x = clampX(p2x + 76, w * 0.50, w - 190);
+    const l2y = clampY(p2y - 72, 108, h * 0.42);
+    this._setPolyline(this.els.lineCraft, this.els.dotCraft, p2x, p2y, l2x - 18, l2y, l2x, l2y);
+    this.els.labelCraft.style.left = `${l2x + 8}px`;
+    this.els.labelCraft.style.top = `${l2y}px`;
+
+    // 3. Lower-Center: SYSTEM CALIBRATION / STATUS
+    const p3 = points.system;
+    const p3x = clampX(p3.x, w * 0.25, w * 0.68);
+    const p3y = clampY(p3.y, h * 0.44, h * 0.72);
+    const l3x = clampX(p3x + 68, w * 0.40, w - 230);
+    const l3y = clampY(p3y + 52, h * 0.56, h - 150);
+    this._setPolyline(this.els.lineSystem, this.els.dotSystem, p3x, p3y, l3x - 18, l3y, l3x, l3y);
+    this.els.labelSystem.style.left = `${l3x + 8}px`;
+    this.els.labelSystem.style.top = `${l3y}px`;
+  }
+
+  _setPolyline(poly, dot, x1, y1, x2, y2, x3, y3) {
+    if (!poly || !dot) return;
+    poly.setAttribute('points', `${x1},${y1} ${x2},${y2} ${x3},${y3}`);
+    dot.setAttribute('cx', x1);
+    dot.setAttribute('cy', y1);
+  }
+
+  _renderDOM() {
+    const ticksHTML = Array.from({ length: SEGMENT_COUNT }, (_, i) => `<span class="seg-tick" data-idx="${i}"></span>`).join('');
+
+    this.container.innerHTML = `
+      <!-- Initial Asset Loader Veil -->
+      <div class="loading-veil" id="loading-veil">
+        <div class="loading-title">PROJECT NOVA</div>
+        <div class="loading-sub">INITIALIZING HOLOGRAM CORE &amp; HANGAR SYSTEMS...</div>
+      </div>
+
+      <!-- =================================================================
+           1. TITLE SCREEN LAYER (Mockup-Faithful)
+           ================================================================= -->
+      <section class="screen-layer active" id="layer-title">
+        <header class="title-top-bar">
+          <div class="title-corner-tag">
+            <div class="corner-bevel-box">PRESS START TO LAUNCH</div>
+            <div class="corner-hatch"></div>
+          </div>
+
+          <div class="title-top-right">
+            <button class="corner-action-btn" id="btn-title-settings" type="button">
+              <span>[ &#9881; SETTINGS ]</span>
+            </button>
+            <span class="version-pill">V1.0</span>
+          </div>
+        </header>
+
+        <div class="title-logo-wrapper">
+          <div class="title-logo-frame">
+            <!-- Chamfered Sci-Fi Bracket Wings + Circuit Traces -->
+            <svg class="logo-bracket-svg" viewBox="0 0 760 190" preserveAspectRatio="none" fill="none">
+              <!-- Left chamfered wing -->
+              <path d="M180 28 L120 28 L92 56 L92 126 L124 158 L205 158" stroke="#6cc8eb" stroke-width="2.2" opacity="0.82"/>
+              <path d="M120 28 L108 40 M92 84 L38 84 L22 72 M92 100 L52 100 L38 112" stroke="#2ae2ff" stroke-width="1.4" opacity="0.72"/>
+              <circle cx="20" cy="71" r="2.8" fill="#2ae2ff"/>
+              <circle cx="36" cy="113" r="2.5" fill="#2ae2ff"/>
+              <!-- Right chamfered wing -->
+              <path d="M580 28 L640 28 L668 56 L668 126 L636 158 L555 158" stroke="#6cc8eb" stroke-width="2.2" opacity="0.82"/>
+              <path d="M640 28 L652 40 M668 84 L722 84 L738 72 M668 100 L708 100 L722 112" stroke="#2ae2ff" stroke-width="1.4" opacity="0.72"/>
+              <circle cx="740" cy="71" r="2.8" fill="#2ae2ff"/>
+              <circle cx="724" cy="113" r="2.5" fill="#2ae2ff"/>
+            </svg>
+            <div class="logo-lens-flare"></div>
+            <div class="logo-project">PROJECT</div>
+            <div class="logo-nova">NOVA</div>
+            <div class="logo-subtitle">TACTICAL SPACE ARCADE &bull; V1.0</div>
+          </div>
+        </div>
+
+        <footer class="title-bottom-bar">
+          <div class="title-bottom-left">
+            <button class="corner-action-btn" id="btn-audio" type="button">
+              <span id="audio-btn-text">&#128266; [ AUDIO: ON ]</span>
+            </button>
+            <button class="corner-action-btn" id="btn-credits" type="button">
+              <span>&#128196; [ CREDITS ]</span>
+            </button>
+          </div>
+
+          <div class="start-dock">
+            <svg class="start-circuit-wing" viewBox="0 0 100 44" fill="none">
+              <path d="M98 16 L60 16 L46 6 L16 6 M98 28 L52 28 L38 38 L8 38" stroke="#39d8ff" stroke-width="1.5" opacity="0.8"/>
+              <circle cx="14" cy="6" r="2.6" fill="#39d8ff"/>
+              <circle cx="6" cy="38" r="2.6" fill="#f0b840"/>
+            </svg>
+
+            <button class="btn-start-frame" id="btn-start" type="button">
+              <span class="btn-start-label">START</span>
+              <span class="btn-start-sub">[ TOUCH TO START / แตะเพื่อเริ่มต้น ]</span>
+            </button>
+
+            <svg class="start-circuit-wing" viewBox="0 0 100 44" fill="none">
+              <path d="M2 16 L40 16 L54 6 L84 6 M2 28 L48 28 L62 38 L92 38" stroke="#39d8ff" stroke-width="1.5" opacity="0.8"/>
+              <circle cx="86" cy="6" r="2.6" fill="#39d8ff"/>
+              <circle cx="94" cy="38" r="2.6" fill="#f0b840"/>
+            </svg>
+          </div>
+
+          <div class="title-bottom-right">
+            <div>PILOT ID: NOVA-01</div>
+            <div>&copy; 2026 PROJECT NOVA TEAM</div>
+          </div>
+        </footer>
+      </section>
+
+      <!-- =================================================================
+           2. FLY-THROUGH TRANSITION LAYER
+           ================================================================= -->
+      <section class="screen-layer flythrough-hud" id="layer-flythrough">
+        <div class="flythrough-pill">
+          <span class="flythrough-chevrons">&gt;&gt;&gt;</span>
+          <span>AUTOPILOT ENGAGED // ENTERING HANGAR BAY 01</span>
+          <span class="flythrough-chevrons">&lt;&lt;&lt;</span>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           3. HANGAR / ASSEMBLING / READY LAYER (Mockup-Faithful)
+           ================================================================= -->
+      <section class="screen-layer" id="layer-hangar">
+        <!-- Live 3D-Projected Ship Callout Leader Lines -->
+        <div class="callout-overlay" id="callout-overlay">
+          <svg class="callout-svg" id="callout-svg">
+            <polyline id="line-assembly" fill="none" stroke="#45e8ff" stroke-width="1.4" opacity="0.85"/>
+            <circle id="dot-assembly" r="3.6" fill="#6ef6ff"/>
+
+            <polyline id="line-craft" fill="none" stroke="#45e8ff" stroke-width="1.4" opacity="0.85"/>
+            <circle id="dot-craft" r="3.6" fill="#6ef6ff"/>
+
+            <polyline id="line-system" fill="none" stroke="#45e8ff" stroke-width="1.4" opacity="0.85"/>
+            <circle id="dot-system" r="3.6" fill="#6ef6ff"/>
+          </svg>
+
+          <div class="callout-label align-right" id="label-assembly">
+            <div class="callout-title" id="co-asm-title">HOLOGRAM STANDBY</div>
+            <div class="callout-sub" id="co-asm-sub">AWAITING CLASS SELECTION</div>
+          </div>
+
+          <div class="callout-label" id="label-craft">
+            <div class="callout-title" id="co-craft-title">VELOCITY &bull; LV. 1</div>
+            <div class="callout-mini-bar"><div class="callout-mini-bar-fill" id="co-craft-bar"></div></div>
+          </div>
+
+          <div class="callout-label" id="label-system">
+            <div class="callout-sub" id="co-sys-line1">&bull; SYSTEM STANDBY</div>
+            <div class="callout-sub" id="co-sys-line2">&bull; DRAG TO INSPECT FRAME</div>
+          </div>
+        </div>
+
+        <!-- Top Header Bar -->
+        <header class="hangar-top-bar">
+          <div class="hangar-top-left">
+            <button class="btn-back" id="btn-back" type="button">
+              <span>&lsaquo;</span>
+              <span>BACK</span>
+            </button>
+            <div class="hangar-brand">
+              <div class="hangar-brand-main">PROJECT NOVA</div>
+              <div class="hangar-brand-sub">HANGAR &bull; SHIP ASSEMBLY &bull; ประกอบร่างยาน</div>
+            </div>
+          </div>
+
+          <div class="hangar-top-right">
+            <div class="currency-pill gold" title="Nova Credits">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <circle cx="12" cy="12" r="9.5" fill="#f0b840" stroke="#ffe599" stroke-width="1.6"/>
+                <circle cx="12" cy="12" r="6" stroke="#8a5a08" stroke-width="1.4"/>
+                <path d="M12 8.2 V15.8 M10 10.2 H13.8 M10 13.8 H13.8" stroke="#664003" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              <span>2,450</span>
+            </div>
+
+            <div class="currency-pill chips" title="Nova Chips">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <rect x="6" y="6" width="12" height="12" rx="2" fill="#0d3c5c" stroke="#3ae8ff" stroke-width="1.6"/>
+                <rect x="9.5" y="9.5" width="5" height="5" fill="#3ae8ff"/>
+                <path d="M9 3 V6 M15 3 V6 M9 18 V21 M15 18 V21 M3 9 H6 M3 15 H6 M18 9 H21 M18 15 H21" stroke="#3ae8ff" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              <span>50 NOVA CHIPS</span>
+            </div>
+
+            <button class="icon-square-btn" id="btn-hangar-settings" type="button" title="Settings">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="3.2"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- Locked Blueprint Floating Status Banner -->
+        <div class="locked-floating-badge" id="locked-floating-badge">
+          <span class="locked-badge-title">&#128274; BLUEPRINT LOCKED</span>
+          <span class="locked-badge-sub" id="locked-badge-sub">CLASS 02 TITAN &bull; HOLOGRAPHIC PREVIEW</span>
+        </div>
+
+        <!-- Bottom 3-Zone Command Dock -->
+        <footer class="hangar-bottom-bar">
+          <!-- Bottom-Left: 3 Ship Class Selector Cards -->
+          <div class="ship-cards-row">
+            ${Object.values(SHIP_CLASSES)
+              .map(
+                (ship) => `
+              <button class="ship-card" type="button" data-ship="${ship.id}">
+                ${ship.unlocked ? '' : '<span class="ship-card-lock">&#128274;</span>'}
+                <div class="ship-card-icon">${SHIP_SVGS[ship.id]}</div>
+                <div class="ship-card-name">[ ${ship.name} ]</div>
+                <div class="ship-card-status" id="card-status-${ship.id}">
+                  ${ship.unlocked ? '&bull; ONLINE' : '&bull; LOCKED'}
+                </div>
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+
+          <!-- Bottom-Center: Segmented Nano-Assembly Progress Bar -->
+          <div class="assembly-dock-center">
+            <div class="segmented-bar-shell">
+              <div class="segmented-ticks" id="segmented-ticks">${ticksHTML}</div>
+              <div class="segmented-caption" id="segmented-caption">
+                SELECT [ VELOCITY ] TO INITIATE NANO-ASSEMBLY
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom-Right: Gold-Cyan Chamfered CONFIRM & LAUNCH -->
+          <button class="btn-confirm-launch" id="btn-launch" type="button" disabled>
+            CONFIRM &amp; LAUNCH &bull; ยืนยันยาน
+          </button>
+        </footer>
+
+        <div class="launch-toast" id="launch-toast">
+          <div class="launch-toast-title">VELOCITY CONFIRMED // LAUNCH SEQUENCE ARMED</div>
+          <div class="launch-toast-sub">MILESTONE 1 SYSTEMS VERIFIED &mdash; READY FOR STAGE 1 SORTIE</div>
+        </div>
+
+        <!-- 3D Raycaster Interactive Hover Tooltip -->
+        <div class="raycast-tooltip" id="raycast-tooltip">
+          <div class="raycast-tooltip-title" id="raycast-tooltip-title">TARGET</div>
+          <div class="raycast-tooltip-sub" id="raycast-tooltip-sub">CLICK TO INSPECT</div>
+        </div>
+      </section>
+
+      <!-- Energy Portal Warp Flash Veil (Hex Portal -> Hangar transition) -->
+      <div class="portal-flash-veil" id="portal-flash-veil"></div>
+
+      <!-- Lightweight Sci-Fi Modal (Settings / Credits) -->
+      <div class="nova-modal-backdrop" id="nova-modal-backdrop">
+        <div class="nova-modal">
+          <div class="nova-modal-head">
+            <div class="nova-modal-title" id="nova-modal-title">SETTINGS</div>
+            <button class="nova-modal-close" id="nova-modal-close" type="button">CLOSE [X]</button>
+          </div>
+          <div class="nova-modal-body" id="nova-modal-body"></div>
+        </div>
+      </div>
+    `;
+
+    this.els = {
+      loader: this.container.querySelector('#loading-veil'),
+      layerTitle: this.container.querySelector('#layer-title'),
+      layerFlythrough: this.container.querySelector('#layer-flythrough'),
+      layerHangar: this.container.querySelector('#layer-hangar'),
+      btnStart: this.container.querySelector('#btn-start'),
+      btnBack: this.container.querySelector('#btn-back'),
+      btnLaunch: this.container.querySelector('#btn-launch'),
+      btnTitleSettings: this.container.querySelector('#btn-title-settings'),
+      btnHangarSettings: this.container.querySelector('#btn-hangar-settings'),
+      btnAudio: this.container.querySelector('#btn-audio'),
+      audioBtnText: this.container.querySelector('#audio-btn-text'),
+      btnCredits: this.container.querySelector('#btn-credits'),
+      calloutLayer: this.container.querySelector('#callout-overlay'),
+      lineAssembly: this.container.querySelector('#line-assembly'),
+      dotAssembly: this.container.querySelector('#dot-assembly'),
+      lineCraft: this.container.querySelector('#line-craft'),
+      dotCraft: this.container.querySelector('#dot-craft'),
+      lineSystem: this.container.querySelector('#line-system'),
+      dotSystem: this.container.querySelector('#dot-system'),
+      labelAssembly: this.container.querySelector('#label-assembly'),
+      labelCraft: this.container.querySelector('#label-craft'),
+      labelSystem: this.container.querySelector('#label-system'),
+      coAsmTitle: this.container.querySelector('#co-asm-title'),
+      coAsmSub: this.container.querySelector('#co-asm-sub'),
+      coCraftTitle: this.container.querySelector('#co-craft-title'),
+      coCraftBar: this.container.querySelector('#co-craft-bar'),
+      coSysLine1: this.container.querySelector('#co-sys-line1'),
+      coSysLine2: this.container.querySelector('#co-sys-line2'),
+      lockedBadge: this.container.querySelector('#locked-floating-badge'),
+      lockedBadgeSub: this.container.querySelector('#locked-badge-sub'),
+      segTicks: Array.from(this.container.querySelectorAll('.seg-tick')),
+      segCaption: this.container.querySelector('#segmented-caption'),
+      cardStatusVelocity: this.container.querySelector('#card-status-VELOCITY'),
+      shipCards: Array.from(this.container.querySelectorAll('.ship-card')),
+      launchToast: this.container.querySelector('#launch-toast'),
+      raycastTooltip: this.container.querySelector('#raycast-tooltip'),
+      raycastTooltipTitle: this.container.querySelector('#raycast-tooltip-title'),
+      raycastTooltipSub: this.container.querySelector('#raycast-tooltip-sub'),
+      portalFlash: this.container.querySelector('#portal-flash-veil'),
+      modalBackdrop: this.container.querySelector('#nova-modal-backdrop'),
+      modalTitle: this.container.querySelector('#nova-modal-title'),
+      modalBody: this.container.querySelector('#nova-modal-body'),
+      modalClose: this.container.querySelector('#nova-modal-close'),
+    };
+  }
+
+  _syncAudioUI() {
+    const enabled = this.gameState.audioEnabled;
+    if (this.els.audioBtnText) {
+      this.els.audioBtnText.innerHTML = enabled
+        ? '&#128266; [ AUDIO: ON ]'
+        : '&#128263; [ AUDIO: OFF ]';
+    }
+    const modalAudioBtn = this.container.querySelector('#btn-modal-audio-toggle');
+    if (modalAudioBtn) {
+      modalAudioBtn.textContent = enabled ? 'ENABLED [ CLICK TO MUTE ]' : 'MUTED [ CLICK TO ENABLE ]';
+      modalAudioBtn.style.color = enabled ? '#42ecff' : '#ffb300';
+    }
+  }
+
+  _bindEvents() {
+    // Subtle Sci-Fi hover tick across all interactive HUD controls
+    const hoverSelectors = [
+      '.corner-action-btn',
+      '.btn-start-frame',
+      '.btn-back',
+      '.icon-square-btn',
+      '.ship-card',
+      '.btn-confirm-launch',
+      '.nova-modal-close',
+    ].join(', ');
+    for (const el of this.container.querySelectorAll(hoverSelectors)) {
+      el.addEventListener('pointerenter', () => {
+        if (!el.disabled && this.audio) this.audio.playHover();
+      });
+    }
+
+    this.els.btnStart.addEventListener('click', () => {
+      if (this.callbacks.onStart) this.callbacks.onStart();
+    });
+
+    this.els.btnBack.addEventListener('click', () => {
+      if (this.audio) this.audio.playClick();
+      if (this.callbacks.onBack) this.callbacks.onBack();
+    });
+
+    this.els.btnLaunch.addEventListener('click', () => {
+      this.gameState.confirmLaunch();
+    });
+
+    for (const card of this.els.shipCards) {
+      card.addEventListener('click', () => {
+        const shipMeta = SHIP_CLASSES[card.dataset.ship];
+        if (this.audio) {
+          if (shipMeta && shipMeta.unlocked) this.audio.playClick();
+          else this.audio.playLockedBeep();
+        }
+        if (this.callbacks.onSelectShip) {
+          this.callbacks.onSelectShip(card.dataset.ship);
+        }
+      });
+    }
+
+    // Corner utility buttons (Settings, Audio toggle, Credits)
+    const openSettings = () => {
+      if (this.audio) this.audio.playHologramOpen('cyan');
+      const enabled = this.gameState.audioEnabled;
+      this._openModal(
+        'SYSTEM SETTINGS // V1.2',
+        `
+          <div class="modal-row"><span>GRAPHICS QUALITY</span><strong style="color:#42ecff;">HIGH (3D WEBGL + BLOOM)</strong></div>
+          <div class="modal-row">
+            <span>MASTER AUDIO</span>
+            <button id="btn-modal-audio-toggle" class="corner-action-btn" type="button" style="color:${enabled ? '#42ecff' : '#ffb300'};">
+              ${enabled ? 'ENABLED [ CLICK TO MUTE ]' : 'MUTED [ CLICK TO ENABLE ]'}
+            </button>
+          </div>
+          <div class="modal-row"><span>CAMERA CONTROLS</span><span>ORBIT DRAG &amp; SCROLL ZOOM + 3D CLICK</span></div>
+          <div class="modal-row"><span>BUILD MILESTONE</span><span>MILESTONE 2 // 3D HANGAR BAY 01</span></div>
+        `
+      );
+      const toggleBtn = this.container.querySelector('#btn-modal-audio-toggle');
+      if (toggleBtn) {
+        toggleBtn.addEventListener('click', () => {
+          const next = this.gameState.toggleAudio();
+          if (next && this.audio) this.audio.playClick();
+        });
+      }
+    };
+
+    this.els.btnTitleSettings.addEventListener('click', openSettings);
+    this.els.btnHangarSettings.addEventListener('click', openSettings);
+
+    this.els.btnAudio.addEventListener('click', () => {
+      const next = this.gameState.toggleAudio();
+      if (next && this.audio) {
+        this.audio.unlock();
+        this.audio.playClick();
+      }
+    });
+
+    this.els.btnCredits.addEventListener('click', () => {
+      if (this.audio) this.audio.playHologramOpen('cyan');
+      this._openModal(
+        'PROJECT NOVA // CREDITS',
+        `
+          <div class="modal-row"><span>UNIVERSE &amp; DESIGN</span><strong>PROJECT NOVA TEAM</strong></div>
+          <div class="modal-row"><span>3D ENGINE</span><strong style="color:#42ecff;">THREE.JS + VITE + BLENDER 5.3</strong></div>
+          <div class="modal-row"><span>3D ASSETS</span><span>HANGAR_BAY + HANGAR_PROPS + VELOCITY V2</span></div>
+          <div class="modal-row"><span>VERSION</span><strong style="color:#ffe28a;">V1.2 &bull; &copy; 2026</strong></div>
+        `
+      );
+    });
+
+    this.els.modalClose.addEventListener('click', () => {
+      if (this.audio) this.audio.playClick();
+      this._closeModal();
+    });
+    this.els.modalBackdrop.addEventListener('click', (e) => {
+      if (e.target === this.els.modalBackdrop) {
+        if (this.audio) this.audio.playClick();
+        this._closeModal();
+      }
+    });
+  }
+
+  _openModal(title, bodyHTML) {
+    this.els.modalTitle.textContent = title;
+    this.els.modalBody.innerHTML = bodyHTML;
+    this.els.modalBackdrop.classList.add('open');
+  }
+
+  _closeModal() {
+    this.els.modalBackdrop.classList.remove('open');
+  }
+
+  _subscribeState() {
+    this.gameState.on('screenChange', () => this._syncUI());
+    this.gameState.on('shipSelected', () => this._syncUI());
+    this.gameState.on('assemblyProgress', ({ progress }) => this._updateAssemblyVisuals(progress));
+    this.gameState.on('launchConfirmed', () => this._showLaunchToast());
+    this.gameState.on('audioChange', () => this._syncAudioUI());
+    this.gameState.on('resetToTitle', () => {
+      this._hideLaunchToast();
+      this._closeModal();
+      this._syncUI();
+    });
+  }
+
+  _syncUI() {
+    const { screen, selectedShip, assemblyProgress } = this.gameState;
+
+    this.els.layerTitle.classList.toggle('active', screen === SCREENS.TITLE);
+    this.els.layerFlythrough.classList.toggle('active', screen === SCREENS.FLY_THROUGH);
+    this.els.layerHangar.classList.toggle(
+      'active',
+      screen === SCREENS.HANGAR || screen === SCREENS.ASSEMBLING || screen === SCREENS.READY
+    );
+
+    for (const card of this.els.shipCards) {
+      card.classList.toggle('selected', card.dataset.ship === selectedShip);
+    }
+
+    if (!selectedShip) {
+      // Standby in Hangar
+      this.els.lockedBadge.className = 'locked-floating-badge';
+      this.els.btnLaunch.disabled = true;
+      this.els.cardStatusVelocity.textContent = '• STANDBY';
+
+      this.els.coAsmTitle.textContent = 'HOLOGRAM STANDBY';
+      this.els.coAsmSub.textContent = 'SELECT CLASS BELOW';
+      this.els.coCraftTitle.textContent = 'VELOCITY • LV. 1';
+      this.els.coCraftBar.style.width = '30%';
+      this.els.coCraftBar.style.background = '#2ae2ff';
+      this.els.coSysLine1.textContent = '• HANGAR BAY 01 ONLINE';
+      this.els.coSysLine2.textContent = '• CLICK [VELOCITY] TO ASSEMBLE';
+
+      this._paintSegments(0, 'standby');
+      this.els.segCaption.textContent = 'SELECT [ VELOCITY ] TO INITIATE NANO-ASSEMBLY';
+      return;
+    }
+
+    const meta = SHIP_CLASSES[selectedShip];
+
+    if (meta.unlocked) {
+      this.els.lockedBadge.className = 'locked-floating-badge';
+      this.els.coCraftTitle.textContent = 'VELOCITY • LV. 1';
+      this.els.coCraftBar.style.background = '#2ae2ff';
+      this._updateAssemblyVisuals(assemblyProgress);
+      this.els.btnLaunch.disabled = screen !== SCREENS.READY;
+    } else {
+      // TITAN or PHANTOM Locked Preview
+      const isPhantom = selectedShip === 'PHANTOM';
+      this.els.lockedBadge.className = `locked-floating-badge visible ${isPhantom ? 'phantom' : ''}`;
+      this.els.lockedBadgeSub.textContent = `${meta.code} ${meta.name} • ${meta.role}`;
+      this.els.btnLaunch.disabled = true;
+      this.els.cardStatusVelocity.textContent = '• ONLINE';
+
+      this.els.coAsmTitle.textContent = 'BLUEPRINT LOCKED';
+      this.els.coAsmSub.textContent = isPhantom ? 'STEALTH PROTOTYPE' : 'HEAVY ARMOR PROTOTYPE';
+      this.els.coCraftTitle.textContent = `${meta.name} • ${meta.code}`;
+      this.els.coCraftBar.style.width = '100%';
+      this.els.coCraftBar.style.background = meta.accentHex;
+      this.els.coSysLine1.textContent = `• ROLE: ${meta.role}`;
+      this.els.coSysLine2.textContent = '• FABRICATION LOCKED';
+
+      this._paintSegments(0, isPhantom ? 'locked-purple' : 'locked-red');
+      this.els.segCaption.textContent = `LOCKED • ${meta.name} BLUEPRINT PREVIEW (${meta.role})`;
+    }
+  }
+
+  _updateAssemblyVisuals(progress) {
+    const pct = Math.round(progress);
+    this._paintSegments(progress, 'velocity');
+
+    if (pct >= 100) {
+      this.els.cardStatusVelocity.textContent = '• READY 100%';
+      this.els.coAsmTitle.textContent = 'NANO-ASSEMBLY COMPLETE';
+      this.els.coAsmSub.textContent = 'HULL INTEGRITY: 100%';
+      this.els.coCraftBar.style.width = '100%';
+      this.els.coSysLine1.textContent = '• THRUSTERS IGNITED';
+      this.els.coSysLine2.textContent = '• FLIGHT SYSTEMS ONLINE';
+      this.els.segCaption.textContent = '100% • VELOCITY ASSEMBLED & READY TO LAUNCH';
+    } else {
+      this.els.cardStatusVelocity.textContent = `• ASSEMBLING ${pct}%`;
+      this.els.coAsmTitle.textContent = 'NANO-ASSEMBLY';
+      this.els.coAsmSub.textContent = `IN PROGRESS: ${pct}%`;
+      this.els.coCraftBar.style.width = `${Math.max(12, pct)}%`;
+
+      if (pct >= 75) {
+        this.els.coSysLine1.textContent = '• IGNITING PLASMA THRUSTERS';
+        this.els.coSysLine2.textContent = '• FINAL WELDING SEAL...';
+      } else if (pct >= 40) {
+        this.els.coSysLine1.textContent = '• SYSTEM CALIBRATION';
+        this.els.coSysLine2.textContent = '• ARMOR ENGAGING...';
+      } else {
+        this.els.coSysLine1.textContent = '• SCANNING WIREFRAME';
+        this.els.coSysLine2.textContent = '• SYNTHESIZING HULL ALLOY...';
+      }
+      this.els.segCaption.textContent = `${pct}% • ASSEMBLING VELOCITY (SPEED & ASSAULT)`;
+    }
+  }
+
+  _paintSegments(progress, mode) {
+    const litCount = Math.round((progress / 100) * SEGMENT_COUNT);
+    for (let i = 0; i < this.els.segTicks.length; i++) {
+      const el = this.els.segTicks[i];
+      el.className = 'seg-tick';
+      if (mode === 'velocity') {
+        if (i < litCount) {
+          el.classList.add(progress >= 100 && i >= SEGMENT_COUNT - 4 ? 'lit-gold' : 'lit');
+        }
+      } else if (mode === 'locked-red' && i < 6) {
+        el.classList.add('locked-red');
+      } else if (mode === 'locked-purple' && i < 6) {
+        el.classList.add('locked-purple');
+      }
+    }
+  }
+
+  _showLaunchToast() {
+    this.els.launchToast.classList.add('visible');
+    if (this._toastTimer) clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => this._hideLaunchToast(), 4500);
+  }
+
+  _hideLaunchToast() {
+    this.els.launchToast.classList.remove('visible');
+  }
+}

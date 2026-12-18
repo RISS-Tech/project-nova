@@ -1,0 +1,702 @@
+/**
+ * AssetLoader.js
+ * Preloads & instantiates all PROJECT NOVA 3D .glb assets:
+ *  - ./assets/models/environment/Hangar_Bay.glb
+ *  - ./assets/models/environment/Hangar_Props.glb (independent SkinnedMesh rigs via SkeletonUtils)
+ *  - ./assets/models/ships/Ship_Velocity.glb (Hybrid v2 with Landing_Gear & Wheel Base Y=0)
+ * Plus glowing holographic wireframe models for VELOCITY, TITAN, and PHANTOM.
+ */
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+
+/**
+ * Exact dimensions & attachment coordinates calibrated from Ship_Velocity_Stats.txt (Hybrid v2):
+ * - Width (X): 9.710m [-4.855, +4.855]
+ * - Height (Y in glTF / Z in Blender): 3.212m [0.000, +3.212] (Wheel Base Ground Line Y = 0)
+ * - Length (Z in glTF / -Y in Blender): 11.600m [-5.800, +5.800]
+ * - Nose points along -Z; Thrusters exhaust along +Z
+ */
+export const SHIP_VELOCITY_STATS = Object.freeze({
+  width: 9.710,
+  height: 3.212,
+  length: 11.600,
+  boundsX: [-4.855, 4.855],
+  boundsY: [0.000, 3.212],
+  boundsZ: [-5.800, 5.800],
+  coreY: 1.450,
+  noseZ: -5.800,
+  tailZ: 5.800,
+  thrusterLeft: new THREE.Vector3(-1.380, 1.530, 5.820),
+  thrusterRight: new THREE.Vector3(1.380, 1.530, 5.820),
+  muzzleLeft: new THREE.Vector3(-2.360, 1.090, -2.420),
+  muzzleRight: new THREE.Vector3(2.360, 1.090, -2.420),
+});
+
+export const ASSET_URLS = Object.freeze({
+  SHIP_VELOCITY: './assets/models/ships/Ship_Velocity.glb',
+  HANGAR_BAY: './assets/models/environment/Hangar_Bay.glb',
+  HANGAR_PROPS: './assets/models/environment/Hangar_Props.glb',
+});
+
+export class AssetLoader {
+  constructor() {
+    this.gltfLoader = new GLTFLoader();
+    this.cache = new Map();
+  }
+
+  loadGLB(url) {
+    if (this.cache.has(url)) {
+      return Promise.resolve(this.cache.get(url));
+    }
+    return new Promise((resolve, reject) => {
+      this.gltfLoader.load(
+        url,
+        (gltf) => {
+          this.cache.set(url, gltf);
+          resolve(gltf);
+        },
+        undefined,
+        (err) => reject(err)
+      );
+    });
+  }
+
+  async preloadCoreAssets() {
+    await Promise.all([
+      this.loadGLB(ASSET_URLS.SHIP_VELOCITY),
+      this.loadGLB(ASSET_URLS.HANGAR_BAY),
+      this.loadGLB(ASSET_URLS.HANGAR_PROPS),
+    ]);
+  }
+
+  /**
+   * Instantiates Hangar_Bay.glb at (0, 0, 0) with calibrated PBR materials,
+   * transparent BAY_WINDOW glass (depthWrite=false) so outer space renders cleanly,
+   * and returns direct references to the 6 named Raycaster mesh objects.
+   */
+  createHangarBayModel() {
+    const gltf = this.cache.get(ASSET_URLS.HANGAR_BAY);
+    if (!gltf) {
+      throw new Error('Hangar_Bay.glb must be preloaded before instantiation.');
+    }
+
+    const bayRoot = gltf.scene.clone(true);
+    bayRoot.name = 'Hangar_Bay_Root';
+    bayRoot.position.set(0, 0, 0);
+
+    const targets = {};
+    const targetNames = [
+      'MAIN_HALL',
+      'LANDING_PAD',
+      'BAY_WINDOW',
+      'TROPHY_STAND',
+      'BANNER_SLOT_01',
+      'BANNER_SLOT_02',
+    ];
+
+    bayRoot.traverse((child) => {
+      if (targetNames.includes(child.name)) {
+        targets[child.name] = child;
+      }
+      if (!child.isMesh) return;
+
+      child.castShadow = false;
+      child.receiveShadow = true;
+
+      const tuneMaterial = (mat) => {
+        const m = mat.clone();
+        if (m.name === 'Mat_Bay_Glass') {
+          m.transparent = true;
+          m.opacity = 0.09;
+          m.depthWrite = false;
+          m.side = THREE.DoubleSide;
+          m.roughness = 0.08;
+          m.metalness = 0.12;
+          m.emissiveIntensity = 0.05;
+          child.renderOrder = 2;
+        } else if (m.name === 'Mat_Holo_Screen') {
+          m.transparent = true;
+          m.opacity = 0.22;
+          m.depthWrite = false;
+          m.side = THREE.DoubleSide;
+          m.emissiveIntensity = 0.62;
+          child.renderOrder = 2;
+        } else if (m.name === 'Mat_Nova_Cyan') {
+          m.emissive = new THREE.Color(0x00e5ff);
+          // Restrained emissive on LANDING_PAD & strips so cyan stays rich without white bloom blowout
+          m.emissiveIntensity = child.name === 'LANDING_PAD' ? 0.88 : 1.02;
+        } else if (m.name === 'Mat_Safety_Amber') {
+          m.emissive = new THREE.Color(0xffb300);
+          m.emissiveIntensity = 1.55;
+        } else {
+          m.envMapIntensity = 0.92;
+        }
+        m.userData.baseEmissiveIntensity = m.emissiveIntensity ?? 0;
+        m.userData.baseEmissiveHex = m.emissive ? m.emissive.getHex() : 0x000000;
+        return m;
+      };
+
+      if (Array.isArray(child.material)) {
+        child.material = child.material.map(tuneMaterial);
+      } else if (child.material) {
+        child.material = tuneMaterial(child.material);
+      }
+    });
+
+    return { root: bayRoot, targets };
+  }
+
+  /**
+   * Instantiates the 2 independent rigged units from Hangar_Props.glb using SkeletonUtils.clone:
+   *  - weldingArm: pivot Group whose local (0,0,0) sits at Swivel Turntable Base bottom center
+   *    Bones: Bone_Base -> Bone_Joint_02 -> Bone_Joint_01 -> Torch_Tip
+   *  - maintDrone: pivot Group whose local (0,0,0) sits at Drone core center (+Z forward)
+   *    Bones: Bone_Drone_Root -> (Claw_Arm_L, Claw_Arm_R)
+   */
+  createHangarPropsUnits() {
+    const gltf = this.cache.get(ASSET_URLS.HANGAR_PROPS);
+    if (!gltf) {
+      throw new Error('Hangar_Props.glb must be preloaded before instantiation.');
+    }
+
+    const tunePropsMaterials = (root) => {
+      root.traverse((child) => {
+        if (!child.isMesh) return;
+        // Prevent animated SkinnedMesh from disappearing when moved away from bind-pose bounds
+        child.frustumCulled = false;
+        child.castShadow = true;
+        child.receiveShadow = true;
+
+        const tune = (mat) => {
+          const m = mat.clone();
+          if (m.name === 'Mat_Nova_Cyan') {
+            m.emissive = new THREE.Color(0x00e5ff);
+            m.emissiveIntensity = 1.2;
+          } else if (m.name === 'Mat_Plasma_Core') {
+            m.emissive = new THREE.Color(0x7af4ff);
+            m.emissiveIntensity = 1.9;
+          } else if (m.name === 'Mat_Safety_Amber') {
+            m.emissive = new THREE.Color(0xffb300);
+            m.emissiveIntensity = 1.15;
+          } else {
+            m.envMapIntensity = 1.02;
+          }
+          return m;
+        };
+
+        if (Array.isArray(child.material)) {
+          child.material = child.material.map(tune);
+        } else if (child.material) {
+          child.material = tune(child.material);
+        }
+      });
+    };
+
+    // --- Unit 1: WELDING_ARM_RIG (independent clone so its skeleton is 100% isolated) ---
+    const armSceneClone = SkeletonUtils.clone(gltf.scene);
+    const droneInArmClone = armSceneClone.getObjectByName('MAINT_DRONE');
+    if (droneInArmClone && droneInArmClone.parent) {
+      droneInArmClone.parent.remove(droneInArmClone);
+    }
+    const armRigNode = armSceneClone.getObjectByName('WELDING_ARM_RIG') || armSceneClone;
+    tunePropsMaterials(armRigNode);
+
+    // Offset +2.0 on X so pivot (0,0,0) sits right on Swivel Turntable Base center (Z=0/Y=0)
+    const weldingArmPivot = new THREE.Group();
+    weldingArmPivot.name = 'WeldingArm_Unit';
+    armRigNode.position.set(2.0, 0.0, 0.0);
+    weldingArmPivot.add(armRigNode);
+
+    const armBones = {
+      base: armRigNode.getObjectByName('Bone_Base'),
+      joint02: armRigNode.getObjectByName('Bone_Joint_02'),
+      joint01: armRigNode.getObjectByName('Bone_Joint_01'),
+      torchTip: armRigNode.getObjectByName('Torch_Tip'),
+    };
+    const armRestQuats = {};
+    for (const [k, b] of Object.entries(armBones)) {
+      if (b) armRestQuats[k] = b.quaternion.clone();
+    }
+
+    // Exact world-tracking anchor mounted on the Torch_Tip bone (0.56m along bone +Y to plasma emitter)
+    const torchTipAnchor = new THREE.Object3D();
+    torchTipAnchor.name = 'Welding_Torch_Tip_Anchor';
+    if (armBones.torchTip) {
+      torchTipAnchor.position.set(0, 0.58, 0);
+      armBones.torchTip.add(torchTipAnchor);
+    } else {
+      torchTipAnchor.position.set(1.84, 1.44, 0);
+      weldingArmPivot.add(torchTipAnchor);
+    }
+
+    // --- Unit 2: MAINT_DRONE (independent clone so its skeleton is 100% isolated) ---
+    const droneSceneClone = SkeletonUtils.clone(gltf.scene);
+    const armInDroneClone = droneSceneClone.getObjectByName('WELDING_ARM_RIG');
+    if (armInDroneClone && armInDroneClone.parent) {
+      armInDroneClone.parent.remove(armInDroneClone);
+    }
+    const droneRigNode = droneSceneClone.getObjectByName('MAINT_DRONE') || droneSceneClone;
+    tunePropsMaterials(droneRigNode);
+
+    // Offset (-2.0, -1.5, 0.0) so pivot (0,0,0) sits right at Bone_Drone_Root core center!
+    const maintDronePivot = new THREE.Group();
+    maintDronePivot.name = 'MaintDrone_Unit';
+    droneRigNode.position.set(-2.0, -1.5, 0.0);
+    maintDronePivot.add(droneRigNode);
+
+    const droneBones = {
+      root: droneRigNode.getObjectByName('Bone_Drone_Root'),
+      clawL: droneRigNode.getObjectByName('Claw_Arm_L'),
+      clawR: droneRigNode.getObjectByName('Claw_Arm_R'),
+    };
+    const droneRestQuats = {};
+    for (const [k, b] of Object.entries(droneBones)) {
+      if (b) droneRestQuats[k] = b.quaternion.clone();
+    }
+
+    return {
+      weldingArm: {
+        pivot: weldingArmPivot,
+        rig: armRigNode,
+        bones: armBones,
+        restQuats: armRestQuats,
+        tipAnchor: torchTipAnchor,
+      },
+      maintDrone: {
+        pivot: maintDronePivot,
+        rig: droneRigNode,
+        bones: droneBones,
+        restQuats: droneRestQuats,
+      },
+    };
+  }
+
+  /**
+   * Builds the real Ship_Velocity.glb (Hybrid v2) with wheel-base origin (0, 0, 0),
+   * Hangar-matched PBR materials, optional Landing_Gear toggle, clipping planes for
+   * Nano-Assembly, and dual thruster FX aligned to FX_Thruster_L & FX_Thruster_R.
+   */
+  createVelocityRealModel({
+    scale = 1.0,
+    clippingPlanes = [],
+    hideLandingGear = false,
+  } = {}) {
+    const gltf = this.cache.get(ASSET_URLS.SHIP_VELOCITY);
+    if (!gltf) {
+      throw new Error('Ship_Velocity.glb must be preloaded before instantiation.');
+    }
+
+    const root = new THREE.Group();
+    root.name = 'Ship_Velocity_Real';
+
+    const modelClone = gltf.scene.clone(true);
+    modelClone.name = 'Ship_Velocity';
+    const clonedMaterials = [];
+    let landingGearMesh = null;
+
+    modelClone.traverse((child) => {
+      if (child.name === 'Landing_Gear') {
+        landingGearMesh = child;
+        if (hideLandingGear) {
+          child.visible = false;
+        }
+      }
+      if (!child.isMesh) return;
+
+      child.castShadow = true;
+      child.receiveShadow = true;
+
+      const upgradeMat = (mat) => {
+        const m = mat.clone();
+        m.clippingPlanes = clippingPlanes;
+        m.clipShadows = true;
+        m.side = THREE.DoubleSide;
+
+        if (m.name === 'Mat_Nova_Cyan' || m.name === 'Mat_Glow_Cyan') {
+          m.color = new THREE.Color(0x00e5ff);
+          m.emissive = new THREE.Color(0x00e5ff);
+          // Controlled emissive keeps cyan wing/bow strips crisp without washing out Brushed Titanium
+          m.emissiveIntensity = 0.95;
+          m.roughness = 0.16;
+          m.metalness = 0.08;
+        } else if (m.name === 'Mat_Safety_Amber') {
+          m.color = new THREE.Color(0xffb300);
+          m.emissive = new THREE.Color(0xffb300);
+          m.emissiveIntensity = 1.35;
+          m.roughness = 0.24;
+          m.metalness = 0.2;
+        } else if (m.name === 'Mat_Canopy_Cyan') {
+          m.color = new THREE.Color(0x164c72);
+          m.emissive = new THREE.Color(0x0096c8);
+          m.emissiveIntensity = 0.35;
+          m.metalness = 0.62;
+          m.roughness = 0.10;
+          m.envMapIntensity = 1.35;
+        } else if (m.name === 'Mat_Brushed_Titanium') {
+          m.color = new THREE.Color(0x8c9ba8);
+          m.metalness = 0.78;
+          m.roughness = 0.26;
+          m.envMapIntensity = 1.2;
+        } else if (m.name === 'Mat_Dark_Steel') {
+          m.color = new THREE.Color(0x1e242e);
+          m.metalness = 0.65;
+          m.roughness = 0.42;
+          m.envMapIntensity = 1.0;
+        } else {
+          m.envMapIntensity = 1.05;
+        }
+
+        m.userData.baseEmissiveIntensity = m.emissiveIntensity ?? 0;
+        m.userData.baseEmissiveHex = m.emissive ? m.emissive.getHex() : 0x000000;
+        clonedMaterials.push(m);
+        return m;
+      };
+
+      if (Array.isArray(child.material)) {
+        child.material = child.material.map(upgradeMat);
+      } else if (child.material) {
+        child.material = upgradeMat(child.material);
+      }
+    });
+
+    root.add(modelClone);
+
+    // Attach twin volumetric thruster plumes at calibrated FX_Thruster_L & R
+    const thrusterFX = this._createThrusterAssembly();
+    root.add(thrusterFX.group);
+
+    root.scale.setScalar(scale);
+    root.userData.materials = clonedMaterials;
+    root.userData.thrusterFX = thrusterFX;
+    root.userData.landingGear = landingGearMesh;
+    root.userData.modelRoot = modelClone;
+
+    return root;
+  }
+
+  /**
+   * Builds a crisp glowing Sci-Fi Hologram Wireframe directly from Ship_Velocity.glb v2.
+   * Supports hideLandingGear (true for flying TitleScene, false for Hangar pad Nano-Assembly)
+   * and centerOnCore (true for flight banking around FX_Core, false to match Y=0 wheel base).
+   */
+  createVelocityHologram({
+    scale = 1.0,
+    color = 0x00e5ff,
+    edgeColor = 0x62f4ff,
+    clippingPlanes = [],
+    hideLandingGear = false,
+    centerOnCore = false,
+  } = {}) {
+    const gltf = this.cache.get(ASSET_URLS.SHIP_VELOCITY);
+    if (!gltf) {
+      throw new Error('Ship_Velocity.glb must be preloaded before creating hologram.');
+    }
+
+    const root = new THREE.Group();
+    root.name = 'Ship_Velocity_Hologram';
+
+    const inner = new THREE.Group();
+    if (centerOnCore) {
+      inner.position.set(0, -SHIP_VELOCITY_STATS.coreY, 0);
+    }
+
+    const materials = this._createHologramMaterials(color, edgeColor, clippingPlanes);
+
+    gltf.scene.traverse((child) => {
+      if (!child.isMesh) return;
+      if (hideLandingGear && child.name === 'Landing_Gear') return;
+
+      const holder = new THREE.Group();
+      holder.name = `${child.name}_Holo`;
+      holder.position.copy(child.position);
+      holder.quaternion.copy(child.quaternion);
+      holder.scale.copy(child.scale);
+
+      holder.add(new THREE.Mesh(child.geometry, materials.fill));
+      holder.add(new THREE.Mesh(child.geometry, materials.wire));
+      holder.add(new THREE.LineSegments(new THREE.EdgesGeometry(child.geometry, 20), materials.edge));
+
+      inner.add(holder);
+    });
+
+    root.add(inner);
+    root.scale.setScalar(scale);
+    root.userData.holoMaterials = materials;
+
+    return root;
+  }
+
+  /**
+   * Procedural heavy-armored crimson hologram blueprint for CLASS 02: TITAN.
+   */
+  createTitanHologram({ scale = 1.0, color = 0xff3038, edgeColor = 0xff6e54 } = {}) {
+    const root = new THREE.Group();
+    root.name = 'Ship_Titan_Hologram';
+
+    const materials = this._createHologramMaterials(color, edgeColor, []);
+
+    const addPart = (geometry, pos = [0, 0, 0], rot = [0, 0, 0], scl = [1, 1, 1]) => {
+      const holder = new THREE.Group();
+      holder.position.set(...pos);
+      holder.rotation.set(...rot);
+      holder.scale.set(...scl);
+
+      holder.add(new THREE.Mesh(geometry, materials.fill));
+      holder.add(new THREE.Mesh(geometry, materials.wire));
+      holder.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 16), materials.edge));
+      root.add(holder);
+    };
+
+    const hullShape = new THREE.Shape();
+    hullShape.moveTo(0, -2.5);
+    hullShape.lineTo(1.05, -1.6);
+    hullShape.lineTo(1.25, 1.8);
+    hullShape.lineTo(0.75, 2.55);
+    hullShape.lineTo(-0.75, 2.55);
+    hullShape.lineTo(-1.25, 1.8);
+    hullShape.lineTo(-1.05, -1.6);
+    hullShape.closePath();
+
+    const hullGeo = new THREE.ExtrudeGeometry(hullShape, {
+      depth: 0.95,
+      bevelEnabled: true,
+      bevelSegments: 2,
+      steps: 1,
+      bevelSize: 0.16,
+      bevelThickness: 0.16,
+    });
+    hullGeo.rotateX(Math.PI / 2);
+    hullGeo.translate(0, 0.45, 0);
+    addPart(hullGeo);
+
+    addPart(new THREE.BoxGeometry(1.05, 0.48, 2.15), [0, 0.62, -0.35], [0.06, 0, 0]);
+
+    for (const side of [-1, 1]) {
+      const prowShape = new THREE.Shape();
+      prowShape.moveTo(0, -3.0);
+      prowShape.lineTo(0.62, -2.1);
+      prowShape.lineTo(0.78, 1.5);
+      prowShape.lineTo(0.18, 2.1);
+      prowShape.lineTo(-0.35, 1.5);
+      prowShape.lineTo(-0.28, -2.35);
+      prowShape.closePath();
+
+      const prowGeo = new THREE.ExtrudeGeometry(prowShape, {
+        depth: 0.72,
+        bevelEnabled: true,
+        bevelSegments: 1,
+        bevelSize: 0.1,
+        bevelThickness: 0.1,
+      });
+      prowGeo.rotateX(Math.PI / 2);
+      prowGeo.translate(0, 0.34, 0);
+      addPart(prowGeo, [side * 1.48, 0.02, -0.15]);
+
+      addPart(new THREE.BoxGeometry(1.55, 0.34, 2.35), [side * 2.25, -0.05, 0.55], [0, side * -0.18, side * -0.08]);
+      addPart(new THREE.CylinderGeometry(0.32, 0.36, 0.55, 6), [side * 2.95, -0.08, 0.85], [Math.PI / 2, 0, 0]);
+      addPart(new THREE.CylinderGeometry(0.11, 0.13, 1.65, 8), [side * 2.02, 0.08, -1.75], [Math.PI / 2, 0, 0]);
+      addPart(new THREE.CylinderGeometry(0.34, 0.42, 1.1, 8), [side * 0.92, 0.05, 2.7], [Math.PI / 2, 0, 0]);
+      addPart(new THREE.CylinderGeometry(0.28, 0.34, 0.95, 8), [side * 1.65, -0.02, 2.5], [Math.PI / 2, 0, 0]);
+    }
+
+    root.scale.setScalar(scale);
+    root.userData.holoMaterials = materials;
+    return root;
+  }
+
+  /**
+   * Procedural stealth forward-swept violet hologram blueprint for CLASS 03: PHANTOM.
+   */
+  createPhantomHologram({ scale = 1.0, color = 0xa838ff, edgeColor = 0xe879f9 } = {}) {
+    const root = new THREE.Group();
+    root.name = 'Ship_Phantom_Hologram';
+
+    const materials = this._createHologramMaterials(color, edgeColor, []);
+
+    const addPart = (geometry, pos = [0, 0, 0], rot = [0, 0, 0], scl = [1, 1, 1]) => {
+      const holder = new THREE.Group();
+      holder.position.set(...pos);
+      holder.rotation.set(...rot);
+      holder.scale.set(...scl);
+
+      holder.add(new THREE.Mesh(geometry, materials.fill));
+      holder.add(new THREE.Mesh(geometry, materials.wire));
+      holder.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 15), materials.edge));
+      root.add(holder);
+    };
+
+    const fuselageGeo = new THREE.ConeGeometry(0.95, 5.2, 4);
+    fuselageGeo.rotateX(-Math.PI / 2);
+    fuselageGeo.rotateZ(Math.PI / 4);
+    fuselageGeo.scale(1.0, 0.55, 1.0);
+    addPart(fuselageGeo, [0, 0.05, -0.35]);
+
+    addPart(new THREE.BoxGeometry(0.92, 0.48, 2.2), [0, 0.06, 1.45]);
+
+    const canopyGeo = new THREE.OctahedronGeometry(0.55, 0);
+    canopyGeo.scale(0.85, 0.52, 2.35);
+    addPart(canopyGeo, [0, 0.36, -0.35]);
+
+    for (const side of [-1, 1]) {
+      const bladeShape = new THREE.Shape();
+      bladeShape.moveTo(0, -3.25);
+      bladeShape.lineTo(0.32, -1.6);
+      bladeShape.lineTo(0.58, 1.1);
+      bladeShape.lineTo(0.18, 1.85);
+      bladeShape.lineTo(-0.22, 0.8);
+      bladeShape.lineTo(-0.18, -2.55);
+      bladeShape.closePath();
+
+      const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, {
+        depth: 0.24,
+        bevelEnabled: true,
+        bevelSegments: 1,
+        bevelSize: 0.05,
+        bevelThickness: 0.05,
+      });
+      bladeGeo.rotateX(Math.PI / 2);
+      bladeGeo.translate(0, 0.12, 0);
+      addPart(bladeGeo, [side * 1.18, 0.0, -0.15], [0, side * -0.08, 0]);
+
+      const wingShape = new THREE.Shape();
+      wingShape.moveTo(0, -0.3);
+      wingShape.lineTo(1.75, 0.95);
+      wingShape.lineTo(1.65, 1.65);
+      wingShape.lineTo(0, 1.45);
+      wingShape.closePath();
+
+      const wingGeo = new THREE.ExtrudeGeometry(wingShape, {
+        depth: 0.14,
+        bevelEnabled: false,
+      });
+      wingGeo.rotateX(Math.PI / 2);
+      if (side === -1) wingGeo.scale(-1, 1, 1);
+      addPart(wingGeo, [side * 1.1, 0.02, 0.45]);
+
+      addPart(new THREE.CylinderGeometry(0.10, 0.10, 1.95, 6), [side * 2.82, 0.02, 1.15], [Math.PI / 2, 0, 0]);
+      addPart(new THREE.BoxGeometry(0.08, 0.72, 1.3), [side * 0.95, 0.42, 1.85], [0.22, 0, side * -0.25]);
+      addPart(new THREE.CylinderGeometry(0.24, 0.30, 1.25, 8), [side * 0.68, 0.0, 2.55], [Math.PI / 2, 0, 0]);
+    }
+
+    root.scale.setScalar(scale);
+    root.userData.holoMaterials = materials;
+    return root;
+  }
+
+  _createHologramMaterials(color, edgeColor, clippingPlanes) {
+    const fill = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.11,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      clippingPlanes,
+    });
+
+    const wire = new THREE.MeshBasicMaterial({
+      color,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      clippingPlanes,
+    });
+
+    const edge = new THREE.LineBasicMaterial({
+      color: edgeColor,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      clippingPlanes,
+    });
+
+    return { fill, wire, edge };
+  }
+
+  _createThrusterAssembly() {
+    const group = new THREE.Group();
+    group.name = 'Thruster_FX_Group';
+
+    const cones = [];
+    const lights = [];
+    const positions = [SHIP_VELOCITY_STATS.thrusterLeft, SHIP_VELOCITY_STATS.thrusterRight];
+
+    for (const pos of positions) {
+      const nozzleGroup = new THREE.Group();
+      nozzleGroup.position.copy(pos);
+
+      const outerGeo = new THREE.ConeGeometry(0.38, 2.6, 16, 1, true);
+      outerGeo.rotateX(Math.PI / 2);
+      outerGeo.translate(0, 0, 1.3);
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: 0x00e5ff,
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const outerMesh = new THREE.Mesh(outerGeo, outerMat);
+      nozzleGroup.add(outerMesh);
+
+      const innerGeo = new THREE.ConeGeometry(0.18, 1.5, 12, 1, true);
+      innerGeo.rotateX(Math.PI / 2);
+      innerGeo.translate(0, 0, 0.75);
+      const innerMat = new THREE.MeshBasicMaterial({
+        color: 0xdffbff,
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const innerMesh = new THREE.Mesh(innerGeo, innerMat);
+      nozzleGroup.add(innerMesh);
+
+      const ringGeo = new THREE.RingGeometry(0.20, 0.36, 20);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x00e5ff,
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      ringMesh.position.z = 0.06;
+      nozzleGroup.add(ringMesh);
+
+      cones.push({ outerMesh, outerMat, innerMesh, innerMat, ringMat });
+      group.add(nozzleGroup);
+    }
+
+    const thrustLight = new THREE.PointLight(0x00e5ff, 0, 9.0, 2);
+    thrustLight.position.set(0, 1.53, 6.4);
+    group.add(thrustLight);
+    lights.push(thrustLight);
+
+    const setIntensity = (power, time = 0) => {
+      const clamped = Math.max(0, Math.min(1, power));
+      const flicker = 0.9 + Math.sin(time * 42) * 0.07 + Math.cos(time * 67) * 0.03;
+
+      for (const c of cones) {
+        c.outerMat.opacity = clamped * 0.62 * flicker;
+        c.innerMat.opacity = clamped * 0.85 * flicker;
+        c.ringMat.opacity = clamped * 0.72;
+        const stretch = 0.35 + clamped * 0.82 * flicker;
+        c.outerMesh.scale.set(0.85 + clamped * 0.18, 0.85 + clamped * 0.18, stretch);
+        c.innerMesh.scale.set(0.8 + clamped * 0.18, 0.8 + clamped * 0.18, stretch * 0.95);
+      }
+      for (const l of lights) {
+        l.intensity = clamped * 3.0 * flicker;
+      }
+    };
+
+    return { group, setIntensity };
+  }
+}

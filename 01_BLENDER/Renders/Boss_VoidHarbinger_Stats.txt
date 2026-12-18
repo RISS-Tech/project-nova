@@ -1,0 +1,29 @@
+MESH | Core_Glow | tris=124 | verts=348 | mats=3
+MESH | Engine_Main | tris=404 | verts=694 | mats=3
+MESH | Hull_Main | tris=952 | verts=1756 | mats=6
+MESH | Turret_Pod_L | tris=192 | verts=348 | mats=5
+MESH | Turret_Pod_R | tris=192 | verts=348 | mats=5
+MESH | Wing_L | tris=208 | verts=408 | mats=5
+MESH | Wing_R | tris=208 | verts=408 | mats=5
+EMPTY | FX_Core | loc=(0.000, 0.000, 0.000)
+EMPTY | FX_Thruster_L | loc=(10.350, 0.300, -3.150)
+EMPTY | FX_Thruster_Main | loc=(10.750, 0.300, 0.000)
+EMPTY | FX_Thruster_R | loc=(10.350, 0.300, 3.150)
+EMPTY | Muzzle_Main | loc=(-11.550, 0.000, 0.000)
+EMPTY | Muzzle_Railgun_L | loc=(-11.550, -0.050, -2.250)
+EMPTY | Muzzle_Railgun_R | loc=(-11.550, -0.050, 2.250)
+EMPTY | Muzzle_Side_L | loc=(-4.900, -0.450, -8.200)
+EMPTY | Muzzle_Side_R | loc=(-4.900, -0.450, 8.200)
+TOTAL_TRIS: 2280
+TOTAL_VERTS: 4310
+TOTAL_MATERIALS: 7
+DIMS_X_Y_Z: 22.310m x 7.074m x 26.250m
+BOUNDS_X: [-11.620, 10.690]
+BOUNDS_Y: [-2.000, 5.074]
+BOUNDS_Z: [-13.125, 13.125]
+GLB_SIZE_KB: 132.43 KB
+GLB_SIZE_BYTES: 135612
+BLEND_SIZE_KB: 116.52 KB
+BLEND_SIZE_BYTES: 119321
+BUDGET_CHECK (BOSS): PASS (2280 / 5000 tris)
+AUDIT_STATUS: OK

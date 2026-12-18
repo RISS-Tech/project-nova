@@ -1,0 +1,23 @@
+MESH | Maint_Drone_Mesh | tris=5040 | verts=6364 | mats=7
+MESH | Welding_Arm_Mesh | tris=3468 | verts=5760 | mats=7
+EMPTY | Claw_Arm_L | loc=(1.660, 1.280, 0.100)
+EMPTY | Claw_Arm_R | loc=(2.340, 1.280, 0.100)
+EMPTY | Bone_Drone_Root | loc=(2.000, 1.500, 0.000)
+EMPTY | MAINT_DRONE | loc=(0.000, 0.000, 0.000)
+EMPTY | Torch_Tip | loc=(-0.380, 1.980, 0.000)
+EMPTY | Bone_Joint_01 | loc=(-0.660, 2.520, 0.000)
+EMPTY | Bone_Joint_02 | loc=(-1.480, 3.440, 0.000)
+EMPTY | Bone_Base | loc=(-2.000, 0.000, 0.000)
+EMPTY | WELDING_ARM_RIG | loc=(0.000, 0.000, 0.000)
+TOTAL_TRIS: 8508
+TOTAL_VERTS: 12124
+TOTAL_MATERIALS: 7
+DIMS_X_Y_Z: 5.803m x 3.800m x 1.583m
+BOUNDS_X: [-3.101, 2.702]
+BOUNDS_Y: [0.000, 3.800]
+BOUNDS_Z: [-0.720, 0.863]
+GLB_SIZE_KB: 587.69 KB
+GLB_SIZE_BYTES: 601796
+BLEND_SIZE_KB: 192.26 KB
+BLEND_SIZE_BYTES: 196872
+AUDIT_STATUS: OK

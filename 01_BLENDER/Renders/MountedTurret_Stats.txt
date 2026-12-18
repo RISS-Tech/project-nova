@@ -1,0 +1,19 @@
+MESH | Core_Glow | tris=100 | verts=180 | mats=3
+MESH | Turret_Base | tris=132 | verts=240 | mats=3
+MESH | Turret_Head | tris=280 | verts=508 | mats=3
+EMPTY | FX_Core | loc=(0.000, 0.000, 0.000)
+EMPTY | Muzzle_Turret_01 | loc=(-2.000, 0.280, -0.420)
+EMPTY | Muzzle_Turret_02 | loc=(-2.000, 0.280, 0.420)
+TOTAL_TRIS: 512
+TOTAL_VERTS: 928
+TOTAL_MATERIALS: 7
+DIMS_X_Y_Z: 3.280m x 2.090m x 2.291m
+BOUNDS_X: [-1.970, 1.310]
+BOUNDS_Y: [-0.850, 1.240]
+BOUNDS_Z: [-1.146, 1.146]
+GLB_SIZE_KB: 32.41 KB
+GLB_SIZE_BYTES: 33192
+BLEND_SIZE_KB: 98.59 KB
+BLEND_SIZE_BYTES: 100957
+BUDGET_CHECK (ENEMY): PASS (512 / 800 tris)
+WARN: No FX_Thruster_* Empty found (required if this unit has thrusters)

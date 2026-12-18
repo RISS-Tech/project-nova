@@ -1,0 +1,717 @@
+/**
+ * main.js
+ * Entry point for PROJECT NOVA Web Game.
+ * Connects Renderer + PMREM RoomEnvironment + ACESFilmic + UnrealBloomPass,
+ * Unified 3D World (TitleScene -> Seamless Fly-Through -> Hangar_Bay at (0,0,0)),
+ * Clamped Interior OrbitControls, 3D Raycaster (Hover & Click), GameState, and UIManager.
+ */
+
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+
+import './styles/main.css';
+import { GameState, SCREENS, SHIP_CLASSES } from './core/GameState.js';
+import { AssetLoader } from './core/AssetLoader.js';
+import { AudioManager } from './core/AudioManager.js';
+import { TitleScene } from './scenes/TitleScene.js';
+import { HangarScene } from './scenes/HangarScene.js';
+import { UIManager } from './ui/UIManager.js';
+
+// Strict interior camera clamp bounds inside Hangar_Bay (24m x 18m x 9.5m)
+// Walls at X=±11.45, Z=±8.45, Floor at Y=-0.20, Overhead Girders at Y=7.50
+const HANGAR_CAM_BOUNDS = Object.freeze({
+  minX: -10.45,
+  maxX: 10.45,
+  minY: 0.60,
+  maxY: 6.95,
+  minZ: -7.45,
+  maxZ: 7.65,
+});
+
+const TITLE_FOV = 48;
+const HANGAR_FOV = 58;
+
+class ProjectNovaApp {
+  constructor() {
+    this.canvas = document.getElementById('game-canvas');
+    this.uiContainer = document.getElementById('ui-overlay');
+
+    this.gameState = new GameState();
+    this.assetLoader = new AssetLoader();
+    this.audio = new AudioManager({ enabled: this.gameState.audioEnabled });
+
+    // Renderer with ACESFilmic ToneMapping & localClippingEnabled for Nano-Assembly scan
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.localClippingEnabled = true;
+
+    // Unified 3D World Scene
+    this.world = new THREE.Scene();
+    this.world.background = new THREE.Color(0x020714);
+    this.world.fog = new THREE.FogExp2(0x040d1d, 0.0028);
+
+    // PBR Metallic Environment Reflections (makes Dark Steel & Brushed Titanium gleam cleanly)
+    const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    const envTexture = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.world.environment = envTexture;
+    this.world.environmentIntensity = 0.52;
+    pmremGenerator.dispose();
+
+    // Camera configured for crisp 16:9 framing (48° in deep space, widens smoothly to 58° in Hangar)
+    this.camera = new THREE.PerspectiveCamera(TITLE_FOV, window.innerWidth / window.innerHeight, 0.1, 450);
+
+    // Build Scenes (HangarScene at World (0,0,0), TitleScene at Z = +56)
+    this.titleScene = new TitleScene(this.world, this.assetLoader);
+    this.hangarScene = new HangarScene(this.world, this.assetLoader);
+    this.hangarScene.group.visible = false;
+
+    const tz = this.titleScene.zoneOffsetZ;
+    this.titleCamPos = new THREE.Vector3(0, 1.85, tz + 18.6);
+    this.titleCamLook = new THREE.Vector3(0, 0.45, tz);
+
+    // Wide hero interior camera inside Hangar_Bay (0,0,0) framing full Ship_Velocity,
+    // LANDING_PAD, WELDING_ARM_RIG, MAINT_DRONE, BAY_WINDOW & TROPHY_STAND simultaneously!
+    this.hangarCamPos = new THREE.Vector3(-7.4, 4.15, 7.45);
+    this.hangarCamLook = new THREE.Vector3(0.35, 1.40, -0.45);
+
+    this.camera.position.copy(this.titleCamPos);
+    this.camera.lookAt(this.titleCamLook);
+
+    // Clamped Interior OrbitControls (active only inside Hangar, paused during Ship drag-rotate)
+    this.controls = new OrbitControls(this.camera, this.canvas);
+    this.controls.enabled = false;
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.065;
+    this.controls.enablePan = false;
+    this.controls.rotateSpeed = 0.65;
+    this.controls.zoomSpeed = 0.78;
+    this.controls.minDistance = 6.0;
+    this.controls.maxDistance = 12.6;
+    this.controls.minPolarAngle = 0.30;           // Keep strictly below Overhead Girders
+    this.controls.maxPolarAngle = Math.PI * 0.485; // Keep strictly above Hangar Floor
+    this.controls.target.copy(this.hangarCamLook);
+
+    // Restrained Post-processing Bloom (high threshold preserves Dark Steel & Brushed Titanium PBR details)
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.world, this.camera));
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.16,
+      0.26,
+      0.94
+    );
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
+
+    // Raycaster & Drag-to-Rotate Ship state
+    this.raycaster = new THREE.Raycaster();
+    this.rayNdc = new THREE.Vector2();
+    this.pointer = {
+      x: 0,
+      y: 0,
+      clientX: 0,
+      clientY: 0,
+      downX: 0,
+      downY: 0,
+      isPointerDown: false,
+      overCanvas: false,
+    };
+    this.shipDrag = {
+      active: false,
+      lastX: 0,
+    };
+    this._lastHoveredId = null;
+
+    // Fly-Through animation state (Hexagonal Energy Portal tunnel + warp flash into Hangar)
+    this.flyThrough = {
+      active: false,
+      elapsed: 0,
+      duration: 2.85,
+      swappedToHangar: false,
+      shipCurve: null,
+      camCurve: null,
+      hangarEntryCamStart: new THREE.Vector3(-4.8, 3.45, 5.4),
+      startQuat: new THREE.Quaternion(),
+      endQuat: new THREE.Quaternion(),
+    };
+    this._buildFlyThroughCurves();
+
+    this.launchPulse = 0;
+
+    // UI Manager
+    this.ui = new UIManager(this.uiContainer, this.gameState, {
+      audio: this.audio,
+      onStart: () => this.startFlyThrough(),
+      onBack: () => this.returnToTitle(),
+      onSelectShip: (shipId) => this.selectShipInHangar(shipId),
+    });
+
+    // Connect GameState lifecycle events to AudioManager
+    this.gameState.on('audioChange', ({ enabled }) => {
+      this.audio.setEnabled(enabled);
+    });
+
+    this.gameState.on('screenChange', ({ prevScreen, screen }) => {
+      const inHangar =
+        screen === SCREENS.HANGAR || screen === SCREENS.ASSEMBLING || screen === SCREENS.READY;
+      this.audio.setHangarAmbience(inHangar);
+      this.audio.setAssemblyLoop(screen === SCREENS.ASSEMBLING);
+
+      if (prevScreen === SCREENS.ASSEMBLING && screen === SCREENS.READY) {
+        this.audio.playAssemblyComplete();
+      }
+    });
+
+    this.gameState.on('assemblyProgress', ({ progress }) => {
+      this.audio.updateAssemblyProgress(progress);
+    });
+
+    this.gameState.on('launchConfirmed', () => {
+      this.launchPulse = 1.0;
+      this.audio.playLaunchIgnition();
+    });
+
+    // Timing
+    this.clock = new THREE.Clock();
+    this.totalTime = 0;
+
+    this._bindWindowEvents();
+    this._initAsync();
+  }
+
+  async _initAsync() {
+    try {
+      await this.assetLoader.preloadCoreAssets();
+      this.titleScene.initHeroShip();
+      this.hangarScene.initAssets();
+      this.hangarScene.hideAll();
+      this.ui.hideLoader();
+      this._animate();
+    } catch (err) {
+      console.error('Failed to initialize PROJECT NOVA assets:', err);
+      const sub = document.querySelector('.loading-sub');
+      if (sub) sub.textContent = `ERROR LOADING 3D ASSETS: ${err.message}`;
+    }
+  }
+
+  _buildFlyThroughCurves() {
+    const tz = this.titleScene.zoneOffsetZ;
+    // Smooth swooping flight path driving Ship_Velocity straight through the Hexagonal Energy Portal
+    this.flyThrough.shipCurve = new THREE.CatmullRomCurve3(
+      [
+        this.titleScene.heroRestPos.clone(),
+        new THREE.Vector3(3.0, 1.35, tz - 1.5),
+        new THREE.Vector3(0.6, 1.85, tz - 14.5),
+        new THREE.Vector3(0.0, 1.90, tz - 26.5), // Center of Hexagonal Portal rings
+        new THREE.Vector3(0.0, 1.90, tz - 40.0), // Accelerates into Portal core flash
+      ],
+      false,
+      'catmullrom',
+      0.45
+    );
+
+    // Companion chase camera plunging right through the glowing hexagonal rings
+    this.flyThrough.camCurve = new THREE.CatmullRomCurve3(
+      [
+        this.titleCamPos.clone(),
+        new THREE.Vector3(-1.8, 2.8, tz + 6.5),
+        new THREE.Vector3(0.25, 2.25, tz - 10.0),
+        new THREE.Vector3(0.0, 2.05, tz - 22.5),
+        new THREE.Vector3(0.0, 1.95, tz - 34.5),
+      ],
+      false,
+      'catmullrom',
+      0.45
+    );
+  }
+
+  _isInHangar() {
+    const s = this.gameState.screen;
+    return s === SCREENS.HANGAR || s === SCREENS.ASSEMBLING || s === SCREENS.READY;
+  }
+
+  startFlyThrough() {
+    if (this.gameState.screen !== SCREENS.TITLE) return;
+
+    this.gameState.setScreen(SCREENS.FLY_THROUGH);
+    this.controls.enabled = false;
+    // Keep Hangar_Bay hidden until the Energy Portal flash peak so no exterior box floats in space!
+    this.hangarScene.group.visible = false;
+    this.hangarScene.hideAll();
+    this.ui.setPortalFlash(0);
+
+    if (this.titleScene.heroShip) {
+      this.flyThrough.shipCurve.points[0].copy(this.titleScene.heroShip.position);
+      this.flyThrough.startQuat.copy(this.titleScene.heroShip.quaternion);
+    }
+    this.flyThrough.camCurve.points[0].copy(this.camera.position);
+
+    const endEuler = new THREE.Euler(0, this.hangarScene.padShipRotY, 0);
+    this.flyThrough.endQuat.setFromEuler(endEuler);
+
+    this.flyThrough.active = true;
+    this.flyThrough.elapsed = 0;
+    this.flyThrough.swappedToHangar = false;
+
+    // Charge up the Hexagonal Energy Portal tunnel & trigger Start/Warp audio
+    this.titleScene.setPortalEnergy(1);
+    this.audio.playStartWarp();
+  }
+
+  selectShipInHangar(shipId) {
+    if (!this._isInHangar()) return;
+    this.gameState.selectShip(shipId);
+    this.hangarScene.showShipClass(shipId);
+  }
+
+  returnToTitle() {
+    this.flyThrough.active = false;
+    this.flyThrough.swappedToHangar = false;
+    this.shipDrag.active = false;
+    this.controls.enabled = false;
+    this.ui.hideHoverTooltip();
+    this.ui.setPortalFlash(0);
+    this.audio.setAssemblyLoop(false);
+    this.audio.setHangarAmbience(false);
+    this._lastHoveredId = null;
+    this.canvas.style.cursor = 'default';
+
+    this.hangarScene.hideAll();
+    this.hangarScene.group.visible = false;
+
+    this.titleScene.group.visible = true;
+    this.titleScene.resetHeroToTitle();
+    this.camera.fov = TITLE_FOV;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.copy(this.titleCamPos);
+    this.camera.lookAt(this.titleCamLook);
+    this.gameState.resetToTitle();
+  }
+
+  _updateFlyThrough(dt, elapsed) {
+    const ft = this.flyThrough;
+    ft.elapsed += dt;
+    const rawT = Math.min(1, ft.elapsed / ft.duration);
+
+    // Phase 1 (0.00 -> 0.72): Ship rockets straight through the Hexagonal Energy Portal tunnel
+    // Flash peaks cleanly at rawT = 0.72, swaps into HangarScene, and fades out (0.72 -> 1.00)
+    const swapT = 0.72;
+
+    if (!ft.swappedToHangar) {
+      const p = Math.min(1, rawT / swapT);
+      // Smooth ease-in acceleration into the warp portal
+      const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+
+      const shipPos = ft.shipCurve.getPoint(eased);
+      const lookAheadT = Math.min(1, eased + 0.04);
+      const shipAhead = ft.shipCurve.getPoint(lookAheadT);
+
+      if (this.titleScene.heroShip) {
+        this.titleScene.heroShip.position.copy(shipPos);
+
+        const dummy = new THREE.Object3D();
+        dummy.position.copy(shipPos);
+        const backwardPoint = shipPos.clone().multiplyScalar(2).sub(shipAhead);
+        dummy.lookAt(backwardPoint);
+
+        const bankEnvelope = Math.sin(p * Math.PI);
+        const bankAngle = Math.sin(p * Math.PI * 1.5) * 0.48 * bankEnvelope;
+        dummy.rotateZ(bankAngle);
+
+        const flightQuat = dummy.quaternion;
+        const finalQuat = new THREE.Quaternion();
+        if (p < 0.22) {
+          finalQuat.copy(ft.startQuat).slerp(flightQuat, p / 0.22);
+        } else {
+          finalQuat.copy(flightQuat);
+        }
+        this.titleScene.heroShip.quaternion.copy(finalQuat);
+
+        const boostPower = Math.min(1, Math.sin(p * Math.PI * 0.85) + p * 0.45);
+        this.titleScene.setHeroBoostIntensity(boostPower, elapsed);
+      }
+
+      const camPos = ft.camCurve.getPoint(eased);
+      this.camera.position.copy(camPos);
+      this.camera.lookAt(shipPos.clone().lerp(new THREE.Vector3(0, 1.9, this.titleScene.zoneOffsetZ - 38), 0.35));
+
+      // Warp speed FOV rush as camera enters the final Hexagonal Portal ring
+      const warpFov = THREE.MathUtils.lerp(TITLE_FOV, 64, THREE.MathUtils.smoothstep(p, 0.35, 1.0));
+      if (Math.abs(this.camera.fov - warpFov) > 0.01) {
+        this.camera.fov = warpFov;
+        this.camera.updateProjectionMatrix();
+      }
+
+      // Ramp up bright cyan-white portal flash right before entering the portal core
+      const flashIn = THREE.MathUtils.smoothstep(rawT, 0.56, swapT);
+      this.ui.setPortalFlash(flashIn * 0.96);
+
+      // Peak of flash -> seamlessly cut behind the flash into HangarScene!
+      if (rawT >= swapT) {
+        ft.swappedToHangar = true;
+        this.titleScene.setHeroVisible(false);
+        this.titleScene.setHeroBoostIntensity(0);
+        this.titleScene.setPortalEnergy(0);
+        this.titleScene.group.visible = false;
+
+        this.hangarScene.group.visible = true;
+        this.hangarScene.enterStandbyHologram();
+        this.camera.fov = HANGAR_FOV;
+        this.camera.updateProjectionMatrix();
+        this.camera.position.copy(ft.hangarEntryCamStart);
+        this.camera.lookAt(this.hangarCamLook);
+      }
+    } else {
+      // Phase 2 (0.72 -> 1.00): Flash fades out smoothly revealing Hangar_Bay with gentle settling glide
+      const revealP = Math.min(1, (rawT - swapT) / (1 - swapT));
+      const revealEase = 1 - Math.pow(1 - revealP, 3);
+
+      this.camera.position.lerpVectors(ft.hangarEntryCamStart, this.hangarCamPos, revealEase);
+      this.camera.lookAt(this.hangarCamLook);
+
+      const flashOut = 1 - THREE.MathUtils.smoothstep(revealP, 0.0, 0.85);
+      this.ui.setPortalFlash(flashOut * 0.96);
+
+      if (rawT >= 1) {
+        ft.active = false;
+        this.ui.setPortalFlash(0);
+
+        this.camera.fov = HANGAR_FOV;
+        this.camera.updateProjectionMatrix();
+        this.camera.position.copy(this.hangarCamPos);
+        this.controls.target.copy(this.hangarCamLook);
+        this.controls.enabled = true;
+        this.controls.update();
+
+        this.gameState.setScreen(SCREENS.HANGAR);
+      }
+    }
+  }
+
+  /**
+   * Handles Raycaster Click on Hangar_Bay.glb objects & Ship_Velocity,
+   * connecting directly to GameState & UIManager modals.
+   */
+  _handleInteractableClick(hit) {
+    if (!hit) return;
+
+    this.audio.playHologramOpen(hit.id === 'TROPHY_STAND' ? 'amber' : 'cyan');
+
+    switch (hit.id) {
+      case 'SHIP_VELOCITY': {
+        if (this.gameState.selectedShip !== 'VELOCITY') {
+          this.selectShipInHangar('VELOCITY');
+        } else {
+          const v = SHIP_CLASSES.VELOCITY;
+          this.ui.openInfoModal(
+            'CLASS 01 // VELOCITY INTERCEPTOR',
+            `
+              <div class="modal-row"><span>CLASS DESIGNATION</span><strong style="color:#00e5ff;">${v.name} (HYBRID V2)</strong></div>
+              <div class="modal-row"><span>DIMENSIONS (W × H × L)</span><strong>9.71m × 3.21m × 11.60m</strong></div>
+              <div class="modal-row"><span>LANDING GEAR</span><strong style="color:#ffb300;">3-POINT RETRACTABLE (LOCKED ON PAD)</strong></div>
+              <div class="modal-row"><span>PRIMARY ARMAMENT</span><span>TWIN UNDER-WING LASER CANNONS</span></div>
+              <div class="modal-row"><span>PROPULSION</span><strong style="color:#00e5ff;">DUAL NOVA-CYAN VECTOR THRUSTERS</strong></div>
+            `
+          );
+        }
+        break;
+      }
+
+      case 'LANDING_PAD': {
+        this.ui.openInfoModal(
+          'LANDING_PAD // BAY 01 TURNTABLE',
+          `
+            <div class="modal-row"><span>PLATFORM STATUS</span><strong style="color:#00e5ff;">MAG-LOCK ACTIVE (Y = 0.000m)</strong></div>
+            <div class="modal-row"><span>PAD DIAMETER</span><strong>9.30m REINFORCED TITANIUM</strong></div>
+            <div class="modal-row"><span>DOCKED VESSEL</span><strong style="color:#ffb300;">${this.gameState.selectedShip || 'VELOCITY STANDBY'}</strong></div>
+            <div class="modal-row"><span>SUPPORT UNITS</span><span>WELDING_ARM_RIG + MAINT_DRONE ONLINE</span></div>
+          `
+        );
+        break;
+      }
+
+      case 'BAY_WINDOW': {
+        this.ui.openInfoModal(
+          'BAY_WINDOW // ORBITAL VIEWPORT',
+          `
+            <div class="modal-row"><span>STATION SECTOR</span><strong style="color:#00e5ff;">ORBITAL SECTOR 01 // HIGH ALTITUDE</strong></div>
+            <div class="modal-row"><span>EXTERNAL ENVIRONMENT</span><strong>DEEP SPACE VACUUM &bull; CLEAR VISIBILITY</strong></div>
+            <div class="modal-row"><span>VIEWPORT GLAZING</span><span>REINFORCED TRANSPARENT ARMOR GLASS</span></div>
+            <div class="modal-row"><span>NEXT SORTIE TARGET</span><strong style="color:#ffb300;">STAGE 1 — VOID HARBINGER</strong></div>
+          `
+        );
+        break;
+      }
+
+      case 'TROPHY_STAND': {
+        this.ui.openInfoModal(
+          'TROPHY_STAND // PILOT HONORS',
+          `
+            <div class="modal-row"><span>PILOT CALLSIGN</span><strong style="color:#ffb300;">NOVA-01</strong></div>
+            <div class="modal-row"><span>FEATURED TROPHY</span><strong style="color:#00e5ff;">VANGUARD LAUNCH COMMENDATION</strong></div>
+            <div class="modal-row"><span>CAMPAIGN PROGRESS</span><span>STAGE 1 SORTIE ARMED</span></div>
+            <div class="modal-row"><span>COLLECTIBLES</span><span>1 / 12 HANGAR MEDALS UNLOCKED</span></div>
+          `
+        );
+        break;
+      }
+
+      case 'BANNER_SLOT_01': {
+        this.ui.openInfoModal(
+          'BANNER_SLOT_01 // SQUADRON RANK',
+          `
+            <div class="modal-row"><span>DIVISION</span><strong style="color:#00e5ff;">NOVA VANGUARD // WING 01</strong></div>
+            <div class="modal-row"><span>CURRENT RANK</span><strong style="color:#ffb300;">ACE INTERCEPTOR (LV. 1)</strong></div>
+            <div class="modal-row"><span>HOLOGRAM SLOT</span><span>LEFT BAY BULKHEAD — ACTIVE</span></div>
+            <div class="modal-row"><span>CUSTOMIZATION</span><span>UNLOCK MORE INSIGNIAS IN STAGE 1</span></div>
+          `
+        );
+        break;
+      }
+
+      case 'BANNER_SLOT_02': {
+        this.ui.openInfoModal(
+          'BANNER_SLOT_02 // COMBAT RECORD',
+          `
+            <div class="modal-row"><span>ACTIVE FLIGHT FRAME</span><strong style="color:#00e5ff;">VELOCITY (SPEED / HIGH AGILITY)</strong></div>
+            <div class="modal-row"><span>CREDITS / CHIPS</span><strong style="color:#ffb300;">2,450 CR &bull; 50 NOVA CHIPS</strong></div>
+            <div class="modal-row"><span>HOLOGRAM SLOT</span><span>RIGHT BAY BULKHEAD — ACTIVE</span></div>
+            <div class="modal-row"><span>STATUS</span><span>READY FOR MISSION DEPLOYMENT</span></div>
+          `
+        );
+        break;
+      }
+    }
+  }
+
+  _updateRaycasterHover() {
+    if (!this._isInHangar() || !this.pointer.overCanvas || this.pointer.isPointerDown) {
+      this._lastHoveredId = null;
+      this.hangarScene.setHoveredTarget(null);
+      this.ui.hideHoverTooltip();
+      if (!this.pointer.isPointerDown) this.canvas.style.cursor = 'default';
+      return;
+    }
+
+    this.rayNdc.set(this.pointer.x, -this.pointer.y);
+    this.raycaster.setFromCamera(this.rayNdc, this.camera);
+    const hit = this.hangarScene.pickInteractable(this.raycaster);
+
+    if (hit) {
+      if (this._lastHoveredId !== hit.id) {
+        this._lastHoveredId = hit.id;
+        this.audio.playHover();
+      }
+      this.hangarScene.setHoveredTarget(hit.id);
+      this.canvas.style.cursor = 'pointer';
+      this.ui.showHoverTooltip(
+        hit.label,
+        hit.sublabel,
+        hit.accentHex,
+        this.pointer.clientX,
+        this.pointer.clientY
+      );
+    } else {
+      this._lastHoveredId = null;
+      this.hangarScene.setHoveredTarget(null);
+      this.canvas.style.cursor = 'grab';
+      this.ui.hideHoverTooltip();
+    }
+  }
+
+  _clampCameraToHangarRoom() {
+    const p = this.camera.position;
+    p.x = THREE.MathUtils.clamp(p.x, HANGAR_CAM_BOUNDS.minX, HANGAR_CAM_BOUNDS.maxX);
+    p.y = THREE.MathUtils.clamp(p.y, HANGAR_CAM_BOUNDS.minY, HANGAR_CAM_BOUNDS.maxY);
+    p.z = THREE.MathUtils.clamp(p.z, HANGAR_CAM_BOUNDS.minZ, HANGAR_CAM_BOUNDS.maxZ);
+  }
+
+  _bindWindowEvents() {
+    window.addEventListener('resize', () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h);
+      this.composer.setSize(w, h);
+      this.bloomPass.setSize(w, h);
+    });
+
+    const updateNormalizedPointer = (clientX, clientY) => {
+      const nx = (clientX / window.innerWidth) * 2 - 1;
+      const ny = (clientY / window.innerHeight) * 2 - 1;
+      this.pointer.x = nx;
+      this.pointer.y = ny;
+      this.pointer.clientX = clientX;
+      this.pointer.clientY = clientY;
+      this.titleScene.setPointer(nx, ny);
+    };
+
+    window.addEventListener('pointermove', (e) => {
+      updateNormalizedPointer(e.clientX, e.clientY);
+      this.pointer.overCanvas = e.target === this.canvas;
+
+      // Drag-to-Rotate Ship_Velocity smoothly 360° around Y while OrbitControls is paused
+      if (this.shipDrag.active && this._isInHangar()) {
+        const dx = e.clientX - this.shipDrag.lastX;
+        this.shipDrag.lastX = e.clientX;
+        this.hangarScene.addYawOffset(dx * 0.011);
+        this.canvas.style.cursor = 'grabbing';
+        return;
+      }
+
+      if (this._isInHangar()) {
+        this._updateRaycasterHover();
+      }
+    });
+
+    // Capture phase ensures we pause OrbitControls BEFORE OrbitControls processes pointerdown!
+    this.canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        this.pointer.isPointerDown = true;
+        this.pointer.downX = e.clientX;
+        this.pointer.downY = e.clientY;
+        this.pointer.overCanvas = true;
+        updateNormalizedPointer(e.clientX, e.clientY);
+
+        if (this._isInHangar()) {
+          // Check if user pressed directly on Ship_Velocity -> pause OrbitControls & start 360° Ship drag
+          this.rayNdc.set(this.pointer.x, -this.pointer.y);
+          this.raycaster.setFromCamera(this.rayNdc, this.camera);
+          const hit = this.hangarScene.pickInteractable(this.raycaster);
+
+          if (hit && hit.id === 'SHIP_VELOCITY') {
+            this.shipDrag.active = true;
+            this.shipDrag.lastX = e.clientX;
+            this.controls.enabled = false;
+          } else {
+            this.shipDrag.active = false;
+            this.controls.enabled = true;
+          }
+
+          this.canvas.style.cursor = 'grabbing';
+          this.ui.hideHoverTooltip();
+        }
+      },
+      { capture: true }
+    );
+
+    const releasePointer = (e, allowClick) => {
+      const wasDown = this.pointer.isPointerDown;
+      const wasShipDrag = this.shipDrag.active;
+      this.pointer.isPointerDown = false;
+      this.shipDrag.active = false;
+
+      // Always restore OrbitControls cleanly when releasing inside Hangar
+      if (this._isInHangar()) {
+        this.controls.enabled = true;
+      }
+
+      if (allowClick && wasDown && this._isInHangar() && e && e.target === this.canvas) {
+        const dragDist = Math.hypot(e.clientX - this.pointer.downX, e.clientY - this.pointer.downY);
+        if (dragDist < 6) {
+          // Short click (< 6px drag) fires standard Raycaster Click on Ship or Hangar object!
+          if (wasShipDrag) {
+            this._handleInteractableClick({ id: 'SHIP_VELOCITY' });
+          } else {
+            updateNormalizedPointer(e.clientX, e.clientY);
+            this.rayNdc.set(this.pointer.x, -this.pointer.y);
+            this.raycaster.setFromCamera(this.rayNdc, this.camera);
+            const hit = this.hangarScene.pickInteractable(this.raycaster);
+            if (hit) {
+              this._handleInteractableClick(hit);
+            }
+          }
+        }
+      }
+
+      if (this._isInHangar()) {
+        this._updateRaycasterHover();
+      }
+    };
+
+    window.addEventListener('pointerup', (e) => releasePointer(e, true));
+    window.addEventListener('pointercancel', (e) => releasePointer(e, false));
+    window.addEventListener('blur', () => releasePointer(null, false));
+
+    window.addEventListener(
+      'touchmove',
+      (e) => {
+        if (e.touches.length > 0) {
+          updateNormalizedPointer(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      },
+      { passive: true }
+    );
+  }
+
+  _animate() {
+    requestAnimationFrame(() => this._animate());
+
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    this.totalTime += dt;
+
+    const screen = this.gameState.screen;
+
+    // 1. Update Title Space World & Airlock Gate when visible
+    if (this.titleScene.group.visible) {
+      this.titleScene.update(dt, this.totalTime, screen === SCREENS.TITLE);
+    }
+
+    // 2. Update Camera depending on current state
+    if (screen === SCREENS.TITLE) {
+      const targetCamX = this.titleCamPos.x + this.titleScene.smoothPointer.x * 0.75;
+      const targetCamY = this.titleCamPos.y - this.titleScene.smoothPointer.y * 0.4;
+      const damp = 1 - Math.exp(-dt * 4);
+      this.camera.position.x += (targetCamX - this.camera.position.x) * damp;
+      this.camera.position.y += (targetCamY - this.camera.position.y) * damp;
+      this.camera.position.z += (this.titleCamPos.z - this.camera.position.z) * damp;
+      this.camera.lookAt(this.titleCamLook);
+    } else if (screen === SCREENS.FLY_THROUGH && this.flyThrough.active) {
+      this._updateFlyThrough(dt, this.totalTime);
+    } else {
+      // Interior Hangar OrbitControls + subtle launch surge pulse + hard room boundary clamp
+      if (this.launchPulse > 0) {
+        this.launchPulse = Math.max(0, this.launchPulse - dt * 0.55);
+        this.camera.position.x += Math.sin(this.totalTime * 55) * this.launchPulse * 0.04;
+      }
+      this.controls.update();
+      this._clampCameraToHangarRoom();
+    }
+
+    // 3. Update Hangar Bay, Ship_Velocity v2, Rigged Welding Arm, Rigged Drone & Nano-Assembly
+    if (this.hangarScene.group.visible) {
+      this.hangarScene.update(dt, this.totalTime, (progress) => {
+        this.gameState.setAssemblyProgress(progress);
+      });
+    }
+
+    // 3b. Project live 3D ship callout points onto HUD SVG overlay in Hangar
+    if (this._isInHangar()) {
+      const projected = this.hangarScene.getProjectedCallouts(
+        this.camera,
+        window.innerWidth,
+        window.innerHeight
+      );
+      this.ui.updateCalloutPositions(projected);
+    }
+
+    // 4. Render with ACESFilmic ToneMapping + Controlled Sci-Fi Bloom
+    this.composer.render();
+  }
+}
+
+new ProjectNovaApp();

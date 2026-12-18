@@ -1,0 +1,1258 @@
+/**
+ * HangarScene.js
+ * Interactive 3D Hangar Bay Hub powered by PROJECT NOVA's Blender 5.3 .glb assets:
+ *  - Hangar_Bay.glb positioned natively at World (0, 0, 0) (24m x 18m x 9.5m, LANDING_PAD top Y=0)
+ *  - Panoramic deep-space starfield & curved planet vista visible through transparent BAY_WINDOW
+ *  - Ship_Velocity.glb (Hybrid v2) parked flush on LANDING_PAD at (0, 0, 0) with Landing_Gear on Y=0
+ *  - Hangar_Props.glb separated into 2 independently animated SkinnedMesh rigs:
+ *      * WELDING_ARM_RIG (base flush on floor Y=-0.200m, 4-bone articulated chain + Torch_Tip sparks)
+ *      * MAINT_DRONE (hovering patrol + independent Bone_Drone_Root, Claw_Arm_L, Claw_Arm_R bones)
+ *  - Full Raycaster Hover & Click support for:
+ *      LANDING_PAD, BAY_WINDOW, TROPHY_STAND, BANNER_SLOT_01, BANNER_SLOT_02, SHIP_VELOCITY
+ */
+
+import * as THREE from 'three';
+import { SHIP_CLASSES } from '../core/GameState.js';
+import { SHIP_VELOCITY_STATS } from '../core/AssetLoader.js';
+
+export const HANGAR_INTERACTABLES = Object.freeze({
+  SHIP_VELOCITY: {
+    id: 'SHIP_VELOCITY',
+    label: 'CLASS 01 // VELOCITY',
+    sublabel: 'DRAG TO ROTATE 360° • CLICK TO ASSEMBLE / SPECS',
+    accentHex: '#00e5ff',
+    highlightHex: 0x00e5ff,
+  },
+  LANDING_PAD: {
+    id: 'LANDING_PAD',
+    label: 'LANDING_PAD // BAY 01',
+    sublabel: 'MAG-LOCK TURNTABLE • CLICK FOR DIAGNOSTICS',
+    accentHex: '#00e5ff',
+    highlightHex: 0x00e5ff,
+  },
+  BAY_WINDOW: {
+    id: 'BAY_WINDOW',
+    label: 'BAY_WINDOW // ORBITAL VIEWPORT',
+    sublabel: 'SECTOR 01 DEEP SPACE TELEMETRY • CLICK TO VIEW',
+    accentHex: '#48e5ff',
+    highlightHex: 0x00e5ff,
+  },
+  TROPHY_STAND: {
+    id: 'TROPHY_STAND',
+    label: 'TROPHY_STAND // PILOT HONORS',
+    sublabel: 'ACHIEVEMENTS & SORTIE MEDALS • CLICK TO OPEN',
+    accentHex: '#ffb300',
+    highlightHex: 0xffb300,
+  },
+  BANNER_SLOT_01: {
+    id: 'BANNER_SLOT_01',
+    label: 'BANNER_SLOT_01 // SQUADRON RANK',
+    sublabel: 'VANGUARD DIVISION EMBLEM • CLICK TO INSPECT',
+    accentHex: '#00e5ff',
+    highlightHex: 0x00e5ff,
+  },
+  BANNER_SLOT_02: {
+    id: 'BANNER_SLOT_02',
+    label: 'BANNER_SLOT_02 // COMBAT RECORD',
+    sublabel: 'CAMPAIGN SERVICE BANNER • CLICK TO INSPECT',
+    accentHex: '#00e5ff',
+    highlightHex: 0x00e5ff,
+  },
+});
+
+export class HangarScene {
+  constructor(worldScene, assetLoader) {
+    this.world = worldScene;
+    this.assetLoader = assetLoader;
+
+    // Hangar_Bay sits natively at World (0, 0, 0) — LANDING_PAD top surface at exact Y = 0.000
+    this.center = new THREE.Vector3(0, 0, 0);
+    this.padShipPos = new THREE.Vector3(0, 0, 0);
+    this.padShipRotY = Math.PI * 0.72; // Hero 3/4 view showing Split-Bow nose, canopy & wings
+
+    this.group = new THREE.Group();
+    this.group.name = 'SciFiHangarZone';
+    this.group.position.copy(this.center);
+    this.world.add(this.group);
+
+    // Loaded 3D GLB references
+    this.hangarBay = null;
+    this.bayTargets = {};
+    this.weldingArm = null;
+    this.maintDrone = null;
+    this.droneScanCone = null;
+
+    // Dynamic accent lights, volumetric Trophy cone & panoramic space vista
+    this.padAccentLight = null;
+    this.trophySpotLight = null;
+    this.trophyLightConeMat = null;
+    this.targetAccentColor = new THREE.Color(0x00e5ff);
+    this.currentAccentColor = new THREE.Color(0x00e5ff);
+    this.vistaPlanet = null;
+    this.vistaStars = null;
+    this.vistaNebulas = [];
+
+    // Ship stage group seated directly at LANDING_PAD origin (0, 0, 0)
+    this.shipStageGroup = new THREE.Group();
+    this.shipStageGroup.name = 'Ship_Stage_Group';
+    this.shipStageGroup.position.copy(this.padShipPos);
+    this.shipStageGroup.rotation.y = this.padShipRotY;
+    this.group.add(this.shipStageGroup);
+
+    // 3D Callout anchor markers inside shipStageGroup (calibrated for 11.6m Ship_Velocity v2)
+    this.calloutAnchors = {
+      assembly: new THREE.Object3D(), // Forward cockpit / upper hull seam
+      craft: new THREE.Object3D(),    // Dorsal fin / engine spine
+      system: new THREE.Object3D(),   // Split-bow / primary laser cannon
+    };
+    this.calloutAnchors.assembly.position.set(0.6, 2.25, -1.1);
+    this.calloutAnchors.craft.position.set(-1.35, 3.0, 3.4);
+    this.calloutAnchors.system.position.set(2.1, 1.15, -3.2);
+    this.shipStageGroup.add(
+      this.calloutAnchors.assembly,
+      this.calloutAnchors.craft,
+      this.calloutAnchors.system
+    );
+
+    // World-space clipping planes for Nano-Assembly scan
+    this.realClipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+    this.holoClipPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+
+    this.velocityReal = null;
+    this.velocityHolo = null;
+    this.titanHolo = null;
+    this.phantomHolo = null;
+
+    // Scan ring & welding plasma effects
+    this.scanRingGroup = null;
+    this.scanSparks = null;
+    this.weldBeam = null;
+    this.weldSparks = null;
+    this.weldSparkData = [];
+    this.weldLight = null;
+    this.torchGlowLight = null;
+
+    // Raycaster interactive target tracking
+    this.interactableMeshes = [];
+    this.targetGroups = new Map();
+    this.hoveredTargetId = null;
+
+    // State controls
+    this.activeShipId = null;
+    this.isAssembling = false;
+    this.assemblyProgress = 0;
+    this.assemblyDuration = 3.8;
+    this.isReady = false;
+    this.thrusterPower = 0;
+    this.userYawOffset = 0;
+    this.targetYawOffset = 0;
+
+    // Reusable math helpers
+    this._tmpPoint = new THREE.Vector3();
+    this._tmpNormal = new THREE.Vector3();
+    this._tmpTipWorld = new THREE.Vector3();
+    this._tmpScanWorld = new THREE.Vector3();
+    this._tmpQuat = new THREE.Quaternion();
+    this._tmpEuler = new THREE.Euler();
+    this._tmpDroneTarget = new THREE.Vector3();
+
+    this._buildPanoramicSpaceVista();
+    this._buildTrophyVolumetricCone();
+    this._buildLighting();
+  }
+
+  /**
+   * Called after AssetLoader.preloadCoreAssets() finishes loading all 3 GLBs.
+   * Instantiates Hangar_Bay.glb, Hangar_Props.glb, and Ship_Velocity.glb (v2).
+   */
+  initAssets() {
+    this._initHangarBayGLB();
+    this._initHangarPropsGLB();
+    this._initShips();
+    this._registerRaycasterTargets();
+  }
+
+  // Backward-compatible alias if any caller still invokes initShips()
+  initShips() {
+    this.initAssets();
+  }
+
+  _initHangarBayGLB() {
+    const { root, targets } = this.assetLoader.createHangarBayModel();
+    this.hangarBay = root;
+    this.bayTargets = targets;
+    this.group.add(this.hangarBay);
+  }
+
+  _initHangarPropsGLB() {
+    const { weldingArm, maintDrone } = this.assetLoader.createHangarPropsUnits();
+    this.weldingArm = weldingArm;
+    this.maintDrone = maintDrone;
+
+    // 1. Place WELDING_ARM_RIG base flush on Hangar_Bay floor (Y = -0.200m) beside LANDING_PAD
+    //    Left-rear flank (-5.75, -0.200, -1.65), angled inward toward Ship_Velocity at (0, 1.5, 0)
+    this.weldingArm.pivot.position.set(-5.75, -0.200, -1.65);
+    this.weldingArm.pivot.rotation.y = -0.28;
+    this.group.add(this.weldingArm.pivot);
+
+    // Subtle plasma arc point light attached to Torch_Tip anchor
+    this.torchGlowLight = new THREE.PointLight(0x00e5ff, 1.4, 7.5, 2.0);
+    this.weldingArm.tipAnchor.add(this.torchGlowLight);
+
+    // 2. Place MAINT_DRONE hovering clear inside the hangar bay
+    this.maintDrone.pivot.position.set(5.4, 3.1, 1.6);
+    this.group.add(this.maintDrone.pivot);
+
+    // Volumetric cyan holographic scan cone projecting from the drone's Optic Sensor (+Z forward)
+    const coneGeo = new THREE.ConeGeometry(1.05, 4.2, 20, 1, true);
+    coneGeo.rotateX(-Math.PI / 2);
+    coneGeo.translate(0, 0, 2.55);
+    this.droneScanCone = new THREE.Mesh(
+      coneGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x00e5ff,
+        transparent: true,
+        opacity: 0.14,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.droneScanCone.visible = false;
+    this.maintDrone.pivot.add(this.droneScanCone);
+  }
+
+  _initShips() {
+    // Ship_Velocity (Hybrid v2) parked flush on LANDING_PAD at (0, 0, 0) with Landing_Gear visible
+    this.velocityReal = this.assetLoader.createVelocityRealModel({
+      scale: 1.0,
+      clippingPlanes: [this.realClipPlane],
+      hideLandingGear: false,
+    });
+    this.velocityReal.visible = false;
+    this.shipStageGroup.add(this.velocityReal);
+
+    this.velocityHolo = this.assetLoader.createVelocityHologram({
+      scale: 1.0,
+      color: 0x00e5ff,
+      edgeColor: 0x62f4ff,
+      clippingPlanes: [this.holoClipPlane],
+      hideLandingGear: false,
+      centerOnCore: false,
+    });
+    this.velocityHolo.visible = false;
+    this.shipStageGroup.add(this.velocityHolo);
+
+    // Locked procedural prototype holograms (floated cleanly above LANDING_PAD)
+    this.titanHolo = this.assetLoader.createTitanHologram({
+      scale: 1.48,
+      color: 0xff3038,
+      edgeColor: 0xff6e54,
+    });
+    this.titanHolo.position.y = 1.95;
+    this.titanHolo.visible = false;
+    this.shipStageGroup.add(this.titanHolo);
+
+    this.phantomHolo = this.assetLoader.createPhantomHologram({
+      scale: 1.52,
+      color: 0xa838ff,
+      edgeColor: 0xe879f9,
+    });
+    this.phantomHolo.position.y = 1.95;
+    this.phantomHolo.visible = false;
+    this.shipStageGroup.add(this.phantomHolo);
+
+    this._buildNanoScanEffect();
+    this._buildWeldSparks();
+  }
+
+  _registerRaycasterTargets() {
+    this.interactableMeshes = [];
+    this.targetGroups.clear();
+
+    const registerObject = (targetId, rootObj) => {
+      if (!rootObj) return;
+      const meshes = [];
+      rootObj.traverse((child) => {
+        if (!child.isMesh) return;
+        child.userData.interactableId = targetId;
+        this.interactableMeshes.push(child);
+        meshes.push(child);
+      });
+      if (!this.targetGroups.has(targetId)) {
+        this.targetGroups.set(targetId, []);
+      }
+      this.targetGroups.get(targetId).push(...meshes);
+    };
+
+    // 5 Interactive Hangar_Bay.glb objects
+    registerObject('LANDING_PAD', this.bayTargets.LANDING_PAD);
+    registerObject('BAY_WINDOW', this.bayTargets.BAY_WINDOW);
+    registerObject('TROPHY_STAND', this.bayTargets.TROPHY_STAND);
+    registerObject('BANNER_SLOT_01', this.bayTargets.BANNER_SLOT_01);
+    registerObject('BANNER_SLOT_02', this.bayTargets.BANNER_SLOT_02);
+
+    // Ship_Velocity real + hologram meshes
+    registerObject('SHIP_VELOCITY', this.velocityReal);
+    registerObject('SHIP_VELOCITY', this.velocityHolo);
+  }
+
+  /**
+   * Raycast test against all visible Hangar interactables (LANDING_PAD, BAY_WINDOW,
+   * TROPHY_STAND, BANNER_SLOT_01, BANNER_SLOT_02, SHIP_VELOCITY).
+   * Returns interactable metadata object or null.
+   */
+  pickInteractable(raycaster) {
+    if (this.interactableMeshes.length === 0) return null;
+    const hits = raycaster.intersectObjects(this.interactableMeshes, false);
+    for (const hit of hits) {
+      // Ignore hidden ship meshes (e.g. when velocityReal is invisible)
+      let obj = hit.object;
+      let isVisible = true;
+      while (obj) {
+        if (!obj.visible) {
+          isVisible = false;
+          break;
+        }
+        obj = obj.parent;
+      }
+      if (!isVisible) continue;
+
+      const id = hit.object.userData.interactableId;
+      if (id && HANGAR_INTERACTABLES[id]) {
+        return {
+          ...HANGAR_INTERACTABLES[id],
+          distance: hit.distance,
+          point: hit.point,
+          objectName: hit.object.name,
+        };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Applies subtle emissive hover feedback on the hovered Hangar object.
+   */
+  setHoveredTarget(targetId) {
+    if (this.hoveredTargetId === targetId) return;
+
+    // Restore previous hovered target materials
+    if (this.hoveredTargetId) {
+      this._applyHoverVisual(this.hoveredTargetId, false);
+    }
+
+    this.hoveredTargetId = targetId;
+
+    if (this.hoveredTargetId) {
+      this._applyHoverVisual(this.hoveredTargetId, true);
+    }
+  }
+
+  _applyHoverVisual(targetId, isHovered) {
+    const meshes = this.targetGroups.get(targetId);
+    const meta = HANGAR_INTERACTABLES[targetId];
+    if (!meshes || !meta) return;
+
+    for (const mesh of meshes) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        if (!m || !m.emissive) continue;
+        const baseIntensity = m.userData.baseEmissiveIntensity ?? 0;
+        const baseHex = m.userData.baseEmissiveHex ?? 0x000000;
+
+        if (isHovered) {
+          if (baseIntensity > 0.2) {
+            m.emissiveIntensity = baseIntensity * 1.48;
+          } else {
+            m.emissive.setHex(meta.highlightHex);
+            m.emissiveIntensity = 0.22;
+          }
+        } else {
+          m.emissive.setHex(baseHex);
+          m.emissiveIntensity = baseIntensity;
+        }
+      }
+    }
+  }
+
+  /**
+   * Projects 3D ship callout anchor points into viewport pixel coordinates.
+   */
+  getProjectedCallouts(camera, width, height) {
+    const result = {};
+    this.shipStageGroup.updateMatrixWorld(true);
+    for (const [key, obj] of Object.entries(this.calloutAnchors)) {
+      const worldPos = new THREE.Vector3();
+      obj.getWorldPosition(worldPos);
+      worldPos.project(camera);
+      result[key] = {
+        x: (worldPos.x * 0.5 + 0.5) * width,
+        y: (-worldPos.y * 0.5 + 0.5) * height,
+      };
+    }
+    return result;
+  }
+
+  enterStandbyHologram() {
+    this.activeShipId = null;
+    this.isAssembling = false;
+    this.isReady = false;
+    this.assemblyProgress = 0;
+    this.thrusterPower = 0;
+    this.userYawOffset = 0;
+    this.targetYawOffset = 0;
+
+    this.targetAccentColor.setHex(0x00e5ff);
+    this._hideAllShipMeshes();
+    if (this.velocityHolo) {
+      this.velocityHolo.visible = true;
+      this._setClipBoundsForProgress(0);
+    }
+    if (this.velocityReal) {
+      this.velocityReal.visible = false;
+      this.velocityReal.userData.thrusterFX.setIntensity(0);
+    }
+    this._setScanVisualsActive(false);
+  }
+
+  showShipClass(shipId) {
+    const meta = SHIP_CLASSES[shipId];
+    if (!meta) return;
+
+    this.activeShipId = shipId;
+    this.targetAccentColor.setHex(meta.accentInt);
+    this._hideAllShipMeshes();
+
+    if (shipId === 'VELOCITY') {
+      this.isAssembling = true;
+      this.isReady = false;
+      this.assemblyProgress = 0;
+      this.thrusterPower = 0;
+
+      this.velocityHolo.visible = true;
+      this.velocityReal.visible = true;
+      this.velocityReal.userData.thrusterFX.setIntensity(0);
+      this._setScanVisualsActive(true);
+    } else if (shipId === 'TITAN') {
+      this.isAssembling = false;
+      this.isReady = false;
+      this.assemblyProgress = 0;
+      this.thrusterPower = 0;
+      this.titanHolo.visible = true;
+      this._setScanVisualsActive(false);
+    } else if (shipId === 'PHANTOM') {
+      this.isAssembling = false;
+      this.isReady = false;
+      this.assemblyProgress = 0;
+      this.thrusterPower = 0;
+      this.phantomHolo.visible = true;
+      this._setScanVisualsActive(false);
+    }
+  }
+
+  hideAll() {
+    this._hideAllShipMeshes();
+    this._setScanVisualsActive(false);
+    this.setHoveredTarget(null);
+    this.isAssembling = false;
+    this.isReady = false;
+    this.activeShipId = null;
+  }
+
+  addYawOffset(delta) {
+    this.targetYawOffset += delta;
+  }
+
+  update(dt, elapsed, onProgress) {
+    // 1. Accent color shift on under-pad light
+    const colorLerp = 1 - Math.exp(-dt * 4.5);
+    this.currentAccentColor.lerp(this.targetAccentColor, colorLerp);
+    if (this.padAccentLight) this.padAccentLight.color.copy(this.currentAccentColor);
+
+    // Slowly rotate deep space starfield, curved planet & nebula layers outside BAY_WINDOW
+    if (this.vistaPlanet) this.vistaPlanet.rotation.y = elapsed * 0.018;
+    if (this.vistaStars) this.vistaStars.rotation.z = elapsed * 0.003;
+    for (let i = 0; i < this.vistaNebulas.length; i++) {
+      const nb = this.vistaNebulas[i];
+      nb.mesh.rotation.z = nb.baseRot + Math.sin(elapsed * nb.driftSpeed + i) * 0.035;
+      nb.mesh.material.opacity = nb.baseOpacity * (0.9 + Math.sin(elapsed * 0.45 + i * 1.7) * 0.1);
+    }
+
+    // Subtle atmospheric dust shimmer in the Trophy Stand overhead volumetric spotlight cone
+    if (this.trophyLightConeMat) {
+      this.trophyLightConeMat.uniforms.uTime.value = elapsed;
+    }
+
+    // 2. Keep Ship_Velocity firmly parked on LANDING_PAD at Y = 0.000 (smooth 360° user rotation)
+    const yawLerp = 1 - Math.exp(-dt * 14.0);
+    this.userYawOffset += (this.targetYawOffset - this.userYawOffset) * yawLerp;
+    this.shipStageGroup.position.set(0, 0, 0);
+    this.shipStageGroup.rotation.set(0, this.padShipRotY + this.userYawOffset, 0);
+
+    // Gentle hover bob ONLY for locked floating holographic prototypes (TITAN / PHANTOM)
+    const protoBob = Math.sin(elapsed * 1.9) * 0.14;
+    if (this.titanHolo && this.titanHolo.visible) {
+      this.titanHolo.position.y = 1.95 + protoBob;
+      this.titanHolo.rotation.y = Math.sin(elapsed * 0.45) * 0.25;
+    }
+    if (this.phantomHolo && this.phantomHolo.visible) {
+      this.phantomHolo.position.y = 1.95 + protoBob;
+      this.phantomHolo.rotation.y = Math.sin(elapsed * 0.45) * 0.25;
+    }
+
+    // 3. Nano-Assembly progression (Nose -Z -> Tail +Z across 11.6m hull)
+    if (this.isAssembling) {
+      this.assemblyProgress = Math.min(100, this.assemblyProgress + (dt / this.assemblyDuration) * 100);
+      if (onProgress) onProgress(this.assemblyProgress);
+
+      this._setClipBoundsForProgress(this.assemblyProgress);
+
+      if (this.assemblyProgress >= 78) {
+        this.thrusterPower = (this.assemblyProgress - 78) / 22;
+      }
+
+      if (this.assemblyProgress >= 100) {
+        this.isAssembling = false;
+        this.isReady = true;
+        this.thrusterPower = 1;
+        this.velocityHolo.visible = false;
+        this._setScanVisualsActive(false);
+        this._setClipBoundsForProgress(100);
+      }
+    } else if (this.isReady) {
+      this._setClipBoundsForProgress(100);
+      this.thrusterPower = 1;
+    } else if (this.activeShipId === null && this.velocityHolo && this.velocityHolo.visible) {
+      this._setClipBoundsForProgress(0);
+    }
+
+    if (this.velocityReal && this.velocityReal.visible) {
+      this.velocityReal.userData.thrusterFX.setIntensity(this.thrusterPower, elapsed);
+    }
+
+    // 4. Animate Nano-Scan Ring, Rigged Welding Arm, Sparks & Rigged Maintenance Drone
+    if (this.scanRingGroup && this.scanRingGroup.visible) {
+      this.scanRingGroup.rotation.z = elapsed * 2.3;
+      if (this.scanSparks) this.scanSparks.rotation.z = -elapsed * 3.8;
+    }
+
+    this._updateWeldingArmRig(dt, elapsed);
+    this._updateWeldSparks(dt, elapsed);
+    this._updateMaintDroneRig(dt, elapsed);
+
+    // 5. Locked Hologram shimmer
+    for (const locked of [this.titanHolo, this.phantomHolo]) {
+      if (locked && locked.visible && locked.userData.holoMaterials) {
+        const m = locked.userData.holoMaterials;
+        m.edge.opacity = 0.84 + Math.sin(elapsed * 9) * 0.07;
+        m.fill.opacity = 0.12 + Math.sin(elapsed * 3.0) * 0.025;
+      }
+    }
+  }
+
+  /**
+   * Smoothly animates WELDING_ARM_RIG's 4-bone articulated hierarchy:
+   * Bone_Base -> Bone_Joint_02 -> Bone_Joint_01 -> Torch_Tip
+   */
+  _updateWeldingArmRig(dt, elapsed) {
+    if (!this.weldingArm) return;
+    const { bones, restQuats, tipAnchor } = this.weldingArm;
+    const active = this.isAssembling ? 1.0 : 0.0;
+
+    // Smooth kinematic motion: gentle maintenance sweep in idle, energetic precision welding during assembly
+    const sweepRate = this.isAssembling ? 2.4 : 0.65;
+    const baseYaw = this.isAssembling
+      ? (this.assemblyProgress / 100 - 0.5) * 0.52 + Math.sin(elapsed * 2.2) * 0.06
+      : Math.sin(elapsed * sweepRate) * 0.22;
+
+    const joint02Pitch =
+      Math.sin(elapsed * (sweepRate * 1.15) + 0.6) * (0.09 + active * 0.09) + active * 0.10;
+    const joint01Pitch =
+      Math.cos(elapsed * (sweepRate * 1.45) + 1.1) * (0.12 + active * 0.12) - active * 0.08;
+    const torchSweep = Math.sin(elapsed * (this.isAssembling ? 7.5 : 1.8)) * (0.08 + active * 0.08);
+
+    const applyBoneDelta = (key, rx, ry, rz) => {
+      const bone = bones[key];
+      const rest = restQuats[key];
+      if (!bone || !rest) return;
+      this._tmpEuler.set(rx, ry, rz, 'XYZ');
+      this._tmpQuat.setFromEuler(this._tmpEuler);
+      bone.quaternion.copy(rest).multiply(this._tmpQuat);
+    };
+
+    // Bone_Base swivels turntable around local Y (bone axis up)
+    applyBoneDelta('base', 0, baseYaw, 0);
+    // Bone_Joint_02 & Bone_Joint_01 articulate in arm plane
+    applyBoneDelta('joint02', joint02Pitch, 0, joint02Pitch * 0.35);
+    applyBoneDelta('joint01', joint01Pitch * 0.6, 0, joint01Pitch);
+    // Torch_Tip fine plasma welding aim
+    applyBoneDelta('torchTip', torchSweep * 0.7, 0, torchSweep);
+
+    // Update Torch_Tip glow intensity & plasma laser beam during Nano-Assembly
+    if (this.torchGlowLight) {
+      const flicker = 0.75 + Math.abs(Math.sin(elapsed * 34)) * 0.5;
+      this.torchGlowLight.intensity = this.isAssembling ? 3.8 * flicker : 1.15 * flicker;
+    }
+
+    if (this.weldBeam && this.weldBeam.visible && this.scanRingGroup && tipAnchor) {
+      tipAnchor.getWorldPosition(this._tmpTipWorld);
+      const weldTarget = new THREE.Vector3(
+        -1.6 + Math.sin(elapsed * 9.5) * 0.45,
+        1.45 + Math.cos(elapsed * 12.0) * 0.35,
+        0
+      );
+      this.scanRingGroup.localToWorld(weldTarget);
+
+      const posAttr = this.weldBeam.geometry.attributes.position;
+      posAttr.setXYZ(0, this._tmpTipWorld.x, this._tmpTipWorld.y, this._tmpTipWorld.z);
+      posAttr.setXYZ(1, weldTarget.x, weldTarget.y, weldTarget.z);
+      posAttr.needsUpdate = true;
+    }
+  }
+
+  /**
+   * Smoothly orbits MAINT_DRONE inside Hangar_Bay while animating its 3 bones independently:
+   * Bone_Drone_Root -> (Claw_Arm_L, Claw_Arm_R)
+   */
+  _updateMaintDroneRig(dt, elapsed) {
+    if (!this.maintDrone) return;
+    const { pivot, bones, restQuats } = this.maintDrone;
+    const lerp = 1 - Math.exp(-dt * 3.6);
+
+    if (this.isAssembling) {
+      // Hover closely beside right wing scanning the Nano-Assembly seam
+      this._tmpDroneTarget.set(
+        5.2 + Math.sin(elapsed * 1.4) * 0.45,
+        2.85 + Math.sin(elapsed * 2.8) * 0.22,
+        1.2 + Math.cos(elapsed * 1.2) * 0.85
+      );
+      pivot.position.lerp(this._tmpDroneTarget, lerp);
+      if (this.droneScanCone) this.droneScanCone.visible = true;
+    } else {
+      // Smooth elliptical patrol orbit around Ship_Velocity well inside walls & below girders
+      const angle = elapsed * 0.34 + 0.55;
+      this._tmpDroneTarget.set(
+        Math.cos(angle) * 6.3,
+        3.15 + Math.sin(elapsed * 2.1) * 0.34,
+        Math.sin(angle) * 4.5
+      );
+      pivot.position.lerp(this._tmpDroneTarget, lerp);
+      if (this.droneScanCone) this.droneScanCone.visible = false;
+    }
+
+    // MAINT_DRONE native forward is +Z -> lookAt aims Optic Sensor directly at Ship_Velocity core!
+    pivot.lookAt(0, SHIP_VELOCITY_STATS.coreY + 0.15, 0);
+
+    // 1. Bone_Drone_Root subtle hover pitch/roll stabilization
+    if (bones.root && restQuats.root) {
+      this._tmpEuler.set(
+        Math.sin(elapsed * 2.1) * 0.07,
+        0,
+        Math.cos(elapsed * 1.6) * 0.08,
+        'XYZ'
+      );
+      this._tmpQuat.setFromEuler(this._tmpEuler);
+      bones.root.quaternion.copy(restQuats.root).multiply(this._tmpQuat);
+    }
+
+    // 2. Claw_Arm_L independent articulation
+    if (bones.clawL && restQuats.clawL) {
+      const waveL = Math.sin(elapsed * (this.isAssembling ? 4.2 : 2.1)) * 0.24;
+      const spreadL = Math.cos(elapsed * 1.7) * 0.10;
+      this._tmpEuler.set(waveL, spreadL, waveL * 0.35, 'XYZ');
+      this._tmpQuat.setFromEuler(this._tmpEuler);
+      bones.clawL.quaternion.copy(restQuats.clawL).multiply(this._tmpQuat);
+    }
+
+    // 3. Claw_Arm_R independent articulation (out-of-phase from Claw_Arm_L!)
+    if (bones.clawR && restQuats.clawR) {
+      const waveR = Math.sin(elapsed * (this.isAssembling ? 4.2 : 2.1) + 1.45) * 0.24;
+      const spreadR = Math.cos(elapsed * 1.7 + 1.1) * 0.10;
+      this._tmpEuler.set(waveR, -spreadR, -waveR * 0.35, 'XYZ');
+      this._tmpQuat.setFromEuler(this._tmpEuler);
+      bones.clawR.quaternion.copy(restQuats.clawR).multiply(this._tmpQuat);
+    }
+  }
+
+  _setClipBoundsForProgress(progress) {
+    const startZ = -6.0;
+    const endZ = 6.0;
+    const t = Math.max(0, Math.min(1, progress / 100));
+    const localScanZ = THREE.MathUtils.lerp(startZ, endZ, t);
+
+    this.shipStageGroup.updateMatrixWorld(true);
+
+    this._tmpPoint.set(0, 0, localScanZ).applyMatrix4(this.shipStageGroup.matrixWorld);
+    this._tmpNormal.set(0, 0, 1).transformDirection(this.shipStageGroup.matrixWorld).normalize();
+
+    this.realClipPlane.setFromNormalAndCoplanarPoint(
+      this._tmpNormal.clone().negate(),
+      this._tmpPoint
+    );
+    this.holoClipPlane.setFromNormalAndCoplanarPoint(this._tmpNormal, this._tmpPoint);
+
+    if (this.scanRingGroup) {
+      this.scanRingGroup.position.set(0, SHIP_VELOCITY_STATS.coreY, localScanZ);
+      const profile = 0.58 + Math.sin(t * Math.PI) * 0.45;
+      this.scanRingGroup.scale.set(profile, profile * 0.42, 1);
+    }
+  }
+
+  _setScanVisualsActive(active) {
+    if (this.scanRingGroup) this.scanRingGroup.visible = active;
+    if (this.weldBeam) this.weldBeam.visible = active;
+    if (this.weldLight && !active) this.weldLight.intensity = 0;
+  }
+
+  _hideAllShipMeshes() {
+    if (this.velocityReal) this.velocityReal.visible = false;
+    if (this.velocityHolo) this.velocityHolo.visible = false;
+    if (this.titanHolo) this.titanHolo.visible = false;
+    if (this.phantomHolo) this.phantomHolo.visible = false;
+  }
+
+  _buildNanoScanEffect() {
+    this.scanRingGroup = new THREE.Group();
+    this.scanRingGroup.visible = false;
+
+    const ringGeo = new THREE.TorusGeometry(4.8, 0.055, 10, 48);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x00e5ff,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.scanRingGroup.add(new THREE.Mesh(ringGeo, ringMat));
+
+    const goldRingGeo = new THREE.TorusGeometry(5.05, 0.03, 8, 48);
+    const goldRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffb300,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.scanRingGroup.add(new THREE.Mesh(goldRingGeo, goldRingMat));
+
+    const discGeo = new THREE.CircleGeometry(4.7, 40);
+    const discMat = new THREE.MeshBasicMaterial({
+      color: 0x00e5ff,
+      transparent: true,
+      opacity: 0.08,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.scanRingGroup.add(new THREE.Mesh(discGeo, discMat));
+
+    const sparkCount = 72;
+    const sparkPos = new Float32Array(sparkCount * 3);
+    for (let i = 0; i < sparkCount; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 1.6 + Math.random() * 3.1;
+      sparkPos[i * 3] = Math.cos(a) * r;
+      sparkPos[i * 3 + 1] = Math.sin(a) * r;
+      sparkPos[i * 3 + 2] = (Math.random() - 0.5) * 0.45;
+    }
+    const sparkGeo = new THREE.BufferGeometry();
+    sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+    const sparkMat = new THREE.PointsMaterial({
+      color: 0x70f5ff,
+      size: 0.16,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.scanSparks = new THREE.Points(sparkGeo, sparkMat);
+    this.scanRingGroup.add(this.scanSparks);
+
+    this.shipStageGroup.add(this.scanRingGroup);
+
+    // Bright Cyan Plasma Welding Beam from WELDING_ARM_RIG Torch_Tip to active scan seam
+    const beamGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, 1, 0),
+    ]);
+    const beamMat = new THREE.LineBasicMaterial({
+      color: 0x5ef4ff,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+    });
+    this.weldBeam = new THREE.Line(beamGeo, beamMat);
+    this.weldBeam.visible = false;
+    this.group.add(this.weldBeam);
+  }
+
+  /**
+   * Warm orange-gold welding spark shower emitted from WELDING_ARM_RIG Torch_Tip
+   * (and boosted dramatically onto the active Nano-Assembly seam!).
+   */
+  _buildWeldSparks() {
+    const count = 84;
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+
+    const warm1 = new THREE.Color(0xffb300);
+    const warm2 = new THREE.Color(0xffe69b);
+    const warm3 = new THREE.Color(0xff6b1a);
+
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = -4.0;
+      positions[i * 3 + 1] = 1.5;
+      positions[i * 3 + 2] = -1.6;
+
+      const c = i % 3 === 0 ? warm2 : i % 3 === 1 ? warm1 : warm3;
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+
+      this.weldSparkData.push({
+        vel: new THREE.Vector3(),
+        life: Math.random(),
+        maxLife: 0.35 + Math.random() * 0.55,
+      });
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    const mat = new THREE.PointsMaterial({
+      size: 0.18,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    this.weldSparks = new THREE.Points(geo, mat);
+    this.weldSparks.visible = true;
+    this.group.add(this.weldSparks);
+
+    // Dynamic flickering warm welding point light
+    this.weldLight = new THREE.PointLight(0xff9824, 0, 12, 1.8);
+    this.group.add(this.weldLight);
+  }
+
+  _updateWeldSparks(dt, elapsed) {
+    if (!this.weldSparks || !this.weldingArm) return;
+
+    // Emit from Torch_Tip in standby/ready (subtle sparks), or scan seam during assembly!
+    this.weldingArm.tipAnchor.getWorldPosition(this._tmpTipWorld);
+    const emitterOrigin = this._tmpTipWorld;
+
+    if (this.isAssembling && this.scanRingGroup) {
+      this.scanRingGroup.getWorldPosition(this._tmpScanWorld);
+      if (this.weldLight) {
+        this.weldLight.position.copy(this._tmpScanWorld).add(new THREE.Vector3(0, 0.5, 0));
+        const flicker = 0.65 + Math.abs(Math.sin(elapsed * 47)) * 0.7 + Math.abs(Math.cos(elapsed * 83)) * 0.4;
+        this.weldLight.intensity = 4.2 * flicker;
+      }
+      this.weldSparks.material.opacity = 0.95;
+    } else {
+      // Periodic subtle torch calibration sparks right at Torch_Tip
+      const pulse = Math.sin(elapsed * 1.4) > 0.35 ? 1.0 : 0.0;
+      if (this.weldLight) {
+        this.weldLight.position.copy(emitterOrigin);
+        this.weldLight.intensity = pulse * (1.2 + Math.abs(Math.sin(elapsed * 41)) * 0.8);
+      }
+      this.weldSparks.material.opacity = pulse > 0 ? 0.72 : 0.18;
+    }
+
+    const posAttr = this.weldSparks.geometry.attributes.position;
+    const floorY = -0.18; // Hangar_Bay floor level
+
+    for (let i = 0; i < this.weldSparkData.length; i++) {
+      const s = this.weldSparkData[i];
+      s.life += dt;
+      if (s.life >= s.maxLife) {
+        s.life = 0;
+        s.maxLife = 0.26 + Math.random() * 0.48;
+
+        const useScan = this.isAssembling && i % 2 === 0 && this.scanRingGroup;
+        const src = useScan ? this._tmpScanWorld : emitterOrigin;
+        const spread = useScan ? 1.4 : 0.12;
+
+        posAttr.setXYZ(
+          i,
+          src.x + (Math.random() - 0.5) * spread,
+          src.y + (Math.random() - 0.5) * (spread * 0.5),
+          src.z + (Math.random() - 0.5) * spread
+        );
+        const speedScale = this.isAssembling ? 1.0 : 0.52;
+        s.vel.set(
+          ((Math.random() - 0.35) * 3.2) * speedScale,
+          (0.8 + Math.random() * 2.2) * speedScale,
+          ((Math.random() - 0.5) * 2.6) * speedScale
+        );
+      } else {
+        s.vel.y -= 8.4 * dt;
+        let nx = posAttr.getX(i) + s.vel.x * dt;
+        let ny = posAttr.getY(i) + s.vel.y * dt;
+        let nz = posAttr.getZ(i) + s.vel.z * dt;
+        if (ny < floorY) {
+          ny = floorY;
+          s.vel.y *= -0.32;
+          s.vel.x *= 0.68;
+          s.vel.z *= 0.68;
+        }
+        posAttr.setXYZ(i, nx, ny, nz);
+      }
+    }
+    posAttr.needsUpdate = true;
+  }
+
+  /**
+   * Soft Volumetric Light Cone shining down from the ceiling lamp onto TROPHY_STAND
+   * (AdditiveBlending + depthWrite: false + smooth vertical & Fresnel edge fade).
+   */
+  _buildTrophyVolumetricCone() {
+    // Ceiling lamp lens sits at (+8.85, 8.22, -5.05), Trophy pedestal base at Y = -0.20..3.45
+    const coneHeight = 7.15;
+    const coneGeo = new THREE.CylinderGeometry(0.76, 1.92, coneHeight, 40, 1, true);
+
+    this.trophyLightConeMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColorTop: { value: new THREE.Color(0xcff7ff) },
+        uColorBot: { value: new THREE.Color(0x00e5ff) },
+        uOpacity: { value: 0.24 },
+        uTime: { value: 0 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        void main() {
+          vUv = uv;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vNormal = normalize(normalMatrix * normal);
+          vViewDir = normalize(-mvPos.xyz);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColorTop;
+        uniform vec3 uColorBot;
+        uniform float uOpacity;
+        uniform float uTime;
+        varying vec2 vUv;
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        void main() {
+          // Soft vertical falloff (bright near ceiling emitter, feathering smoothly toward floor)
+          float topFade = smoothstep(1.0, 0.88, vUv.y);
+          float verticalFade = pow(smoothstep(0.02, 0.92, vUv.y), 1.35) * topFade;
+
+          // Soft volumetric Fresnel edge feathering so cone edges never look sharp
+          float facing = abs(dot(normalize(vNormal), normalize(vViewDir)));
+          float edgeFade = pow(facing, 1.75);
+
+          // Subtle atmospheric light-shaft shimmer
+          float rays = 0.88 + 0.12 * sin(vUv.x * 25.1327 + uTime * 0.65);
+
+          vec3 col = mix(uColorBot, uColorTop, smoothstep(0.3, 1.0, vUv.y));
+          float alpha = verticalFade * edgeFade * rays * uOpacity;
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    const coneMesh = new THREE.Mesh(coneGeo, this.trophyLightConeMat);
+    coneMesh.name = 'Trophy_Volumetric_Light_Cone';
+    coneMesh.position.set(8.85, 8.20 - coneHeight * 0.5, -5.05);
+    coneMesh.renderOrder = 3;
+    // Exclude cone from Raycaster so clicks still pass straight onto TROPHY_STAND!
+    coneMesh.raycast = () => {};
+    this.group.add(coneMesh);
+  }
+
+  /**
+   * Procedural soft multi-puff Nebula CanvasTexture for deep space behind BAY_WINDOW.
+   */
+  _createNebulaCloudTexture(stops, seedOffset = 0) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, 512, 512);
+
+    // Deterministic pseudo-random helper so nebula composition always looks balanced
+    let s = 1337 + seedOffset * 97;
+    const rand = () => {
+      s = (s * 16807) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+
+    // Soft overlapping organic cosmic cloud puffs concentrated along a gentle diagonal ribbon
+    for (let i = 0; i < 34; i++) {
+      const t = rand();
+      const cx = 75 + t * 360 + (rand() - 0.5) * 90;
+      const cy = 370 - t * 230 + (rand() - 0.5) * 115;
+      const r = 65 + rand() * 135;
+
+      const grad = ctx.createRadialGradient(cx, cy, r * 0.08, cx, cy, r);
+      const stop = stops[i % stops.length];
+      grad.addColorStop(0.0, stop.inner);
+      grad.addColorStop(0.45, stop.mid);
+      grad.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Fine luminous star-dust cluster sparkles embedded inside the nebula band
+    for (let i = 0; i < 95; i++) {
+      const t = rand();
+      const sx = 85 + t * 340 + (rand() - 0.5) * 120;
+      const sy = 360 - t * 220 + (rand() - 0.5) * 120;
+      const sr = 0.7 + rand() * 1.6;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(180, 245, 255, 0.75)' : 'rgba(220, 200, 255, 0.55)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  /**
+   * Deep Space Starfield + Multi-Layer Cosmic Nebula + Curved Planet Horizon directly outside BAY_WINDOW (Z < -9m).
+   * Renders cleanly through Hangar_Bay's transparent Mat_Bay_Glass pane!
+   */
+  _buildPanoramicSpaceVista() {
+    const vistaGroup = new THREE.Group();
+    vistaGroup.name = 'Hangar_Space_Vista';
+    vistaGroup.position.set(0, 0, -28);
+
+    // 1. Rich Multi-Layer Cosmic Nebula Clouds (Deep Blue / Cosmic Violet / Luminous Cyan wisps)
+    const nebulaLayers = [
+      {
+        pos: [-3.5, 5.5, -24],
+        scale: [46, 26],
+        rot: 0.08,
+        opacity: 0.85,
+        driftSpeed: 0.08,
+        seed: 1,
+        stops: [
+          { inner: 'rgba(22, 68, 165, 0.36)', mid: 'rgba(12, 34, 96, 0.16)' },
+          { inner: 'rgba(58, 34, 132, 0.30)', mid: 'rgba(28, 16, 74, 0.12)' },
+        ],
+      },
+      {
+        pos: [2.5, 4.2, -21],
+        scale: [38, 22],
+        rot: -0.06,
+        opacity: 0.78,
+        driftSpeed: -0.06,
+        seed: 2,
+        stops: [
+          { inner: 'rgba(116, 56, 178, 0.32)', mid: 'rgba(54, 24, 108, 0.12)' },
+          { inner: 'rgba(18, 128, 198, 0.28)', mid: 'rgba(10, 58, 122, 0.11)' },
+        ],
+      },
+      {
+        pos: [-0.5, 4.8, -18],
+        scale: [32, 16],
+        rot: 0.04,
+        opacity: 0.68,
+        driftSpeed: 0.11,
+        seed: 3,
+        stops: [
+          { inner: 'rgba(0, 210, 255, 0.26)', mid: 'rgba(16, 110, 190, 0.10)' },
+          { inner: 'rgba(165, 228, 255, 0.22)', mid: 'rgba(65, 118, 210, 0.08)' },
+        ],
+      },
+    ];
+
+    this.vistaNebulas = [];
+    for (const cfg of nebulaLayers) {
+      const tex = this._createNebulaCloudTexture(cfg.stops, cfg.seed);
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        opacity: cfg.opacity,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(cfg.scale[0], cfg.scale[1]), mat);
+      mesh.position.set(...cfg.pos);
+      mesh.rotation.z = cfg.rot;
+      vistaGroup.add(mesh);
+      this.vistaNebulas.push({
+        mesh,
+        baseRot: cfg.rot,
+        baseOpacity: cfg.opacity,
+        driftSpeed: cfg.driftSpeed,
+      });
+    }
+
+    // 2. Crisp Starfield Layer
+    const starCount = 780;
+    const pos = new Float32Array(starCount * 3);
+    const col = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 86;
+      pos[i * 3 + 1] = -8 + Math.random() * 48;
+      pos[i * 3 + 2] = -17 - Math.random() * 38;
+
+      const tint = Math.random();
+      col[i * 3] = tint > 0.78 ? 1.0 : tint > 0.55 ? 0.86 : 0.72;
+      col[i * 3 + 1] = tint > 0.78 ? 0.92 : tint > 0.55 ? 0.84 : 0.92;
+      col[i * 3 + 2] = 1.0;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    starGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+
+    this.vistaStars = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({
+        size: 0.44,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.95,
+        fog: false,
+      })
+    );
+    vistaGroup.add(this.vistaStars);
+
+    // 3. Curved Illuminated Planet Horizon visible on lower-right outside BAY_WINDOW
+    const pCanvas = document.createElement('canvas');
+    pCanvas.width = 512;
+    pCanvas.height = 256;
+    const pctx = pCanvas.getContext('2d');
+    const grad = pctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#103566');
+    grad.addColorStop(0.45, '#1b5a99');
+    grad.addColorStop(0.8, '#0b274b');
+    grad.addColorStop(1, '#041225');
+    pctx.fillStyle = grad;
+    pctx.fillRect(0, 0, 512, 256);
+
+    for (let i = 0; i < 45; i++) {
+      pctx.fillStyle = `rgba(185, 232, 255, ${0.08 + Math.random() * 0.16})`;
+      pctx.beginPath();
+      pctx.ellipse(
+        Math.random() * 512,
+        Math.random() * 256,
+        50 + Math.random() * 140,
+        5 + Math.random() * 14,
+        0.08,
+        0,
+        Math.PI * 2
+      );
+      pctx.fill();
+    }
+
+    const planetGroup = new THREE.Group();
+    planetGroup.position.set(13, -22.5, -24);
+
+    const pGeo = new THREE.SphereGeometry(26.5, 48, 36);
+    const pMat = new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(pCanvas),
+      fog: false,
+    });
+    this.vistaPlanet = new THREE.Mesh(pGeo, pMat);
+    planetGroup.add(this.vistaPlanet);
+
+    // Crisp luminous cyan atmospheric limb arc
+    const atmoGeo = new THREE.SphereGeometry(27.7, 48, 36);
+    const atmoMat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(0x52dcff) } },
+      vertexShader: `
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        void main() {
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vNormal = normalize(normalMatrix * normal);
+          vViewDir = normalize(-mvPos.xyz);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        varying vec3 vNormal;
+        varying vec3 vViewDir;
+        void main() {
+          float rim = pow(1.0 - max(dot(vNormal, vViewDir), 0.0), 3.4);
+          gl_FragColor = vec4(uColor, rim * 0.92);
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    planetGroup.add(new THREE.Mesh(atmoGeo, atmoMat));
+
+    vistaGroup.add(planetGroup);
+    this.group.add(vistaGroup);
+  }
+
+  /**
+   * Calibrated Cool-vs-Warm interior PBR studio lighting tailored for Hangar_Bay (24m x 18m x 9.5m).
+   * Balances crisp #00E5FF cyan architectural light against rich #FFB300 Safety Amber pools.
+   */
+  _buildLighting() {
+    // Soft cool hemisphere fill inside the dark steel bay
+    const hemi = new THREE.HemisphereLight(0x98ceff, 0x141b26, 0.72);
+    this.group.add(hemi);
+
+    // Main overhead hangar bay directional key light
+    const keyLight = new THREE.DirectionalLight(0xe6f2ff, 1.45);
+    keyLight.position.set(6, 8.2, 5.5);
+    this.group.add(keyLight);
+
+    // Cool stellar backlight streaming through BAY_WINDOW (-Z)
+    const windowLight = new THREE.DirectionalLight(0x6ecbff, 1.0);
+    windowLight.position.set(-2, 5.5, -12);
+    this.group.add(windowLight);
+
+    // Restrained dual overhead bay point lights below girders for crisp titanium metallic bevels
+    const bayLightL = new THREE.PointLight(0x88d4ff, 10.5, 22, 1.65);
+    bayLightL.position.set(-4.5, 6.8, 1.5);
+    this.group.add(bayLightL);
+
+    const bayLightR = new THREE.PointLight(0x94d8ff, 10.5, 22, 1.65);
+    bayLightR.position.set(4.5, 6.8, -1.0);
+    this.group.add(bayLightR);
+
+    // Dedicated Trophy Stand overhead spotlight shining down at (+8.85, 8.2, -5.05)
+    this.trophySpotLight = new THREE.SpotLight(0xdaf6ff, 34, 14, Math.PI * 0.21, 0.55, 1.4);
+    this.trophySpotLight.position.set(8.85, 8.2, -5.05);
+    this.trophySpotLight.target.position.set(8.85, 1.4, -5.05);
+    this.group.add(this.trophySpotLight);
+    this.group.add(this.trophySpotLight.target);
+
+    // Rich Safety Amber (#FFB300) warm contrast lights at Trophy pedestal & pad hazard perimeters!
+    const trophyAmber = new THREE.PointLight(0xffb300, 8.2, 8.0, 1.65);
+    trophyAmber.position.set(8.15, 1.15, -4.35);
+    this.group.add(trophyAmber);
+
+    const padHazardAmberL = new THREE.PointLight(0xffb300, 3.8, 8.5, 1.75);
+    padHazardAmberL.position.set(-5.1, 0.55, 3.9);
+    this.group.add(padHazardAmberL);
+
+    const padHazardAmberR = new THREE.PointLight(0xffb300, 3.8, 8.5, 1.75);
+    padHazardAmberR.position.set(5.1, 0.55, 3.9);
+    this.group.add(padHazardAmberR);
+
+    // Restrained under-pad cyan glow above LANDING_PAD (keeps ship belly PBR details sharp)
+    this.padAccentLight = new THREE.PointLight(0x00e5ff, 3.4, 11, 1.75);
+    this.padAccentLight.position.set(0, 0.85, 0);
+    this.group.add(this.padAccentLight);
+  }
+}

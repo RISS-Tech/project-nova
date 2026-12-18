@@ -1,0 +1,23 @@
+MESH | Core_Glow | tris=116 | verts=208 | mats=3
+MESH | Engine_Main | tris=150 | verts=264 | mats=2
+MESH | Hull_Main | tris=372 | verts=732 | mats=5
+EMPTY | FX_Core | loc=(0.000, 0.000, 0.000)
+EMPTY | FX_Thruster_L | loc=(2.780, 0.050, -0.720)
+EMPTY | FX_Thruster_Main | loc=(2.960, 0.050, 0.000)
+EMPTY | FX_Thruster_R | loc=(2.780, 0.050, 0.720)
+EMPTY | Muzzle_Center | loc=(-2.950, 0.020, 0.000)
+EMPTY | Muzzle_Primary_L | loc=(-2.480, 0.000, -1.450)
+EMPTY | Muzzle_Primary_R | loc=(-2.480, 0.000, 1.450)
+TOTAL_TRIS: 638
+TOTAL_VERTS: 1204
+TOTAL_MATERIALS: 7
+DIMS_X_Y_Z: 5.900m x 1.760m x 5.760m
+BOUNDS_X: [-2.950, 2.950]
+BOUNDS_Y: [-0.500, 1.260]
+BOUNDS_Z: [-2.880, 2.880]
+GLB_SIZE_KB: 40.86 KB
+GLB_SIZE_BYTES: 41836
+BLEND_SIZE_KB: 100.75 KB
+BLEND_SIZE_BYTES: 103167
+BUDGET_CHECK (ENEMY): PASS (638 / 800 tris)
+AUDIT_STATUS: OK

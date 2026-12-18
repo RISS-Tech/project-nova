@@ -1,0 +1,23 @@
+MESH | Body_Hull | tris=860 | verts=1596 | mats=6
+MESH | Canopy_Glass | tris=124 | verts=150 | mats=2
+MESH | Engine_L | tris=336 | verts=574 | mats=5
+MESH | Engine_R | tris=336 | verts=574 | mats=5
+MESH | Landing_Gear | tris=1332 | verts=2028 | mats=6
+EMPTY | FX_Core | loc=(0.000, 1.450, 0.000)
+EMPTY | FX_Thruster_L | loc=(-1.380, 1.530, 5.820)
+EMPTY | FX_Thruster_R | loc=(1.380, 1.530, 5.820)
+EMPTY | Muzzle_Primary_L | loc=(-2.360, 1.090, -2.420)
+EMPTY | Muzzle_Primary_R | loc=(2.360, 1.090, -2.420)
+TOTAL_TRIS: 2988
+TOTAL_VERTS: 4922
+TOTAL_MATERIALS: 8
+DIMS_X_Y_Z: 9.710m x 3.212m x 11.600m
+BOUNDS_X: [-4.855, 4.855]
+BOUNDS_Y: [0.000, 3.212]
+BOUNDS_Z: [-5.800, 5.800]
+GLB_SIZE_KB: 148.85 KB
+GLB_SIZE_BYTES: 152420
+BLEND_SIZE_KB: 120.98 KB
+BLEND_SIZE_BYTES: 123882
+BUDGET_CHECK (PLAYER): PASS (2988 / 3500 tris)
+AUDIT_STATUS: OK
