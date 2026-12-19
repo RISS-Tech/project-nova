@@ -62,6 +62,13 @@ export const SHIP_CLASSES = Object.freeze({
       hasMissiles: false,
       missileDamage: 0,
       missileInterval: 0,
+      hasRailgun: false,
+      railgunDamage: 0,
+      railgunInterval: 0,
+      hasPhaseShift: false,
+      phaseDuration: 0,
+      phaseCooldown: 0,
+      phaseSpeedMult: 1.0,
     }),
     stats: {
       SPEED: 96,
@@ -90,6 +97,13 @@ export const SHIP_CLASSES = Object.freeze({
       hasMissiles: true,
       missileDamage: 35,
       missileInterval: 1.8,
+      hasRailgun: false,
+      railgunDamage: 0,
+      railgunInterval: 0,
+      hasPhaseShift: false,
+      phaseDuration: 0,
+      phaseCooldown: 0,
+      phaseSpeedMult: 1.0,
     }),
     stats: {
       SPEED: 52,
@@ -103,29 +117,36 @@ export const SHIP_CLASSES = Object.freeze({
     id: 'PHANTOM',
     code: 'CLASS 03',
     name: 'PHANTOM',
-    role: 'STEALTH / TACTICAL TECH',
-    weaponLabel: 'PHASE DISRUPTOR',
-    tagline: 'Forward-swept stealth interceptor featuring phase-warp drives and holographic decoy arrays.',
-    unlocked: false,
-    accentHex: '#b44cff',
-    accentInt: 0xb44cff,
-    secondaryHex: '#e879f9',
+    role: 'STEALTH / SNIPER',
+    weaponLabel: 'RAILGUN + PHASE SHIFT',
+    tagline: 'Ultra-agile faceted stealth sniper armed with high-velocity needles, piercing railgun lance & phase-shift cloak.',
+    unlocked: true,
+    accentHex: '#c84bff',
+    accentInt: 0xc84bff,
+    secondaryHex: '#e080ff',
     baseStats: Object.freeze({
-      baseHp: 110,
-      baseDamage: 17,
-      fireInterval: 0.16,
-      moveSpeedMult: 0.94,
+      baseHp: 80,
+      baseDamage: 14,
+      fireInterval: 0.19,
+      moveSpeedMult: 1.18,
       hasMissiles: false,
       missileDamage: 0,
       missileInterval: 0,
+      hasRailgun: true,
+      railgunDamage: 55,
+      railgunInterval: 1.6,
+      hasPhaseShift: true,
+      phaseDuration: 1.1,
+      phaseCooldown: 6.0,
+      phaseSpeedMult: 1.35,
     }),
     stats: {
-      SPEED: 84,
-      ARMOR: 58,
-      FIREPOWER: 74,
+      SPEED: 99,
+      ARMOR: 40,
+      FIREPOWER: 92,
       TECH: 98,
     },
-    abilities: ['ENERGY LINK', 'GRAVITY FIELD', 'ECHO CLONE', 'DIMENSION SHIFT'],
+    abilities: ['PIERCING RAILGUN', 'PHASE SHIFT', 'STEALTH CHASSIS', 'HIGH-VEL NEEDLES'],
   },
 });
 
@@ -273,6 +294,14 @@ export class GameState {
       spreadTime: 0,
       spreadMaxTime: 10,
     };
+    this.phaseShift = {
+      available: false,
+      active: false,
+      activeTime: 0,
+      activeMax: 1.1,
+      cooldown: 0,
+      cooldownMax: 6.0,
+    };
     this._listeners = new Map();
   }
 
@@ -370,10 +399,19 @@ export class GameState {
       spreadTime: 0,
       spreadMaxTime: 10,
     };
+    this.phaseShift = {
+      available: Boolean(stats.hasPhaseShift),
+      active: false,
+      activeTime: 0,
+      activeMax: stats.phaseDuration || 1.1,
+      cooldown: 0,
+      cooldownMax: stats.phaseCooldown || 6.0,
+    };
     this.setScreen(SCREENS.GAMEPLAY);
     this._emitGameplayStats();
     this._emitBossChange();
     this._emitBuffsChange();
+    this._emitPhaseShiftChange();
   }
 
   selectStage(stageNumber = 1) {
@@ -410,9 +448,14 @@ export class GameState {
     this.buffs.shieldHits = 0;
     this.buffs.shieldTime = 0;
     this.buffs.spreadTime = 0;
+    this.phaseShift.available = false;
+    this.phaseShift.active = false;
+    this.phaseShift.activeTime = 0;
+    this.phaseShift.cooldown = 0;
     this.setScreen(SCREENS.READY);
     this._emitBossChange();
     this._emitBuffsChange();
+    this._emitPhaseShiftChange();
   }
 
   toggleAutoFire() {
@@ -543,6 +586,13 @@ export class GameState {
       hasMissiles: Boolean(base.hasMissiles),
       missileDamage: base.hasMissiles ? Math.round(base.missileDamage * missileMult) : 0,
       missileInterval: base.missileInterval || 0,
+      hasRailgun: Boolean(base.hasRailgun),
+      railgunDamage: base.hasRailgun ? Math.round(base.railgunDamage * missileMult) : 0,
+      railgunInterval: base.railgunInterval || 0,
+      hasPhaseShift: Boolean(base.hasPhaseShift),
+      phaseDuration: base.phaseDuration || 0,
+      phaseCooldown: base.phaseCooldown || 0,
+      phaseSpeedMult: base.phaseSpeedMult || 1.0,
     };
   }
 
@@ -653,12 +703,26 @@ export class GameState {
     this._emitBuffsChange();
   }
 
+  setPhaseShiftState(partial = {}) {
+    if (typeof partial.available === 'boolean') this.phaseShift.available = partial.available;
+    if (typeof partial.active === 'boolean') this.phaseShift.active = partial.active;
+    if (typeof partial.activeTime === 'number') this.phaseShift.activeTime = Math.max(0, partial.activeTime);
+    if (typeof partial.activeMax === 'number') this.phaseShift.activeMax = Math.max(0.1, partial.activeMax);
+    if (typeof partial.cooldown === 'number') this.phaseShift.cooldown = Math.max(0, partial.cooldown);
+    if (typeof partial.cooldownMax === 'number') this.phaseShift.cooldownMax = Math.max(0.1, partial.cooldownMax);
+    this._emitPhaseShiftChange();
+  }
+
   emitPickupToast(type, text) {
     this.emit('pickupToast', { type, text });
   }
 
   _emitBuffsChange() {
     this.emit('buffsChange', { ...this.buffs });
+  }
+
+  _emitPhaseShiftChange() {
+    this.emit('phaseShiftChange', { ...this.phaseShift });
   }
 
   setGameplayStats({ hullHp, score } = {}) {

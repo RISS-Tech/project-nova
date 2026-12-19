@@ -837,6 +837,11 @@ body {
   box-shadow: 0 0 8px rgba(255, 107, 16, 0.88);
 }
 
+.seg-tick.lit-phantom {
+  background: #c84bff;
+  box-shadow: 0 0 8px rgba(200, 75, 255, 0.9);
+}
+
 .seg-tick.lit-gold {
   background: #ffd86b;
   box-shadow: 0 0 8px rgba(240, 184, 64, 0.85);
@@ -898,6 +903,102 @@ body {
 .ship-upgrades-panel.theme-titan .upg-pip.filled {
   background: #ff6b10;
   box-shadow: 0 0 8px rgba(255, 107, 16, 0.85);
+}
+
+/* PHANTOM Hangar Accent Theme (Neon Violet-Magenta) */
+#layer-hangar.theme-phantom .segmented-bar-shell {
+  border-color: rgba(200, 75, 255, 0.72);
+  box-shadow: 0 0 22px rgba(180, 76, 255, 0.28), inset 0 0 14px rgba(200, 75, 255, 0.14);
+}
+
+#layer-hangar.theme-phantom .callout-label {
+  border-color: rgba(200, 75, 255, 0.58);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6), inset 0 0 10px rgba(200, 75, 255, 0.14);
+}
+
+#layer-hangar.theme-phantom .callout-sub {
+  color: #e9c2ff;
+}
+
+#layer-hangar.theme-phantom .callout-mini-bar {
+  background: rgba(200, 75, 255, 0.28);
+}
+
+#layer-hangar.theme-phantom .callout-mini-bar-fill {
+  box-shadow: 0 0 8px rgba(200, 75, 255, 0.88);
+}
+
+.ship-upgrades-panel.theme-phantom {
+  border-color: rgba(200, 75, 255, 0.66);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.62), inset 0 0 16px rgba(200, 75, 255, 0.14);
+}
+
+.ship-upgrades-panel.theme-phantom .upg-panel-sub {
+  color: #e080ff;
+}
+
+.ship-upgrades-panel.theme-phantom .upg-ship-spec-line {
+  color: #f0ccff;
+  background: rgba(200, 75, 255, 0.16);
+  border-left-color: #c84bff;
+}
+
+.ship-upgrades-panel.theme-phantom .upg-pip.filled {
+  background: #c84bff;
+  box-shadow: 0 0 8px rgba(200, 75, 255, 0.88);
+}
+
+/* Compact Hangar Camera Preset Pills (top-left below header, safe-area ready) */
+.hangar-cam-presets {
+  position: fixed;
+  top: max(68px, calc(env(safe-area-inset-top) + 60px));
+  left: max(18px, env(safe-area-inset-left));
+  z-index: 15;
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.cam-preset-btn {
+  cursor: pointer;
+  padding: 5px 10px;
+  font-family: var(--font-display);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: rgba(188, 224, 248, 0.86);
+  background: rgba(8, 19, 34, 0.78);
+  border: 1px solid rgba(72, 168, 214, 0.42);
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
+  backdrop-filter: blur(4px);
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.cam-preset-btn:hover {
+  color: #ffffff;
+  border-color: rgba(0, 229, 255, 0.75);
+  background: rgba(14, 34, 58, 0.9);
+}
+
+.cam-preset-btn.active {
+  color: #ffffff;
+  border-color: #00e5ff;
+  background: rgba(10, 48, 76, 0.92);
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.42), inset 0 0 8px rgba(0, 229, 255, 0.22);
+}
+
+#layer-hangar.theme-titan .cam-preset-btn.active {
+  border-color: #ff6b10;
+  background: rgba(68, 24, 14, 0.92);
+  box-shadow: 0 0 12px rgba(255, 107, 16, 0.45), inset 0 0 8px rgba(255, 107, 16, 0.24);
+}
+
+#layer-hangar.theme-phantom .cam-preset-btn.active {
+  border-color: #c84bff;
+  background: rgba(46, 16, 74, 0.92);
+  box-shadow: 0 0 12px rgba(200, 75, 255, 0.48), inset 0 0 8px rgba(200, 75, 255, 0.25);
 }
 
 .seg-tick.locked-red {
@@ -1429,6 +1530,95 @@ body {
   gap: 8px;
   width: 100%;
   pointer-events: none;
+}
+
+/* PHANTOM Active Ability Button — Phase Shift (Safe-Area Thumb Ready) */
+.gp-phase-btn {
+  display: none;
+  position: fixed;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  z-index: 25;
+  pointer-events: auto;
+  cursor: pointer;
+  min-width: 104px;
+  padding: 8px 13px 7px;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  background: rgba(24, 12, 42, 0.88);
+  border: 1.5px solid rgba(200, 75, 255, 0.86);
+  box-shadow: 0 0 18px rgba(200, 75, 255, 0.42), inset 0 0 12px rgba(200, 75, 255, 0.22);
+  clip-path: polygon(9px 0, calc(100% - 9px) 0, 100% 9px, 100% calc(100% - 9px), calc(100% - 9px) 100%, 9px 100%, 0 calc(100% - 9px), 0 9px);
+  color: #f4d6ff;
+  touch-action: manipulation;
+  user-select: none;
+  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+}
+
+.gp-phase-btn.visible {
+  display: flex;
+}
+
+.gp-phase-btn:active {
+  transform: scale(0.95);
+}
+
+.gp-phase-btn-label {
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.gp-phase-btn-status {
+  font-family: var(--font-display);
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #e080ff;
+}
+
+.gp-phase-btn-track {
+  width: 100%;
+  height: 4px;
+  background: rgba(200, 75, 255, 0.22);
+  overflow: hidden;
+  border-radius: 1px;
+}
+
+.gp-phase-btn-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #9b3bff, #e080ff);
+  box-shadow: 0 0 8px rgba(224, 128, 255, 0.85);
+  transition: width 0.06s linear;
+}
+
+.gp-phase-btn.is-active {
+  background: rgba(84, 20, 128, 0.94);
+  border-color: #f3b5ff;
+  box-shadow: 0 0 26px rgba(224, 128, 255, 0.85), inset 0 0 16px rgba(224, 128, 255, 0.42);
+}
+
+.gp-phase-btn.is-active .gp-phase-btn-status {
+  color: #fff0ff;
+}
+
+.gp-phase-btn.is-cooldown {
+  opacity: 0.68;
+  border-color: rgba(160, 100, 200, 0.48);
+  box-shadow: none;
+}
+
+.gp-phase-btn.is-cooldown .gp-phase-btn-status {
+  color: #c8a3df;
+}
+
+.gp-pickup-toast.type-PHASE {
+  color: #f2ccff;
+  text-shadow: 0 0 16px rgba(200, 75, 255, 0.95), 0 0 32px rgba(155, 59, 255, 0.72);
 }
 
 .gameplay-hint-pill {
@@ -2550,6 +2740,18 @@ body {
     gap: 5px;
   }
 
+  .hangar-cam-presets {
+    top: max(42px, calc(env(safe-area-inset-top) + 36px));
+    left: max(10px, env(safe-area-inset-left));
+    gap: 4px;
+  }
+
+  .cam-preset-btn {
+    padding: 4px 7px;
+    font-size: 0.54rem;
+    letter-spacing: 0.06em;
+  }
+
   .ship-card {
     width: auto;
     min-width: 74px;
@@ -2768,6 +2970,23 @@ body {
     display: none;
   }
 
+  .gp-phase-btn {
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    min-width: 82px;
+    padding: 6px 9px 5px;
+    gap: 2px;
+  }
+
+  .gp-phase-btn-label {
+    font-size: 0.62rem;
+    letter-spacing: 0.08em;
+  }
+
+  .gp-phase-btn-status {
+    font-size: 0.5rem;
+  }
+
   /* --- 4. MODALS (Settings, Game Over, Stage Clear — Scrollable & Compact) --- */
   .nova-modal {
     padding: 14px 18px;
@@ -2852,5 +3071,24 @@ body {
   }
   .gp-stage-pill {
     display: none;
+  }
+
+  .gp-phase-btn {
+    min-width: 74px;
+    padding: 4px 7px 4px;
+  }
+
+  .gp-phase-btn-label {
+    font-size: 0.56rem;
+  }
+
+  .hangar-cam-presets {
+    top: max(38px, calc(env(safe-area-inset-top) + 33px));
+    gap: 3px;
+  }
+
+  .cam-preset-btn {
+    padding: 3px 6px;
+    font-size: 0.5rem;
   }
 }

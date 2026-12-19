@@ -13,7 +13,7 @@
 
 import * as THREE from 'three';
 import { SHIP_CLASSES } from '../core/GameState.js';
-import { SHIP_VELOCITY_STATS, SHIP_TITAN_STATS } from '../core/AssetLoader.js';
+import { SHIP_VELOCITY_STATS, SHIP_TITAN_STATS, SHIP_PHANTOM_STATS } from '../core/AssetLoader.js';
 
 export const HANGAR_INTERACTABLES = Object.freeze({
   SHIP_VELOCITY: {
@@ -29,6 +29,13 @@ export const HANGAR_INTERACTABLES = Object.freeze({
     sublabel: 'HEAVY GUNSHIP • DRAG TO ROTATE 360° • CLICK FOR SPECS',
     accentHex: '#ff6b10',
     highlightHex: 0xff6b10,
+  },
+  SHIP_PHANTOM: {
+    id: 'SHIP_PHANTOM',
+    label: 'CLASS 03 // PHANTOM',
+    sublabel: 'STEALTH SNIPER • DRAG TO ROTATE 360° • CLICK FOR SPECS',
+    accentHex: '#c84bff',
+    highlightHex: 0xc84bff,
   },
   LANDING_PAD: {
     id: 'LANDING_PAD',
@@ -91,8 +98,17 @@ export class HangarScene {
 
     // Dynamic accent lights, volumetric Trophy cone & panoramic space vista
     this.padAccentLight = null;
+    this.windowLight = null;
+    this.bayRimLight = null;
     this.trophySpotLight = null;
     this.trophyLightConeMat = null;
+    this.padHoloRingGroup = null;
+    this.padHoloOuterMat = null;
+    this.padHoloInnerMat = null;
+    this.padHoloTicksMat = null;
+    this.padEmissiveMats = [];
+    this.dustMotes = null;
+    this.dustVelocities = [];
     this.stage1Trophy = null;
     this.stage2TrophyAccent = null;
     this.stage1TrophyUnlocked = false;
@@ -103,8 +119,25 @@ export class HangarScene {
     this.targetAccentColor = new THREE.Color(0x00e5ff);
     this.currentAccentColor = new THREE.Color(0x00e5ff);
     this.vistaPlanet = null;
+    this.vistaAtmoMat = null;
     this.vistaStars = null;
     this.vistaNebulas = [];
+    this.vistaStage2NebulaMat = null;
+    this.vistaAsteroidGroup = null;
+    this.vistaAsteroids = [];
+    this.selectedStage = 1;
+    this.stageBlend = 0; // 0 = STG 1 ORBIT | 1 = STG 2 ASTEROID
+
+    // Safe Interior Camera Bounds derived from Hangar_Bay_Stats.txt (24m x 9.5m x 18m)
+    // Inner walls ~X=±11.45, Z=±8.45, floor Y=-0.20, overhead girders Y=7.50 -> ~1.35m+ safety margin
+    this.safeCameraBounds = {
+      minX: -10.10,
+      maxX: 10.10,
+      minY: 1.05,
+      maxY: 6.15,
+      minZ: -7.05,
+      maxZ: 7.10,
+    };
 
     // Ship stage group seated directly at LANDING_PAD origin (0, 0, 0)
     this.shipStageGroup = new THREE.Group();
@@ -136,6 +169,7 @@ export class HangarScene {
     this.velocityHolo = null;
     this.titanReal = null;
     this.titanHolo = null;
+    this.phantomReal = null;
     this.phantomHolo = null;
     this.activeRealShip = null;
     this.activeHoloShip = null;
@@ -167,6 +201,7 @@ export class HangarScene {
     this.thrusterPower = 0;
     this.userYawOffset = 0;
     this.targetYawOffset = 0;
+    this.yawVelocity = 0;
 
     // Reusable math helpers
     this._tmpPoint = new THREE.Vector3();
@@ -176,8 +211,12 @@ export class HangarScene {
     this._tmpQuat = new THREE.Quaternion();
     this._tmpEuler = new THREE.Euler();
     this._tmpDroneTarget = new THREE.Vector3();
+    this._tmpColorA = new THREE.Color();
+    this._tmpColorB = new THREE.Color();
 
     this._buildPanoramicSpaceVista();
+    this._buildPadHoloRing();
+    this._buildAmbientDustMotes();
     this._buildTrophyVolumetricCone();
     this._buildStage1Trophy();
     this._buildStage2TrophyAccent();
@@ -206,6 +245,41 @@ export class HangarScene {
     this.hangarBay = root;
     this.bayTargets = targets;
     this.group.add(this.hangarBay);
+
+    // Derive verified Safe Interior Camera Box from actual Hangar_Bay.glb Box3
+    const bayBox = new THREE.Box3().setFromObject(this.hangarBay);
+    if (!bayBox.isEmpty()) {
+      this.safeCameraBounds = {
+        minX: Number((bayBox.min.x + 1.90).toFixed(2)),
+        maxX: Number((bayBox.max.x - 1.90).toFixed(2)),
+        minY: Number((bayBox.min.y + 1.45).toFixed(2)),
+        maxY: Number((bayBox.max.y - 2.95).toFixed(2)),
+        minZ: Number((bayBox.min.z + 1.95).toFixed(2)),
+        maxZ: Number((bayBox.max.z - 1.90).toFixed(2)),
+      };
+    }
+
+    // Collect LANDING_PAD emissive strip materials for subtle Ship-Reactive color shifting
+    this.padEmissiveMats = [];
+    if (this.bayTargets.LANDING_PAD) {
+      this.bayTargets.LANDING_PAD.traverse((child) => {
+        if (!child.isMesh) return;
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        for (const m of mats) {
+          if (m && m.name === 'Mat_Nova_Cyan' && m.emissive) {
+            this.padEmissiveMats.push(m);
+          }
+        }
+      });
+    }
+  }
+
+  getSafeCameraBounds() {
+    return this.safeCameraBounds;
+  }
+
+  setSelectedStage(stageNum) {
+    this.selectedStage = Number(stageNum) === 2 ? 2 : 1;
   }
 
   _initHangarPropsGLB() {
@@ -287,13 +361,23 @@ export class HangarScene {
     this.titanHolo.visible = false;
     this.shipStageGroup.add(this.titanHolo);
 
-    // 3. Locked procedural prototype hologram for CLASS 03: PHANTOM
-    this.phantomHolo = this.assetLoader.createPhantomHologram({
-      scale: 1.52,
+    // 3. Ship_Phantom (Stealth / Sniper) parked flush on LANDING_PAD at (0, 0, 0) with Landing_Gear visible
+    this.phantomReal = this.assetLoader.createShipModel('PHANTOM', {
+      scale: 1.0,
+      clippingPlanes: [this.realClipPlane],
+      hideLandingGear: false,
+    });
+    this.phantomReal.visible = false;
+    this.shipStageGroup.add(this.phantomReal);
+
+    this.phantomHolo = this.assetLoader.createShipHologram('PHANTOM', {
+      scale: 1.0,
       color: 0xa838ff,
       edgeColor: 0xe879f9,
+      clippingPlanes: [this.holoClipPlane],
+      hideLandingGear: false,
+      centerOnCore: false,
     });
-    this.phantomHolo.position.y = 1.95;
     this.phantomHolo.visible = false;
     this.shipStageGroup.add(this.phantomHolo);
 
@@ -337,11 +421,13 @@ export class HangarScene {
     registerObject('BANNER_SLOT_01', this.bayTargets.BANNER_SLOT_01);
     registerObject('BANNER_SLOT_02', this.bayTargets.BANNER_SLOT_02);
 
-    // Ship_Velocity & Ship_Titan real + hologram meshes
+    // Ship_Velocity, Ship_Titan & Ship_Phantom real + hologram meshes
     registerObject('SHIP_VELOCITY', this.velocityReal);
     registerObject('SHIP_VELOCITY', this.velocityHolo);
     registerObject('SHIP_TITAN', this.titanReal);
     registerObject('SHIP_TITAN', this.titanHolo);
+    registerObject('SHIP_PHANTOM', this.phantomReal);
+    registerObject('SHIP_PHANTOM', this.phantomHolo);
   }
 
   /**
@@ -468,6 +554,10 @@ export class HangarScene {
       this.titanReal.visible = false;
       this.titanReal.userData.thrusterFX.setIntensity(0);
     }
+    if (this.phantomReal) {
+      this.phantomReal.visible = false;
+      this.phantomReal.userData.thrusterFX.setIntensity(0);
+    }
     this._setScanVisualsActive(false);
   }
 
@@ -487,13 +577,29 @@ export class HangarScene {
     this.targetAccentColor.setHex(meta.accentInt);
     this._hideAllShipMeshes();
 
-    if (shipId === 'VELOCITY' || shipId === 'TITAN') {
+    if (shipId === 'VELOCITY' || shipId === 'TITAN' || shipId === 'PHANTOM') {
       const isTitan = shipId === 'TITAN';
-      this.activeRealShip = isTitan ? this.titanReal : this.velocityReal;
-      this.activeHoloShip = isTitan ? this.titanHolo : this.velocityHolo;
-      this.activeShipStats = isTitan ? SHIP_TITAN_STATS : SHIP_VELOCITY_STATS;
+      const isPhantom = shipId === 'PHANTOM';
+      this.activeRealShip = isTitan
+        ? this.titanReal
+        : isPhantom
+          ? this.phantomReal
+          : this.velocityReal;
+      this.activeHoloShip = isTitan
+        ? this.titanHolo
+        : isPhantom
+          ? this.phantomHolo
+          : this.velocityHolo;
+      this.activeShipStats = isTitan
+        ? SHIP_TITAN_STATS
+        : isPhantom
+          ? SHIP_PHANTOM_STATS
+          : SHIP_VELOCITY_STATS;
 
-      this._applyScanTheme(isTitan ? 0xff6b10 : 0x00e5ff, isTitan ? 0xffb347 : 0x5ef4ff);
+      this._applyScanTheme(
+        isTitan ? 0xff6b10 : isPhantom ? 0xc84bff : 0x00e5ff,
+        isTitan ? 0xffb347 : isPhantom ? 0xe080ff : 0x5ef4ff
+      );
 
       this.isAssembling = true;
       this.isReady = false;
@@ -507,16 +613,6 @@ export class HangarScene {
       }
       this._setClipBoundsForProgress(0);
       this._setScanVisualsActive(true);
-    } else if (shipId === 'PHANTOM') {
-      this.activeRealShip = null;
-      this.activeHoloShip = this.phantomHolo;
-      this.activeShipStats = SHIP_VELOCITY_STATS;
-      this.isAssembling = false;
-      this.isReady = false;
-      this.assemblyProgress = 0;
-      this.thrusterPower = 0;
-      if (this.phantomHolo) this.phantomHolo.visible = true;
-      this._setScanVisualsActive(false);
     }
   }
 
@@ -528,13 +624,29 @@ export class HangarScene {
     const key = SHIP_CLASSES[shipId]?.unlocked ? shipId : 'VELOCITY';
     const meta = SHIP_CLASSES[key];
     const isTitan = key === 'TITAN';
+    const isPhantom = key === 'PHANTOM';
 
     this.activeShipId = key;
-    this.activeRealShip = isTitan ? this.titanReal : this.velocityReal;
-    this.activeHoloShip = isTitan ? this.titanHolo : this.velocityHolo;
-    this.activeShipStats = isTitan ? SHIP_TITAN_STATS : SHIP_VELOCITY_STATS;
+    this.activeRealShip = isTitan
+      ? this.titanReal
+      : isPhantom
+        ? this.phantomReal
+        : this.velocityReal;
+    this.activeHoloShip = isTitan
+      ? this.titanHolo
+      : isPhantom
+        ? this.phantomHolo
+        : this.velocityHolo;
+    this.activeShipStats = isTitan
+      ? SHIP_TITAN_STATS
+      : isPhantom
+        ? SHIP_PHANTOM_STATS
+        : SHIP_VELOCITY_STATS;
     this.targetAccentColor.setHex(meta.accentInt);
-    this._applyScanTheme(isTitan ? 0xff6b10 : 0x00e5ff, isTitan ? 0xffb347 : 0x5ef4ff);
+    this._applyScanTheme(
+      isTitan ? 0xff6b10 : isPhantom ? 0xc84bff : 0x00e5ff,
+      isTitan ? 0xffb347 : isPhantom ? 0xe080ff : 0x5ef4ff
+    );
 
     this._hideAllShipMeshes();
     this.isAssembling = false;
@@ -561,6 +673,32 @@ export class HangarScene {
 
   addYawOffset(delta) {
     this.targetYawOffset += delta;
+    this.yawVelocity = THREE.MathUtils.clamp(this.yawVelocity + delta * 18.0, -6.5, 6.5);
+  }
+
+  setTargetYawOffset(targetYaw, { immediate = false } = {}) {
+    // Choose shortest angular path from current userYawOffset
+    let diff = (targetYaw - this.userYawOffset) % (Math.PI * 2);
+    if (diff > Math.PI) diff -= Math.PI * 2;
+    if (diff < -Math.PI) diff += Math.PI * 2;
+    const resolved = this.userYawOffset + diff;
+    this.targetYawOffset = resolved;
+    this.yawVelocity = 0;
+    if (immediate) {
+      this.userYawOffset = resolved;
+      this.shipStageGroup.rotation.set(0, this.padShipRotY + this.userYawOffset, 0);
+    }
+    return resolved;
+  }
+
+  getRearYawOffset() {
+    // Rotate ship local +Z (exhaust nozzles) toward REAR camera (-0.58 rad facing front-left camera)
+    const desiredTotalRotY = -0.58;
+    const rawOffset = desiredTotalRotY - this.padShipRotY;
+    let diff = (rawOffset - this.userYawOffset) % (Math.PI * 2);
+    if (diff > Math.PI) diff -= Math.PI * 2;
+    if (diff < -Math.PI) diff += Math.PI * 2;
+    return this.userYawOffset + diff;
   }
 
   /**
@@ -618,10 +756,68 @@ export class HangarScene {
   }
 
   update(dt, elapsed, onProgress) {
-    // 1. Accent color shift on under-pad light
+    // 1. Ship-Reactive Accent color shift on under-pad light, rim light & holographic LANDING_PAD ring
     const colorLerp = 1 - Math.exp(-dt * 4.5);
     this.currentAccentColor.lerp(this.targetAccentColor, colorLerp);
     if (this.padAccentLight) this.padAccentLight.color.copy(this.currentAccentColor);
+    if (this.bayRimLight) {
+      this._tmpColorA.setHex(0x88d4ff).lerp(this.currentAccentColor, 0.55);
+      this.bayRimLight.color.copy(this._tmpColorA);
+    }
+    if (this.padHoloOuterMat) {
+      this.padHoloOuterMat.color.copy(this.currentAccentColor);
+      this.padHoloOuterMat.opacity = 0.42 + Math.sin(elapsed * 2.2) * 0.08;
+    }
+    if (this.padHoloInnerMat) {
+      this.padHoloInnerMat.color.copy(this.currentAccentColor);
+      this.padHoloInnerMat.opacity = 0.52 + Math.cos(elapsed * 2.6) * 0.09;
+    }
+    if (this.padHoloTicksMat) {
+      this.padHoloTicksMat.color.copy(this.currentAccentColor);
+      this.padHoloTicksMat.opacity = 0.62 + Math.sin(elapsed * 3.1) * 0.12;
+    }
+    if (this.padHoloRingGroup) {
+      this.padHoloRingGroup.rotation.y = elapsed * 0.14;
+    }
+    if (this.hoveredTargetId !== 'LANDING_PAD' && this.padEmissiveMats.length > 0) {
+      for (const m of this.padEmissiveMats) {
+        m.emissive.copy(this.currentAccentColor);
+        m.emissiveIntensity = 0.85 + Math.sin(elapsed * 2.0) * 0.08;
+      }
+    }
+
+    // 1b. Smooth Stage-Synced BAY_WINDOW atmosphere transition (STG 1 ORBIT <-> STG 2 ASTEROID)
+    const targetStageBlend = this.selectedStage === 2 ? 1.0 : 0.0;
+    this.stageBlend += (targetStageBlend - this.stageBlend) * (1 - Math.exp(-dt * 2.4));
+
+    if (this.vistaAtmoMat) {
+      this._tmpColorA.setHex(0x52dcff);
+      this._tmpColorB.setHex(0xff7a2f);
+      this.vistaAtmoMat.uniforms.uColor.value.copy(this._tmpColorA).lerp(this._tmpColorB, this.stageBlend);
+    }
+    if (this.windowLight) {
+      this._tmpColorA.setHex(0x6ecbff);
+      this._tmpColorB.setHex(0xc97bff);
+      this.windowLight.color.copy(this._tmpColorA).lerp(this._tmpColorB, this.stageBlend);
+    }
+    if (this.vistaStage2NebulaMat) {
+      this.vistaStage2NebulaMat.opacity =
+        this.stageBlend * (0.72 + Math.sin(elapsed * 0.55) * 0.06);
+    }
+    if (this.vistaAsteroidGroup) {
+      const showAst = this.stageBlend > 0.02;
+      this.vistaAsteroidGroup.visible = showAst;
+      if (showAst) {
+        for (const a of this.vistaAsteroids) {
+          a.mesh.position.x += a.vx * dt;
+          if (a.mesh.position.x > 40) a.mesh.position.x = -40;
+          if (a.mesh.position.x < -40) a.mesh.position.x = 40;
+          a.mesh.rotation.x += a.rx * dt;
+          a.mesh.rotation.y += a.ry * dt;
+          a.mesh.material.opacity = this.stageBlend * a.baseOpacity;
+        }
+      }
+    }
 
     // Slowly rotate deep space starfield, curved planet & nebula layers outside BAY_WINDOW
     if (this.vistaPlanet) this.vistaPlanet.rotation.y = elapsed * 0.018;
@@ -629,8 +825,14 @@ export class HangarScene {
     for (let i = 0; i < this.vistaNebulas.length; i++) {
       const nb = this.vistaNebulas[i];
       nb.mesh.rotation.z = nb.baseRot + Math.sin(elapsed * nb.driftSpeed + i) * 0.035;
-      nb.mesh.material.opacity = nb.baseOpacity * (0.9 + Math.sin(elapsed * 0.45 + i * 1.7) * 0.1);
+      nb.mesh.material.opacity =
+        nb.baseOpacity *
+        (1.0 - this.stageBlend * 0.38) *
+        (0.9 + Math.sin(elapsed * 0.45 + i * 1.7) * 0.1);
     }
+
+    // Update ambient floating dust motes inside the Hangar Bay
+    this._updateAmbientDustMotes(dt, elapsed);
 
     // Subtle atmospheric dust shimmer in the Trophy Stand overhead volumetric spotlight cone
     if (this.trophyLightConeMat) {
@@ -683,7 +885,12 @@ export class HangarScene {
         this.padAccentLight.intensity = 3.4 + flash * 10.5;
       }
 
-      const pulseHex = this.activeShipId === 'TITAN' ? 0xff6b10 : 0x00e5ff;
+      const pulseHex =
+        this.activeShipId === 'TITAN'
+          ? 0xff6b10
+          : this.activeShipId === 'PHANTOM'
+            ? 0xc84bff
+            : 0x00e5ff;
       if (this.activeRealShip && this.activeRealShip.userData.materials) {
         for (const m of this.activeRealShip.userData.materials) {
           if (!m.emissive) continue;
@@ -706,18 +913,17 @@ export class HangarScene {
       this.padAccentLight.intensity = 3.4;
     }
 
-    // 2. Keep Ship_Velocity firmly parked on LANDING_PAD at Y = 0.000 (smooth 360° user rotation)
+    // 2. Keep active ship firmly parked on LANDING_PAD at Y = 0.000 (smooth 360° turntable inertia)
+    if (Math.abs(this.yawVelocity) > 0.001) {
+      this.targetYawOffset += this.yawVelocity * dt * 0.18;
+      this.yawVelocity *= Math.exp(-dt * 5.2);
+    } else {
+      this.yawVelocity = 0;
+    }
     const yawLerp = 1 - Math.exp(-dt * 14.0);
     this.userYawOffset += (this.targetYawOffset - this.userYawOffset) * yawLerp;
     this.shipStageGroup.position.set(0, 0, 0);
     this.shipStageGroup.rotation.set(0, this.padShipRotY + this.userYawOffset, 0);
-
-    // Gentle hover bob ONLY for locked floating holographic prototype (PHANTOM)
-    const protoBob = Math.sin(elapsed * 1.9) * 0.14;
-    if (this.phantomHolo && this.phantomHolo.visible) {
-      this.phantomHolo.position.y = 1.95 + protoBob;
-      this.phantomHolo.rotation.y = Math.sin(elapsed * 0.45) * 0.25;
-    }
 
     // 3. Nano-Assembly progression (Nose -Z -> Tail +Z across active ship hull)
     if (this.isAssembling) {
@@ -854,7 +1060,9 @@ export class HangarScene {
         Math.sin(angle) * 4.5
       );
       pivot.position.lerp(this._tmpDroneTarget, lerp);
-      if (this.droneScanCone) this.droneScanCone.visible = false;
+      if (this.droneScanCone) {
+        this.droneScanCone.visible = Math.sin(elapsed * 0.55) > 0.72;
+      }
     }
 
     // MAINT_DRONE native forward is +Z -> lookAt aims Optic Sensor directly at active ship core!
@@ -912,7 +1120,8 @@ export class HangarScene {
 
     if (this.scanRingGroup) {
       this.scanRingGroup.position.set(0, stats.coreY, localScanZ);
-      const scaleMult = this.activeShipId === 'TITAN' ? 1.12 : 1.0;
+      const scaleMult =
+        this.activeShipId === 'TITAN' ? 1.12 : this.activeShipId === 'PHANTOM' ? 1.04 : 1.0;
       const profile = (0.58 + Math.sin(t * Math.PI) * 0.45) * scaleMult;
       this.scanRingGroup.scale.set(profile, profile * 0.45, 1);
     }
@@ -929,6 +1138,7 @@ export class HangarScene {
     if (this.velocityHolo) this.velocityHolo.visible = false;
     if (this.titanReal) this.titanReal.visible = false;
     if (this.titanHolo) this.titanHolo.visible = false;
+    if (this.phantomReal) this.phantomReal.visible = false;
     if (this.phantomHolo) this.phantomHolo.visible = false;
   }
 
@@ -1592,9 +1802,9 @@ export class HangarScene {
     this.vistaPlanet = new THREE.Mesh(pGeo, pMat);
     planetGroup.add(this.vistaPlanet);
 
-    // Crisp luminous cyan atmospheric limb arc
+    // Crisp luminous atmospheric limb arc (shifts Cyan-Teal STG 1 <-> Molten Orange-Violet STG 2)
     const atmoGeo = new THREE.SphereGeometry(27.7, 48, 36);
-    const atmoMat = new THREE.ShaderMaterial({
+    this.vistaAtmoMat = new THREE.ShaderMaterial({
       uniforms: { uColor: { value: new THREE.Color(0x52dcff) } },
       vertexShader: `
         varying vec3 vNormal;
@@ -1620,10 +1830,205 @@ export class HangarScene {
       depthWrite: false,
       fog: false,
     });
-    planetGroup.add(new THREE.Mesh(atmoGeo, atmoMat));
+    planetGroup.add(new THREE.Mesh(atmoGeo, this.vistaAtmoMat));
 
     vistaGroup.add(planetGroup);
+
+    // 4. Stage 2 Violet-Amber Nebula Overlay (fades in smoothly when STG 2: ASTEROID selected)
+    const stg2Tex = this._createNebulaCloudTexture(
+      [
+        { inner: 'rgba(182, 58, 255, 0.36)', mid: 'rgba(92, 24, 138, 0.16)' },
+        { inner: 'rgba(255, 118, 34, 0.30)', mid: 'rgba(130, 44, 18, 0.12)' },
+      ],
+      9
+    );
+    this.vistaStage2NebulaMat = new THREE.MeshBasicMaterial({
+      map: stg2Tex,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const stg2NebMesh = new THREE.Mesh(new THREE.PlaneGeometry(52, 28), this.vistaStage2NebulaMat);
+    stg2NebMesh.position.set(0.5, 4.8, -19.5);
+    stg2NebMesh.rotation.z = -0.05;
+    vistaGroup.add(stg2NebMesh);
+
+    // 5. Stage 2 Low-Poly Drifting Asteroid Silhouettes outside BAY_WINDOW (14 rocks, zero shadows)
+    this.vistaAsteroidGroup = new THREE.Group();
+    this.vistaAsteroidGroup.name = 'Vista_Stage2_Asteroids';
+    this.vistaAsteroidGroup.visible = false;
+    this.vistaAsteroids = [];
+
+    const astGeo = new THREE.DodecahedronGeometry(1.0, 0);
+    for (let i = 0; i < 14; i++) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: i % 3 === 0 ? 0x5c4138 : i % 3 === 1 ? 0x3f324d : 0x4b423c,
+        emissive: i % 4 === 0 ? 0x3c1608 : 0x160a24,
+        emissiveIntensity: 0.45,
+        roughness: 0.88,
+        metalness: 0.12,
+        flatShading: true,
+        transparent: true,
+        opacity: 0.0,
+        fog: false,
+      });
+      const mesh = new THREE.Mesh(astGeo, mat);
+      const scale = 0.75 + Math.random() * 1.95;
+      mesh.scale.set(
+        scale * (0.85 + Math.random() * 0.45),
+        scale * (0.7 + Math.random() * 0.4),
+        scale * (0.8 + Math.random() * 0.4)
+      );
+      mesh.position.set(
+        (Math.random() - 0.5) * 76,
+        -1.5 + Math.random() * 14.5,
+        -10 - Math.random() * 14
+      );
+      mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      mesh.raycast = () => {};
+      this.vistaAsteroidGroup.add(mesh);
+      this.vistaAsteroids.push({
+        mesh,
+        vx: (i % 2 === 0 ? 1 : -1) * (0.55 + Math.random() * 1.15),
+        rx: (Math.random() - 0.5) * 0.35,
+        ry: (Math.random() - 0.5) * 0.42,
+        baseOpacity: 0.88,
+      });
+    }
+    vistaGroup.add(this.vistaAsteroidGroup);
+
     this.group.add(vistaGroup);
+  }
+
+  /**
+   * Ship-Reactive holographic guide rings & cardinal ticks seated flush on LANDING_PAD (Y = 0.025m).
+   * All meshes disable raycast so clicks pass directly through to LANDING_PAD.
+   */
+  _buildPadHoloRing() {
+    const group = new THREE.Group();
+    group.name = 'Pad_Holo_Ring_FX';
+    group.position.set(0, 0.025, 0);
+
+    this.padHoloOuterMat = new THREE.MeshBasicMaterial({
+      color: 0x00e5ff,
+      transparent: true,
+      opacity: 0.44,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const outerRing = new THREE.Mesh(
+      new THREE.TorusGeometry(4.45, 0.035, 8, 64),
+      this.padHoloOuterMat
+    );
+    outerRing.rotation.x = Math.PI / 2;
+    outerRing.raycast = () => {};
+    group.add(outerRing);
+
+    this.padHoloInnerMat = new THREE.MeshBasicMaterial({
+      color: 0x00e5ff,
+      transparent: true,
+      opacity: 0.52,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const innerRing = new THREE.Mesh(
+      new THREE.TorusGeometry(3.75, 0.022, 8, 64),
+      this.padHoloInnerMat
+    );
+    innerRing.rotation.x = Math.PI / 2;
+    innerRing.raycast = () => {};
+    group.add(innerRing);
+
+    // 4 cardinal runway guide ticks (N/S/E/W)
+    this.padHoloTicksMat = new THREE.MeshBasicMaterial({
+      color: 0x00e5ff,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const tickGeo = new THREE.PlaneGeometry(0.18, 0.68);
+    tickGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 4; i++) {
+      const ang = (Math.PI * 0.5) * i;
+      const tick = new THREE.Mesh(tickGeo, this.padHoloTicksMat);
+      tick.position.set(Math.sin(ang) * 4.10, 0.005, Math.cos(ang) * 4.10);
+      tick.rotation.y = ang;
+      tick.raycast = () => {};
+      group.add(tick);
+    }
+
+    this.padHoloRingGroup = group;
+    this.group.add(group);
+  }
+
+  /**
+   * Lightweight Ambient Dust Motes drifting lazily inside the Hangar Bay (single draw call).
+   */
+  _buildAmbientDustMotes() {
+    const count = 140;
+    const pos = new Float32Array(count * 3);
+    this.dustVelocities = [];
+
+    for (let i = 0; i < count; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 20.4;
+      pos[i * 3 + 1] = 0.35 + Math.random() * 6.85;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 14.4;
+      this.dustVelocities.push({
+        vx: (Math.random() - 0.5) * 0.14,
+        vy: 0.04 + Math.random() * 0.12,
+        vz: (Math.random() - 0.5) * 0.12,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 32;
+    canvas.height = 32;
+    const ctx = canvas.getContext('2d');
+    const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+    grad.addColorStop(0.0, 'rgba(220, 244, 255, 1.0)');
+    grad.addColorStop(0.4, 'rgba(175, 224, 255, 0.55)');
+    grad.addColorStop(1.0, 'rgba(175, 224, 255, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 32, 32);
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 0.13,
+      map: new THREE.CanvasTexture(canvas),
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    this.dustMotes = new THREE.Points(geo, mat);
+    this.dustMotes.name = 'Hangar_Ambient_Dust_Motes';
+    this.dustMotes.raycast = () => {};
+    this.group.add(this.dustMotes);
+  }
+
+  _updateAmbientDustMotes(dt, elapsed) {
+    if (!this.dustMotes) return;
+    const posAttr = this.dustMotes.geometry.attributes.position;
+    for (let i = 0; i < this.dustVelocities.length; i++) {
+      const d = this.dustVelocities[i];
+      let x = posAttr.getX(i) + (d.vx + Math.sin(elapsed * 0.35 + d.phase) * 0.05) * dt;
+      let y = posAttr.getY(i) + d.vy * dt;
+      let z = posAttr.getZ(i) + (d.vz + Math.cos(elapsed * 0.28 + d.phase) * 0.04) * dt;
+      if (y > 7.2) y = 0.35;
+      if (x > 10.2) x = -10.2;
+      else if (x < -10.2) x = 10.2;
+      if (z > 7.2) z = -7.2;
+      else if (z < -7.2) z = 7.2;
+      posAttr.setXYZ(i, x, y, z);
+    }
+    posAttr.needsUpdate = true;
   }
 
   /**
@@ -1640,10 +2045,10 @@ export class HangarScene {
     keyLight.position.set(6, 8.2, 5.5);
     this.group.add(keyLight);
 
-    // Cool stellar backlight streaming through BAY_WINDOW (-Z)
-    const windowLight = new THREE.DirectionalLight(0x6ecbff, 1.0);
-    windowLight.position.set(-2, 5.5, -12);
-    this.group.add(windowLight);
+    // Cool stellar backlight streaming through BAY_WINDOW (-Z) — Stage-Reactive!
+    this.windowLight = new THREE.DirectionalLight(0x6ecbff, 1.05);
+    this.windowLight.position.set(-2, 5.5, -12);
+    this.group.add(this.windowLight);
 
     // Restrained dual overhead bay point lights below girders for crisp titanium metallic bevels
     const bayLightL = new THREE.PointLight(0x88d4ff, 10.5, 22, 1.65);
@@ -1653,6 +2058,11 @@ export class HangarScene {
     const bayLightR = new THREE.PointLight(0x94d8ff, 10.5, 22, 1.65);
     bayLightR.position.set(4.5, 6.8, -1.0);
     this.group.add(bayLightR);
+
+    // Ship-Reactive rear-right rim light highlighting ship silhouette & bevel edges
+    this.bayRimLight = new THREE.PointLight(0x00e5ff, 9.5, 16, 1.65);
+    this.bayRimLight.position.set(3.8, 3.6, -4.4);
+    this.group.add(this.bayRimLight);
 
     // Dedicated Trophy Stand overhead spotlight shining down at (+8.85, 8.2, -5.05)
     this.trophySpotLight = new THREE.SpotLight(0xdaf6ff, 34, 14, Math.PI * 0.21, 0.55, 1.4);

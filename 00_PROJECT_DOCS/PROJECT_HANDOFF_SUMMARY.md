@@ -1,6 +1,6 @@
 # PROJECT NOVA — Project Handoff & Milestone Summary
 
-**Milestone Checkpoint:** Dual Playable Ships (`VELOCITY` + `TITAN`), Full Stage 1 & Stage 2 (`Asteroid Belt / Deep Space`), `Boss_AsteroidCore` Dreadnought Fight, Hangar Stage Selector & Dual 3D Trophies, Mobile Landscape Responsive PWA & Cloudflare Pages Production Deploy  
+**Milestone Checkpoint:** Full 3-Ship Roster (`VELOCITY` + `TITAN` + `PHANTOM`), Smart Turntable Camera & Living Hangar, Full Stage 1 & Stage 2 (`Asteroid Belt / Deep Space`), 2 Bosses (`Boss_VoidHarbinger` + `Boss_AsteroidCore`), Hangar Stage Selector & Dual 3D Trophies, Mobile Landscape Responsive PWA & Cloudflare Pages Production Deploy  
 **Build Verification:** `npm run build` PASS (Vite 6, 29 modules, 0 errors)  
 **Deployment Status:** Live Online on **Cloudflare Pages** (auto-deployed from GitHub `main`)  
 **Workspace Root:** `D:\workflow\PROJECT_NOVA`
@@ -10,29 +10,32 @@
 ## 1. Completed Core Game Loop (`05_WEB_GAME/` — Three.js + Vite)
 
 **End-to-End Playable Loop:**  
-`TITLE (Hexagonal Energy Portal)` → `3D Interactive Hangar Bay 01 (VELOCITY / TITAN + Upgrades + Stage Selector)` → `CONFIRM & LAUNCH` → `STAGE 1: ORBIT (Waves 1–3 → Void Harbinger)` / `STAGE 2: ASTEROID BELT (Asteroids + Waves 1–3 → Boss_AsteroidCore)` → `STAGE CLEAR (+Credits + 3D Trophy Unlock)` / `GAME OVER` → `NEXT STAGE / PLAY AGAIN / RETRY` or `RETURN TO HANGAR`
+`TITLE (Hexagonal Energy Portal)` → `3D Interactive Hangar Bay 01 (VELOCITY / TITAN / PHANTOM + Upgrades + Stage Selector + Camera Presets)` → `CONFIRM & LAUNCH` → `STAGE 1: ORBIT (Waves 1–3 → Void Harbinger)` / `STAGE 2: ASTEROID BELT (Asteroids + Waves 1–3 → Boss_AsteroidCore)` → `STAGE CLEAR (+Credits + 3D Trophy Unlock)` / `GAME OVER` → `NEXT STAGE / PLAY AGAIN / RETRY` or `RETURN TO HANGAR`
 
 ### A. Title Screen & 3D Interactive Hangar (`TitleScene.js`, `HangarScene.js`, `main.js`)
 - **Title Screen:** Deep-space parallax starfield, Fresnel planet horizon, asteroids, `Ship_Velocity` hologram (`Landing_Gear` hidden), and pure 8-ring **Hexagonal Energy Portal** fly-through transition with smooth warp flash into the Hangar.
-- **3D Hangar Bay Hub `(0, 0, 0)`:** `Hangar_Bay.glb` with **both `Ship_Velocity.glb` v2 and `Ship_Titan.glb`** parked flush on `LANDING_PAD` (`Y = 0.000m`), rigged `WELDING_ARM_RIG` on floor (`Y = -0.200m`) with `Torch_Tip` sparks, and patrolling rigged `MAINT_DRONE` (`Bone_Drone_Root → Claw_Arm_L / Claw_Arm_R`).
-- **Dual-Ship Nano-Assembly & Theme Switching:** Tapping **`[ VELOCITY ]`** or **`[ TITAN ]`** swaps the active 3D ship & hologram wireframe on `LANDING_PAD`, runs the animated Nano-Assembly scan (`#00E5FF` Cyan for `VELOCITY` / `#FF6B10` Crimson-Orange for `TITAN`), ignites ship-specific thruster plumes, and dynamically updates HUD callouts, 28-LED segmented bar, and Upgrades panel. (`[ PHANTOM ]` remains a locked violet holographic prototype.)
-- **Controls & Raycaster:** Clamped interior `OrbitControls`, capture-phase **Drag-to-Rotate Ship** (360° Y-axis for both `SHIP_VELOCITY` and `SHIP_TITAN`), and 7-target Raycaster (`SHIP_VELOCITY`, `SHIP_TITAN`, `LANDING_PAD`, `BAY_WINDOW`, `TROPHY_STAND`, `BANNER_SLOT_01`, `BANNER_SLOT_02`).
-- **Atmospheric Lighting:** `ACESFilmicToneMapping`, calibrated `UnrealBloomPass`, `RoomEnvironment` PMREM, GLSL **Volumetric Spotlight Cone** over `TROPHY_STAND`, 3-layer cosmic nebula outside transparent `BAY_WINDOW`, and dark-glass HUD panels.
+- **3D Hangar Bay Hub `(0, 0, 0)`:** `Hangar_Bay.glb` with **all 3 ships (`Ship_Velocity.glb` v2, `Ship_Titan.glb`, and `Ship_Phantom.glb`)** parked flush on `LANDING_PAD` (`Y = 0.000m`), rigged `WELDING_ARM_RIG` on floor (`Y = -0.200m`) with `Torch_Tip` sparks, and patrolling rigged `MAINT_DRONE` (`Bone_Drone_Root → Claw_Arm_L / Claw_Arm_R`).
+- **Tri-Ship Nano-Assembly & Theme Switching:** All 3 ship cards (**`[ VELOCITY ]`**, **`[ TITAN ]`**, **`[ PHANTOM ]`**) are **unlocked** by default. Selecting a card swaps the active 3D ship & real hologram wireframe on `LANDING_PAD`, runs the animated Nano-Assembly scan (`#00E5FF` Cyan for `VELOCITY` / `#FF6B10` Crimson-Orange for `TITAN` / `#C84BFF` Neon Violet-Magenta for `PHANTOM`), ignites ship-specific thruster plumes, and dynamically updates HUD callouts, 28-LED segmented bar, and Upgrades panel.
+- **Smart Turntable + Clamped Interior Camera:** Horizontal drag anywhere on the canvas rotates the docked ship/turntable **360° with smooth inertia** so the camera never collides with or clips through the back wall. Vertical drag pitches safely, mouse wheel / 2-finger pinch zooms (`minDistance: 5.2`, `maxDistance: 12.2`), and right-pan is strictly clamped inside a **Safe Interior Box** derived dynamically from `Hangar_Bay.glb`'s `Box3` (`X: [-10.10, +10.10]`, `Y: [1.05, 6.15]`, `Z: [-7.05, +7.10]`).
+- **Dynamic FOV & Camera Preset Pills:** Dynamic Hangar FOV adapts per viewport (`50°` Desktop / `59°` Mobile Landscape `<= 960px` or `<= 540px H` / `62°` Ultra-short `<= 380px H`, with `+0.22m` mobile target lift). Compact top-left **`[ WIDE ]` `[ HERO ]` `[ REAR ]` `[ TROPHY ]`** pills trigger smooth cubic easing and cancel immediately on manual drag/zoom.
+- **8-Target Raycaster:** `SHIP_VELOCITY`, `SHIP_TITAN`, `SHIP_PHANTOM`, `LANDING_PAD`, `BAY_WINDOW`, `TROPHY_STAND`, `BANNER_SLOT_01`, `BANNER_SLOT_02` (all decorative FX disable `raycast`).
+- **Living Hangar Atmosphere:** `ACESFilmicToneMapping`, calibrated `UnrealBloomPass`, `RoomEnvironment` PMREM, GLSL **Volumetric Spotlight Cone** over `TROPHY_STAND`, **Ship-Reactive Rim Light & Rotating Holographic `LANDING_PAD` Ring** (`#00E5FF` / `#FF6B10` / `#C84BFF`), **`140` Ambient Dust Motes** (single draw call), periodic idle `MAINT_DRONE` scan & `WELDING_ARM_RIG` sparks, interior `FogExp2` (`0.0095`), and **Stage-Synced `BAY_WINDOW` Vista** (`STG 1 ORBIT` cyan-teal vs `STG 2 ASTEROID` violet-orange with `14` low-poly drifting asteroids).
 
 ### B. Playable Ships & Combat Differentiation (`AssetLoader.js`, `GameState.js`, `GameplayScene.js`)
-- Unified `AssetLoader.createShipModel(shipId, options)` & `createShipHologram(shipId, options)` supporting `hideLandingGear: true`, `centerOnCore: true`, and full Attachment Empties (`FX_Core`, `Muzzle_Primary_L/R`, `Muzzle_Missile_L/R`, `FX_Thruster_L/R/Main`).
+- Unified `AssetLoader.createShipModel(shipId, options)` & `createShipHologram(shipId, options)` supporting `hideLandingGear: true`, `centerOnCore: true`, and full Attachment Empties (`FX_Core`, `Muzzle_Primary_L/R`, `Muzzle_Missile_L/R`, `Muzzle_Rail_Center`, `FX_Thruster_L/R/Main`).
 
-| Attribute | CLASS 01: `VELOCITY` (Interceptor) | CLASS 02: `TITAN` (Heavy Gunship) |
-| :--- | :---: | :---: |
-| **3D Model & Polycount** | `Ship_Velocity.glb` (`2,988 tris`, `148.85 KB`) | **`Ship_Titan.glb` (`3,148 tris`, `173.77 KB`)** |
-| **Hull Armor (LV.1 / LV.2 / LV.3)** | `100` / `125` / `150 HP` | **`160` / `200` / `240 HP`** |
-| **Primary Weapon (LV.1 / LV.2 / LV.3)** | Twin Nova Cyan Lasers (`15` / `19` / `24 DMG`, `0.14s`) | **Twin Heavy Plasma Cannons** (`24` / `30` / `38 DMG`, `0.24s`, `#FF6B10`/`#FFB300`) |
-| **Secondary Weapon** | — | **Twin Soft-Homing Micro-Missiles** (`35` / `40` / `46 DMG` every `1.8s`, Object Pool 24) |
-| **Move Speed (LV.1 / LV.2 / LV.3)** | `1.00x` / `1.15x` / `1.30x` | **`0.78x` / `0.90x` / `1.01x`** |
-| **Thrusters & VFX** | 2x Cyan Plumes (`#00E5FF`) | **3x Amber-Orange Siege Plumes** (`#FF6B10` / `#FFB300`) |
-| **Shield Dome / Spread Buff** | `1.00x` Dome / 5-Way Amber Spread | **`1.24x` Heavy Dome / 5-Way Heavy Molten Spread** |
+| Attribute | CLASS 01: `VELOCITY` (Interceptor) | CLASS 02: `TITAN` (Heavy Gunship) | CLASS 03: `PHANTOM` (Stealth / Sniper) |
+| :--- | :---: | :---: | :---: |
+| **3D Model & Polycount** | `Ship_Velocity.glb` (`2,988 tris`, `148.85 KB`) | `Ship_Titan.glb` (`3,148 tris`, `173.77 KB`) | **`Ship_Phantom.glb` (`2,564 tris`, `143.61 KB`, `2.725m H`)** |
+| **Hull Armor (LV.1 / LV.2 / LV.3)** | `100` / `125` / `150 HP` | `160` / `200` / `240 HP` | **`80` / `100` / `120 HP`** (Glass Cannon) |
+| **Primary Weapon (LV.1 / LV.2 / LV.3)** | Twin Nova Cyan Lasers (`15` / `19` / `24 DMG`, `0.14s`) | Twin Heavy Plasma Cannons (`24` / `30` / `38 DMG`, `0.24s`) | **Twin High-Velocity Needles** (`14` / `18` / `22 DMG`, `0.19s`, `112 m/s`) |
+| **Secondary Weapon** | — | Twin Soft-Homing Micro-Missiles (`35` / `40` / `46 DMG` every `1.8s`, Pool 24) | **Piercing Railgun Lance** (`55` / `63` / `72 DMG` every `1.6s`, Pool 10, pierces enemies/asteroids/boss) |
+| **Active Ability** | — | — | **Phase Shift** (`1.1s` invulnerable + `1.35x` speed + translucent violet cloak, `6.0s` CD) |
+| **Move Speed (LV.1 / LV.2 / LV.3)** | `1.00x` / `1.15x` / `1.30x` | `0.78x` / `0.90x` / `1.01x` | **`1.18x` / `1.36x` / `1.53x`** |
+| **Thrusters & Empties** | 2x Cyan Plumes (`#00E5FF`) | 3x Amber-Orange Siege Plumes (`#FF6B10` / `#FFB300`) | **2x Flat 2D Vector-Thrust Plumes** (`#C84BFF` / `#E080FF`, 6 Empties + `Landing_Gear`) |
+| **Shield Dome / Spread Buff** | `1.00x` Dome / 5-Way Amber Spread | `1.24x` Heavy Dome / 5-Way Heavy Molten Spread | **`1.08x` Dome / 5-Way High-Velocity Violet Spread** |
 
-- **Responsive Dual Controls:** Keyboard (`WASD` / Arrow Keys) + Mouse/Touch drag-follow (`touch-action: none` mobile-ready) + Auto-Fire toggle (`[F]` key / HUD button).
+- **Responsive Dual Controls:** Keyboard (`WASD` / Arrow Keys) + Mouse/Touch drag-follow (`touch-action: none` mobile-ready) + Auto-Fire toggle (`[F]` key / HUD button) + **PHANTOM Phase Shift** (`[Shift]` / `[E]` on keyboard or Safe-Area bottom-right **`[ PHASE ]`** thumb button on mobile).
 
 ### C. Hangar Progression, Stage Selector & Dual 3D Trophies (`GameState.js`, `HangarScene.js`, `UIManager.js`)
 - **Persistent Progression (`localStorage`):** Automatically saves Pilot **Credits (`CR`)**, **High Score**, **`stage1Cleared`**, **`stage2Unlocked`**, **`stage2Cleared`** victory flags, and **LV.1–3 Upgrades** (`HULL ARMOR`, `WEAPON OUTPUT`, `THRUSTER DRIVE` — `300 CR` for LV.2, `700 CR` for LV.3).
@@ -69,7 +72,7 @@
 ### F. Hybrid Procedural Audio & Synthwave Soundtrack (`AudioManager.js`, `SynthBGM.js`)
 - **Procedural 4-Track Synthwave Sequencer (`SynthBGM.js`):** Lookahead scheduler (`bgm_title` 120 BPM, `bgm_hangar` 85 BPM, `bgm_stage1` 130 BPM, `bgm_boss` 150 BPM) with `~1.0s` crossfade and optional `.mp3` override in `public/assets/audio/bgm/`.
 - **Dual Audio Mixer:** Independent **MUSIC** and **FX** sliders + Master Mute (`localStorage` persisted) + `[ TEST BOSS WARNING ]` diagnostic button.
-- **Complete Procedural SFX Suite:** UI Hover/Click/Hologram, Start Portal Warp, Hangar Ambience, Nano-Assembly + Complete Chime, Upgrade Success, Launch Ignition, Velocity Twin Laser (`playLaserShot`), **Titan Heavy Plasma Cannon (`playHeavyCannonShot`)**, **Titan Twin Missile Launch (`playMissileLaunch`)**, Enemy Hit/Explosion, Player Hit, Power-Up Pickups, Shield Break, Boss Warning Siren, **Boss Heavy Flak (`playBossFlakShot`)**, Boss Beam Charge/Fire, and Victory Chime.
+- **Complete Procedural SFX Suite:** UI Hover/Click/Hologram, Start Portal Warp, Hangar Ambience, Nano-Assembly + Complete Chime, Upgrade Success, Launch Ignition, Velocity Twin Laser (`playLaserShot`), **Titan Heavy Plasma Cannon (`playHeavyCannonShot`)**, **Titan Twin Missile Launch (`playMissileLaunch`)**, **Phantom Needles (`playPhantomNeedleShot`)**, **Phantom Piercing Railgun (`playRailgunShot`)**, **Phantom Phase Shift (`playPhaseShift`)**, Enemy Hit/Explosion, Player Hit, Power-Up Pickups, Shield Break, Boss Warning Siren, **Boss Heavy Flak (`playBossFlakShot`)**, Boss Beam Charge/Fire, and Victory Chime.
 
 ---
 
@@ -79,10 +82,11 @@
 | :--- | :--- | :---: | :---: | :--- |
 | **Environment** | `Hangar_Bay.glb` / `Hangar_Props.glb` (2 Rigs) | `8,992` / `8,508` | `453 KB` / `588 KB` | Live in Hangar |
 | **Player Ship 01** | `Ship_Velocity.glb` (Hybrid v2 + `Landing_Gear`) | `2,988` (`PASS`) | `148.85 KB` | Live in Title, Hangar & Stage 1–2 |
-| **Player Ship 02** | **`Ship_Titan.glb`** (Heavy Gunship + 3 Thrusters + `Landing_Gear`) | **`3,148` (`PASS`)** | **`173.77 KB`** | **Live in Hangar & Stage 1–2** |
+| **Player Ship 02** | `Ship_Titan.glb` (Heavy Gunship + 3 Thrusters + `Landing_Gear`) | `3,148` (`PASS`) | `173.77 KB` | Live in Hangar & Stage 1–2 |
+| **Player Ship 03** | **`Ship_Phantom.glb`** (Stealth / Sniper, 2x Vector Thrust + `Landing_Gear`, 6 Empties) | **`2,564` (`PASS`)** | **`143.61 KB`** | **Live in Hangar & Stage 1–2** |
 | **Enemies** | `ScoutDrone.glb`, `StrikerGunship.glb`, `MountedTurret.glb` | `448` / `638` / `512` | Lightweight | Live in Stage 1–2 Waves |
 | **Boss 01** | `Boss_VoidHarbinger.glb` | `2,280` (`PASS`) | `136 KB` | Live in Stage 1 Boss Fight |
-| **Boss 02** | **`Boss_AsteroidCore.glb`** (Asteroid Dreadnought, 9 Empties) | **`3,344` (`PASS`)** | **`200.47 KB`** | **Live in Stage 2 Boss Fight** |
+| **Boss 02** | `Boss_AsteroidCore.glb` (Asteroid Dreadnought, 9 Empties) | `3,344` (`PASS`) | `200.47 KB` | Live in Stage 2 Boss Fight |
 
 ---
 
@@ -103,8 +107,9 @@ npm run build
 ---
 
 ## 4. Next Phase Roadmap
-1. **CLASS 03: `Ship_Phantom` (Stealth / Sniper):**
-   - Model & export `Ship_Phantom.glb` in Blender 5.3 (forward-swept stealth wings, `Landing_Gear`, sleek obsidian + neon violet `#B44CFF` aesthetic, full Attachment Empties).
-   - Unlock **`[ PHANTOM ]`** in Hangar with Nano-Assembly violet theme, precision high-damage **Sniper / Piercing Railgun** primary weapon, stealth/phase-cloak evasion or decoy mechanic, and distinct SFX.
+**Current Status:** All 3 playable ships (`VELOCITY` / `TITAN` / `PHANTOM`) + 2 stages + 2 bosses + Smart Turntable & Living Hangar complete, `npm run build` PASS (0 errors), live on Cloudflare Pages.
+
+1. **Real-Device Mobile Landscape Playtest & Camera Polish:**
+   - Test actual phone feel: verify `minDistance: 5.2` clearance with `TITAN` / `PHANTOM` nose tips, `TROPHY` / `REAR` camera framing, and `[ PHASE ]` thumb button ergonomics on notched screens.
 2. **Future Campaign Expansion & Polish:**
-   - Stage 3 biome / Endless Survival mode, dedicated Stage 2 synthwave track (`bgm_stage2`), and live mobile/desktop playtest balance tuning.
+   - Stage 3 biome / Boss 03, Endless Survival mode, dedicated Stage 2 synthwave track (`bgm_stage2`), and live balance/polish pass.

@@ -1,0 +1,30 @@
+MESH | Body_Hull | tris=1324 | verts=2582 | mats=8
+MESH | Canopy_Glass | tris=204 | verts=406 | mats=3
+MESH | Engine_L | tris=194 | verts=386 | mats=7
+MESH | Engine_R | tris=194 | verts=386 | mats=7
+MESH | Landing_Gear | tris=648 | verts=870 | mats=6
+EMPTY | FX_Core | loc=(0.000, 1.320, 0.000)
+EMPTY | FX_Thruster_L | loc=(-1.180, 1.340, 5.620)
+EMPTY | FX_Thruster_R | loc=(1.180, 1.340, 5.620)
+EMPTY | Muzzle_Primary_L | loc=(-0.380, 1.280, -7.050)
+EMPTY | Muzzle_Primary_R | loc=(0.380, 1.280, -7.050)
+EMPTY | Muzzle_Rail_Center | loc=(0.000, 1.280, -6.850)
+TOTAL_TRIS: 2564
+TOTAL_VERTS: 4630
+TOTAL_MATERIALS: 10
+DIMS_X_Y_Z: 10.200m x 2.725m x 12.615m
+BOUNDS_X: [-5.100, 5.100]
+BOUNDS_Y: [0.000, 2.725]
+BOUNDS_Z: [-7.010, 5.605]
+GLB_SIZE_KB: 143.61 KB
+GLB_SIZE_BYTES: 147060
+BLEND_SIZE_KB: 124.07 KB
+BLEND_SIZE_BYTES: 127045
+BUDGET_CHECK (PLAYER): PASS (2564 / 3500 tris)
+AUDIT_STATUS: OK
+FACING_AXIS_BLENDER: +Y Forward / +Z Up / -X Left / +X Right (Matches Ship_Velocity.glb & Ship_Titan.glb)
+FACING_AXIS_GLTF: -Z Forward / +Y Up / -X Left / +X Right (Matches Ship_Velocity.glb & Ship_Titan.glb)
+WHEEL_BASE_GROUND_LINE: Y=0.000m (glTF) / Z=0.000m (Blender)
+WHEELBASE_MAX_RADIUS: 3.078m (<= 3.220m < 3.580m Hangar_Bay LANDING_PAD)
+LANDING_GEAR_OBJECT: Landing_Gear (Separate Mesh & Collection, supports hideLandingGear: true)
+SCALE_VS_SHIP_VELOCITY: Width 1.05x (10.200m vs 9.710m) | Height 0.85x (2.725m vs 3.212m) | Length 1.09x (12.615m vs 11.600m)

@@ -27,6 +27,7 @@ const ASTEROID_CONTACT_DAMAGE = 20;
 const LASER_POOL_SIZE = 130;
 const LASER_SPEED = 84;
 const HEAVY_BOLT_SPEED = 72;
+const PHANTOM_NEEDLE_SPEED = 112;
 const PLAYER_LASER_DAMAGE = 15;
 const FIRE_COOLDOWN = 0.14;
 
@@ -35,6 +36,15 @@ const MISSILE_BASE_DAMAGE = 35;
 const MISSILE_INTERVAL = 1.8;
 const MISSILE_MAX_SPEED = 44;
 const MISSILE_TURN_RATE = 3.55; // Smooth soft-homing angular steering (rad/s)
+
+const RAILGUN_POOL_SIZE = 10;
+const RAILGUN_BASE_DAMAGE = 55;
+const RAILGUN_INTERVAL = 1.6;
+const RAILGUN_SPEED = 152;
+
+const PHASE_DEFAULT_DURATION = 1.1;
+const PHASE_DEFAULT_COOLDOWN = 6.0;
+const PHASE_DEFAULT_SPEED_MULT = 1.35;
 
 const ENEMY_BULLET_POOL_SIZE = 90;
 const EXPLOSION_POOL_SIZE = 16;
@@ -88,18 +98,21 @@ export class GameplayScene {
       maxY: 10.2,
     };
 
-    // Player ship rig & physics state (supports VELOCITY and TITAN)
+    // Player ship rig & physics state (supports VELOCITY, TITAN & PHANTOM)
     this.shipPivot = null;
-    this.shipModels = { VELOCITY: null, TITAN: null };
+    this.shipModels = { VELOCITY: null, TITAN: null, PHANTOM: null };
     this.shipModel = null;
     this.activeShipId = 'VELOCITY';
     this.muzzleL = null;
     this.muzzleR = null;
     this.muzzleMissileL = null;
     this.muzzleMissileR = null;
+    this.muzzleRailCenter = null;
     this.muzzleFlashL = null;
     this.muzzleFlashR = null;
+    this.muzzleFlashRail = null;
     this.muzzleFlashTimer = 0;
+    this.railgunFlashTimer = 0;
 
     this.shipPos = new THREE.Vector3(-12.0, 0, 0);
     this.shipVel = new THREE.Vector3(0, 0, 0);
@@ -118,6 +131,13 @@ export class GameplayScene {
       hasMissiles: false,
       missileDamage: MISSILE_BASE_DAMAGE,
       missileInterval: MISSILE_INTERVAL,
+      hasRailgun: false,
+      railgunDamage: RAILGUN_BASE_DAMAGE,
+      railgunInterval: RAILGUN_INTERVAL,
+      hasPhaseShift: false,
+      phaseDuration: PHASE_DEFAULT_DURATION,
+      phaseCooldown: PHASE_DEFAULT_COOLDOWN,
+      phaseSpeedMult: PHASE_DEFAULT_SPEED_MULT,
     };
 
     // Active Power-Up Buffs (Shield Dome + 5-Way Spread Laser)
@@ -130,6 +150,18 @@ export class GameplayScene {
     };
     this.shieldDome = null; // { group, shellMat, wireMat }
 
+    // PHANTOM Active Ability: Phase Shift (invulnerable + speed boost + translucent violet cloak)
+    this.phaseShift = {
+      available: false,
+      activeTimer: 0,
+      duration: PHASE_DEFAULT_DURATION,
+      cooldownTimer: 0,
+      cooldown: PHASE_DEFAULT_COOLDOWN,
+      speedMult: PHASE_DEFAULT_SPEED_MULT,
+      uiSyncTimer: 0,
+      cloakApplied: false,
+    };
+
     // Input state (Keyboard + Pointer/Touch + Firing)
     this.keys = new Set();
     this.pointerControl = {
@@ -141,6 +173,7 @@ export class GameplayScene {
     this.autoFire = false;
     this.fireTimer = 0;
     this.missileTimer = 0;
+    this.railgunTimer = 0;
 
     // Object pools
     this.laserPool = [];
@@ -148,6 +181,9 @@ export class GameplayScene {
 
     this.missilePool = [];
     this.activeMissiles = [];
+
+    this.railgunPool = [];
+    this.activeRailguns = [];
 
     this.enemyBulletPool = [];
     this.activeEnemyBullets = [];
@@ -248,6 +284,7 @@ export class GameplayScene {
     this._buildParallaxSpace();
     this._buildLaserPool();
     this._buildMissilePool();
+    this._buildRailgunPool();
     this._buildEnemyBulletPool();
     this._buildExplosionPools();
     this._buildPowerUpPools();
@@ -295,12 +332,30 @@ export class GameplayScene {
       model.userData.muzzleFlashL = flashL;
       model.userData.muzzleFlashR = flashR;
 
+      if (shipId === 'PHANTOM' && att.muzzleRailCenter) {
+        const railFlash = new THREE.Mesh(
+          new THREE.SphereGeometry(0.42, 10, 10),
+          new THREE.MeshBasicMaterial({
+            color: 0xe080ff,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        att.muzzleRailCenter.add(railFlash);
+        model.userData.muzzleFlashRail = railFlash;
+      } else {
+        model.userData.muzzleFlashRail = null;
+      }
+
       this.shipPivot.add(model);
       return model;
     };
 
     this.shipModels.VELOCITY = buildShipRig('VELOCITY', 0.42, 0x7ef6ff);
     this.shipModels.TITAN = buildShipRig('TITAN', 0.41, 0xff9a2e);
+    this.shipModels.PHANTOM = buildShipRig('PHANTOM', 0.415, 0xe080ff);
 
     // Default active ship = VELOCITY
     this._selectActiveShipModel('VELOCITY');
@@ -397,15 +452,22 @@ export class GameplayScene {
   }
 
   _selectActiveShipModel(shipId = 'VELOCITY') {
-    const key = String(shipId || 'VELOCITY').toUpperCase() === 'TITAN' ? 'TITAN' : 'VELOCITY';
+    if (this.phaseShift.cloakApplied) {
+      this._applyPhaseShiftVisuals(false, 0);
+    }
+
+    const rawKey = String(shipId || 'VELOCITY').toUpperCase();
+    const key = rawKey === 'TITAN' ? 'TITAN' : rawKey === 'PHANTOM' ? 'PHANTOM' : 'VELOCITY';
     this.activeShipId = key;
     const isTitan = key === 'TITAN';
+    const isPhantom = key === 'PHANTOM';
 
     for (const [id, mdl] of Object.entries(this.shipModels)) {
       if (!mdl) continue;
       mdl.visible = id === key;
       if (mdl.userData.muzzleFlashL) mdl.userData.muzzleFlashL.material.opacity = 0;
       if (mdl.userData.muzzleFlashR) mdl.userData.muzzleFlashR.material.opacity = 0;
+      if (mdl.userData.muzzleFlashRail) mdl.userData.muzzleFlashRail.material.opacity = 0;
     }
 
     this.shipModel = this.shipModels[key] || this.shipModels.VELOCITY;
@@ -414,14 +476,16 @@ export class GameplayScene {
     this.muzzleR = att.muzzleRight || null;
     this.muzzleMissileL = att.muzzleMissileLeft || null;
     this.muzzleMissileR = att.muzzleMissileRight || null;
+    this.muzzleRailCenter = att.muzzleRailCenter || null;
     this.muzzleFlashL = this.shipModel?.userData?.muzzleFlashL || null;
     this.muzzleFlashR = this.shipModel?.userData?.muzzleFlashR || null;
+    this.muzzleFlashRail = this.shipModel?.userData?.muzzleFlashRail || null;
 
-    // Expand Energy Shield Dome to comfortably wrap Ship_Titan's bulkier heavy gunship frame
+    // Tune Energy Shield Dome radius to wrap each ship hull cleanly
     if (this.shieldDome && this.shieldDome.group) {
-      this.shieldDome.group.scale.setScalar(isTitan ? 1.24 : 1.0);
+      this.shieldDome.group.scale.setScalar(isTitan ? 1.24 : isPhantom ? 1.08 : 1.0);
     }
-    this.playerHitRadius = isTitan ? 1.32 : PLAYER_HIT_RADIUS;
+    this.playerHitRadius = isTitan ? 1.32 : isPhantom ? 1.02 : PLAYER_HIT_RADIUS;
   }
 
   /**
@@ -446,6 +510,13 @@ export class GameplayScene {
       this.playerStats.hasMissiles = Boolean(effectiveStats.hasMissiles);
       this.playerStats.missileDamage = effectiveStats.missileDamage ?? MISSILE_BASE_DAMAGE;
       this.playerStats.missileInterval = effectiveStats.missileInterval || MISSILE_INTERVAL;
+      this.playerStats.hasRailgun = Boolean(effectiveStats.hasRailgun);
+      this.playerStats.railgunDamage = effectiveStats.railgunDamage ?? RAILGUN_BASE_DAMAGE;
+      this.playerStats.railgunInterval = effectiveStats.railgunInterval || RAILGUN_INTERVAL;
+      this.playerStats.hasPhaseShift = Boolean(effectiveStats.hasPhaseShift);
+      this.playerStats.phaseDuration = effectiveStats.phaseDuration || PHASE_DEFAULT_DURATION;
+      this.playerStats.phaseCooldown = effectiveStats.phaseCooldown || PHASE_DEFAULT_COOLDOWN;
+      this.playerStats.phaseSpeedMult = effectiveStats.phaseSpeedMult || PHASE_DEFAULT_SPEED_MULT;
     } else {
       this.playerStats.shipId = 'VELOCITY';
       this.playerStats.maxHp = 100;
@@ -455,12 +526,30 @@ export class GameplayScene {
       this.playerStats.hasMissiles = false;
       this.playerStats.missileDamage = MISSILE_BASE_DAMAGE;
       this.playerStats.missileInterval = MISSILE_INTERVAL;
+      this.playerStats.hasRailgun = false;
+      this.playerStats.railgunDamage = RAILGUN_BASE_DAMAGE;
+      this.playerStats.railgunInterval = RAILGUN_INTERVAL;
+      this.playerStats.hasPhaseShift = false;
+      this.playerStats.phaseDuration = PHASE_DEFAULT_DURATION;
+      this.playerStats.phaseCooldown = PHASE_DEFAULT_COOLDOWN;
+      this.playerStats.phaseSpeedMult = PHASE_DEFAULT_SPEED_MULT;
     }
     this._selectActiveShipModel(this.playerStats.shipId);
 
     this.playerAlive = true;
     this.invulnTimer = 0;
     this.screenShake = 0;
+
+    // Reset PHANTOM Phase Shift ability state cleanly
+    this.phaseShift.available = Boolean(this.playerStats.hasPhaseShift);
+    this.phaseShift.activeTimer = 0;
+    this.phaseShift.duration = this.playerStats.phaseDuration || PHASE_DEFAULT_DURATION;
+    this.phaseShift.cooldownTimer = 0;
+    this.phaseShift.cooldown = this.playerStats.phaseCooldown || PHASE_DEFAULT_COOLDOWN;
+    this.phaseShift.speedMult = this.playerStats.phaseSpeedMult || PHASE_DEFAULT_SPEED_MULT;
+    this.phaseShift.uiSyncTimer = 0;
+    this._applyPhaseShiftVisuals(false, 0);
+    this._emitPhaseShiftToHUD();
 
     // Active Power-Up Buffs (Shield Dome + 5-Way Spread Laser)
     this.buffs = {
@@ -475,6 +564,8 @@ export class GameplayScene {
     this.pointerControl.firing = false;
     this.fireTimer = 0;
     this.missileTimer = 0.45; // First twin missile salvo launches briskly once player begins firing!
+    this.railgunTimer = 0.35; // First piercing railgun lance fires briskly once player begins firing!
+    this.railgunFlashTimer = 0;
 
     this.updateViewportBounds(camera);
 
@@ -507,6 +598,11 @@ export class GameplayScene {
     this.invulnTimer = 0;
     this.screenShake = 0;
     this.stage2Complete = false;
+    this.phaseShift.available = false;
+    this.phaseShift.activeTimer = 0;
+    this.phaseShift.cooldownTimer = 0;
+    this._applyPhaseShiftVisuals(false, 0);
+    this._emitPhaseShiftToHUD();
     this._clearAllCombatEntities();
     this._resetBossState();
     this._resetPlayerBuffs();
@@ -518,6 +614,7 @@ export class GameplayScene {
   _clearAllCombatEntities() {
     for (let i = this.activeLasers.length - 1; i >= 0; i--) this._recycleLaser(i);
     for (let i = this.activeMissiles.length - 1; i >= 0; i--) this._recycleMissile(i);
+    for (let i = this.activeRailguns.length - 1; i >= 0; i--) this._recycleRailgun(i);
     for (let i = this.activeEnemyBullets.length - 1; i >= 0; i--) this._recycleEnemyBullet(i);
     for (let i = this.activeEnemies.length - 1; i >= 0; i--) this._recycleEnemy(i);
     for (let i = this.activeAsteroids.length - 1; i >= 0; i--) this._recycleAsteroid(i);
@@ -609,12 +706,14 @@ export class GameplayScene {
     this._updateParallaxSpace(dt, elapsed);
 
     if (this.playerAlive) {
+      this._updatePhaseShift(dt, elapsed);
       this._updateShipFlight(dt, elapsed);
       this._updateWaveSpawner(dt);
     }
 
     this._updatePrimaryLasers(dt);
     this._updatePlayerMissiles(dt, elapsed);
+    this._updateRailgunBolts(dt);
     this._updateEnemies(dt, elapsed);
     this._updateAsteroids(dt);
     this._updateBoss(dt, elapsed);
@@ -661,8 +760,11 @@ export class GameplayScene {
   _updateShipFlight(dt, elapsed) {
     if (!this.shipPivot) return;
 
-    // Invulnerability blink feedback (~16Hz flicker for ~1.25s after taking damage)
-    if (this.invulnTimer > 0) {
+    // Invulnerability blink feedback (~16Hz flicker) — kept solid translucent during Phase Shift
+    if (this.phaseShift.activeTimer > 0) {
+      if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+      this.shipPivot.visible = true;
+    } else if (this.invulnTimer > 0) {
       this.invulnTimer = Math.max(0, this.invulnTimer - dt);
       this.shipPivot.visible = this.invulnTimer === 0 || Math.floor(elapsed * 18) % 2 === 0;
     } else {
@@ -677,8 +779,9 @@ export class GameplayScene {
     const kLeft = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
     const kRight = this.keys.has('KeyD') || this.keys.has('ArrowRight');
 
-    const maxSpeedX = SHIP_MAX_SPEED_X * this.playerStats.thrusterMult;
-    const maxSpeedY = SHIP_MAX_SPEED_Y * this.playerStats.thrusterMult;
+    const phaseSpeedBoost = this.phaseShift.activeTimer > 0 ? this.phaseShift.speedMult : 1.0;
+    const maxSpeedX = SHIP_MAX_SPEED_X * this.playerStats.thrusterMult * phaseSpeedBoost;
+    const maxSpeedY = SHIP_MAX_SPEED_Y * this.playerStats.thrusterMult * phaseSpeedBoost;
 
     if (kUp || kDown || kLeft || kRight) {
       const ix = (kRight ? 1 : 0) - (kLeft ? 1 : 0);
@@ -723,6 +826,7 @@ export class GameplayScene {
 
     if (this.fireTimer > 0) this.fireTimer -= dt;
     if (this.missileTimer > 0) this.missileTimer -= dt;
+    if (this.railgunTimer > 0) this.railgunTimer -= dt;
 
     const wantsFire =
       this.boss.state !== 'defeated' &&
@@ -739,11 +843,26 @@ export class GameplayScene {
       this.missileTimer = this.playerStats.missileInterval || MISSILE_INTERVAL;
     }
 
+    // PHANTOM Secondary Weapon: Auto-firing Piercing Railgun Lance while firing (~1.6s)
+    if (this.playerStats.hasRailgun && wantsFire && this.railgunTimer <= 0) {
+      this._firePhantomRailgun();
+      this.railgunTimer = this.playerStats.railgunInterval || RAILGUN_INTERVAL;
+    }
+
     if (this.muzzleFlashTimer > 0) {
       this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
       const alpha = (this.muzzleFlashTimer / 0.065) * 0.88;
       if (this.muzzleFlashL) this.muzzleFlashL.material.opacity = alpha;
       if (this.muzzleFlashR) this.muzzleFlashR.material.opacity = alpha;
+    }
+
+    if (this.railgunFlashTimer > 0) {
+      this.railgunFlashTimer = Math.max(0, this.railgunFlashTimer - dt);
+      if (this.muzzleFlashRail) {
+        const alpha = (this.railgunFlashTimer / 0.11) * 0.95;
+        this.muzzleFlashRail.material.opacity = alpha;
+        this.muzzleFlashRail.scale.setScalar(0.85 + alpha * 0.75);
+      }
     }
   }
 
@@ -752,14 +871,15 @@ export class GameplayScene {
     this.shipPivot.updateMatrixWorld(true);
 
     const isTitan = this.activeShipId === 'TITAN';
+    const isPhantom = this.activeShipId === 'PHANTOM';
     const spreadActive = this.buffs.spreadTimer > 0;
-    const boltSpeed = isTitan ? HEAVY_BOLT_SPEED : LASER_SPEED;
-    const scaleX = isTitan ? 1.38 : 1.0;
-    const scaleYZ = isTitan ? 2.25 : 1.0;
-    const coreHex = isTitan ? 0xfff0be : 0xe6fdff;
+    const boltSpeed = isTitan ? HEAVY_BOLT_SPEED : isPhantom ? PHANTOM_NEEDLE_SPEED : LASER_SPEED;
+    const scaleX = isTitan ? 1.38 : isPhantom ? (spreadActive ? 1.55 : 1.65) : 1.0;
+    const scaleYZ = isTitan ? 2.25 : isPhantom ? (spreadActive ? 0.72 : 0.68) : 1.0;
+    const coreHex = isTitan ? 0xfff0be : isPhantom ? (spreadActive ? 0xffe6ff : 0xf6dcff) : 0xe6fdff;
 
     if (spreadActive) {
-      // 5-Way Spread Laser (Heavy molten orange-gold fan for TITAN; amber-gold fan for VELOCITY)
+      // 5-Way Spread Laser (Molten orange-gold for TITAN, High-Velocity Violet for PHANTOM, Amber for VELOCITY)
       let originX = this.shipPos.x + 1.55;
       let originY = this.shipPos.y;
       if (this.muzzleL && this.muzzleR) {
@@ -771,7 +891,8 @@ export class GameplayScene {
         originY = (ly + this._tmpWorldPos.y) * 0.5;
       }
 
-      const spreadAnglesDeg = [-20, -10, 0, 10, 20];
+      const spreadAnglesDeg = isPhantom ? [-18, -9, 0, 9, 18] : [-20, -10, 0, 10, 20];
+      const spreadGlowHex = isTitan ? 0xff7a1a : isPhantom ? 0xd966ff : 0xffb300;
       for (const deg of spreadAnglesDeg) {
         const rad = THREE.MathUtils.degToRad(deg);
         this._spawnLaserBolt(
@@ -781,7 +902,7 @@ export class GameplayScene {
           Math.cos(rad) * boltSpeed,
           Math.sin(rad) * boltSpeed,
           rad,
-          isTitan ? 0xff7a1a : 0xffb300,
+          spreadGlowHex,
           coreHex,
           scaleX,
           scaleYZ
@@ -789,7 +910,7 @@ export class GameplayScene {
       }
     } else {
       // Primary Twin Weapons from real GLB Muzzle_Primary_L & Muzzle_Primary_R
-      const primaryGlowHex = isTitan ? 0xff6b10 : 0x00e5ff;
+      const primaryGlowHex = isTitan ? 0xff6b10 : isPhantom ? 0xc84bff : 0x00e5ff;
       const spawnFromNode = (node, fallbackOffset) => {
         if (node) {
           node.getWorldPosition(this._tmpWorldPos);
@@ -814,9 +935,10 @@ export class GameplayScene {
       spawnFromNode(this.muzzleR, new THREE.Vector3(1.2, -0.18, 0));
     }
 
-    this.muzzleFlashTimer = isTitan ? 0.068 : 0.055;
+    this.muzzleFlashTimer = isTitan ? 0.068 : isPhantom ? 0.05 : 0.055;
     if (this.audio) {
       if (isTitan) this.audio.playHeavyCannonShot();
+      else if (isPhantom) this.audio.playPhantomNeedleShot();
       else this.audio.playLaserShot();
     }
   }
@@ -1033,6 +1155,171 @@ export class GameplayScene {
     bolt.group.visible = false;
     this.activeLasers.splice(activeIdx, 1);
     this.laserPool.push(bolt);
+  }
+
+  // ===========================================================================
+  // PHANTOM Secondary Weapon — Piercing Railgun Lance (Object Pooled)
+  // ===========================================================================
+
+  _firePhantomRailgun() {
+    if (!this.shipPivot) return;
+    this.shipPivot.updateMatrixWorld(true);
+
+    if (this.muzzleRailCenter) {
+      this.muzzleRailCenter.getWorldPosition(this._tmpWorldPos);
+    } else {
+      this._tmpWorldPos.copy(this.shipPos).add(new THREE.Vector3(2.3, 0, 0));
+    }
+
+    if (this.railgunPool.length === 0) {
+      if (this.activeRailguns.length > 0) this._recycleRailgun(0);
+      else return;
+    }
+
+    const r = this.railgunPool.pop();
+    r.group.position.set(this._tmpWorldPos.x + 2.4, this._tmpWorldPos.y, 0.1);
+    r.prevX = r.group.position.x;
+    r.damage = this.playerStats.railgunDamage || RAILGUN_BASE_DAMAGE;
+    r.hitTargets.clear();
+    r.group.visible = true;
+    this.activeRailguns.push(r);
+
+    this.railgunFlashTimer = 0.11;
+    this.screenShake = Math.max(this.screenShake, 0.12);
+    if (this.audio) this.audio.playRailgunShot();
+  }
+
+  _recycleRailgun(activeIdx) {
+    const r = this.activeRailguns[activeIdx];
+    r.group.visible = false;
+    r.hitTargets.clear();
+    this.activeRailguns.splice(activeIdx, 1);
+    this.railgunPool.push(r);
+  }
+
+  _updateRailgunBolts(dt) {
+    const cullX = this.bounds.maxX + 14.0;
+    for (let i = this.activeRailguns.length - 1; i >= 0; i--) {
+      const r = this.activeRailguns[i];
+      r.prevX = r.group.position.x;
+      r.group.position.x += RAILGUN_SPEED * dt;
+      if (r.group.position.x > cullX) {
+        this._recycleRailgun(i);
+      }
+    }
+  }
+
+  // ===========================================================================
+  // PHANTOM Active Ability — Phase Shift (Cloak + Invulnerable + Speed Boost)
+  // ===========================================================================
+
+  triggerPhaseShift() {
+    const ps = this.phaseShift;
+    if (
+      !this.group.visible ||
+      !this.playerAlive ||
+      !ps.available ||
+      ps.activeTimer > 0 ||
+      ps.cooldownTimer > 0
+    ) {
+      return false;
+    }
+
+    ps.activeTimer = ps.duration;
+    ps.cooldownTimer = ps.cooldown;
+    ps.uiSyncTimer = 0;
+    this._applyPhaseShiftVisuals(true, 0);
+    this._spawnHitSpark(this.shipPos.x, this.shipPos.y, 0xe080ff);
+    this.screenShake = Math.max(this.screenShake, 0.16);
+
+    if (this.audio) this.audio.playPhaseShift();
+    if (this.callbacks.onPickupToast) {
+      this.callbacks.onPickupToast('PHASE', 'PHASE SHIFT!');
+    }
+    this._emitPhaseShiftToHUD();
+    return true;
+  }
+
+  _applyPhaseShiftVisuals(active, elapsed) {
+    const mats = this.shipModels.PHANTOM?.userData?.materials || this.shipModel?.userData?.materials || [];
+    if (active) {
+      const endingWarn =
+        this.phaseShift.activeTimer > 0 && this.phaseShift.activeTimer < 0.25
+          ? Math.sin(elapsed * 42) * 0.12
+          : 0;
+      const cloakOpacity = 0.36 + Math.sin(elapsed * 22) * 0.06 + endingWarn;
+      for (const m of mats) {
+        if (!this.phaseShift.cloakApplied) {
+          m.transparent = true;
+          m.depthWrite = false;
+          m.needsUpdate = true;
+        }
+        m.opacity = THREE.MathUtils.clamp(cloakOpacity, 0.24, 0.56);
+        if (m.emissive) {
+          m.emissive.setHex(0xc84bff);
+          m.emissiveIntensity = (m.userData.baseEmissiveIntensity ?? 0) > 0.2 ? 1.85 : 0.72;
+        }
+      }
+      this.phaseShift.cloakApplied = true;
+    } else if (this.phaseShift.cloakApplied) {
+      for (const m of mats) {
+        m.opacity = m.userData.baseOpacity ?? 1.0;
+        m.transparent = Boolean(m.userData.baseTransparent);
+        m.depthWrite = m.userData.baseDepthWrite !== undefined ? m.userData.baseDepthWrite : true;
+        if (m.emissive) {
+          m.emissive.setHex(m.userData.baseEmissiveHex ?? 0x000000);
+          m.emissiveIntensity = m.userData.baseEmissiveIntensity ?? 0;
+        }
+        m.needsUpdate = true;
+      }
+      this.phaseShift.cloakApplied = false;
+    }
+  }
+
+  _updatePhaseShift(dt, elapsed) {
+    const ps = this.phaseShift;
+    if (!ps.available) return;
+
+    let transition = false;
+    if (ps.activeTimer > 0) {
+      ps.activeTimer = Math.max(0, ps.activeTimer - dt);
+      if (ps.activeTimer === 0) {
+        this._applyPhaseShiftVisuals(false, elapsed);
+        transition = true;
+      } else {
+        this._applyPhaseShiftVisuals(true, elapsed);
+      }
+    }
+
+    if (ps.cooldownTimer > 0) {
+      const prevCd = ps.cooldownTimer;
+      ps.cooldownTimer = Math.max(0, ps.cooldownTimer - dt);
+      if (prevCd > 0 && ps.cooldownTimer === 0) transition = true;
+    }
+
+    if (transition) {
+      ps.uiSyncTimer = 0;
+      this._emitPhaseShiftToHUD();
+    } else if (ps.activeTimer > 0 || ps.cooldownTimer > 0) {
+      ps.uiSyncTimer += dt;
+      if (ps.uiSyncTimer >= 0.065) {
+        ps.uiSyncTimer = 0;
+        this._emitPhaseShiftToHUD();
+      }
+    }
+  }
+
+  _emitPhaseShiftToHUD() {
+    if (this.callbacks.onPhaseShiftChange) {
+      this.callbacks.onPhaseShiftChange({
+        available: this.phaseShift.available,
+        active: this.phaseShift.activeTimer > 0,
+        activeTime: this.phaseShift.activeTimer,
+        activeMax: this.phaseShift.duration,
+        cooldown: this.phaseShift.cooldownTimer,
+        cooldownMax: this.phaseShift.cooldown,
+      });
+    }
   }
 
   _updatePrimaryLasers(dt) {
@@ -1701,8 +1988,65 @@ export class GameplayScene {
       }
     }
 
-    // 2. Enemy Plasma Bullets vs Player Ship (skipped during Invulnerability Frames)
-    if (this.invulnTimer <= 0 && this.playerAlive) {
+    // 1d. PHANTOM Piercing Railgun Lances (swept collision, passes through multiple targets!)
+    for (let ri = this.activeRailguns.length - 1; ri >= 0; ri--) {
+      const rail = this.activeRailguns[ri];
+      const rx = rail.group.position.x;
+      const ry = rail.group.position.y;
+      const spanMinX = Math.min(rail.prevX, rx) - 2.6;
+      const spanMaxX = Math.max(rail.prevX, rx) + 2.8;
+      const rDmg = rail.damage;
+
+      // Enemies (do NOT consume bolt)
+      for (let ei = this.activeEnemies.length - 1; ei >= 0; ei--) {
+        const enemy = this.activeEnemies[ei];
+        if (rail.hitTargets.has(enemy)) continue;
+        const ex = enemy.root.position.x;
+        const ey = enemy.root.position.y;
+        const er = enemy.hitRadius + 0.55;
+        if (ex >= spanMinX - er && ex <= spanMaxX + er && Math.abs(ey - ry) <= er + 0.55) {
+          rail.hitTargets.add(enemy);
+          this._spawnHitSpark(ex, ry, 0xe080ff);
+          this._damageEnemy(ei, rDmg, ex, ry);
+        }
+      }
+
+      // Boss (do NOT consume bolt)
+      if (this.boss.root && (this.boss.state === 'entering' || this.boss.state === 'fighting')) {
+        if (!rail.hitTargets.has(this.boss)) {
+          const bSpec = this.boss.spec || BOSS_SPEC;
+          const bx = this.boss.root.position.x;
+          const by = this.boss.root.position.y;
+          const rxPad = bSpec.hitRadiusX + 0.7;
+          const ryPad = bSpec.hitRadiusY + 0.55;
+          if (bx >= spanMinX - rxPad && bx <= spanMaxX + rxPad && Math.abs(by - ry) <= ryPad) {
+            rail.hitTargets.add(this.boss);
+            this._spawnHitSpark(bx - bSpec.hitRadiusX * 0.4, ry, 0xe080ff);
+            if (this.boss.state === 'fighting') {
+              this._damageBoss(rDmg, bx, ry);
+            }
+          }
+        }
+      }
+
+      // Stage 2 Destructible Asteroids (do NOT consume bolt)
+      for (let ai = this.activeAsteroids.length - 1; ai >= 0; ai--) {
+        const ast = this.activeAsteroids[ai];
+        if (rail.hitTargets.has(ast)) continue;
+        const ax = ast.mesh.position.x;
+        const ay = ast.mesh.position.y;
+        const ar = ast.hitRadius + 0.55;
+        if (ax >= spanMinX - ar && ax <= spanMaxX + ar && Math.abs(ay - ry) <= ar + 0.55) {
+          rail.hitTargets.add(ast);
+          this._spawnHitSpark(ax, ry, 0xe080ff);
+          this._damageAsteroid(ai, rDmg, ax, ry);
+        }
+      }
+    }
+
+    // 2. Enemy Plasma Bullets vs Player Ship (skipped during Invulnerability Frames or Phase Shift)
+    const playerInvuln = this.invulnTimer > 0 || this.phaseShift.activeTimer > 0;
+    if (!playerInvuln && this.playerAlive) {
       const px = this.shipPos.x;
       const py = this.shipPos.y;
 
@@ -1723,6 +2067,7 @@ export class GameplayScene {
 
     // 2b. Boss Phase 2 Heavy Void Beam vs Player Ship
     if (
+      !playerInvuln &&
       this.invulnTimer <= 0 &&
       this.playerAlive &&
       this.boss.state === 'fighting' &&
@@ -1737,8 +2082,8 @@ export class GameplayScene {
       }
     }
 
-    // 3. Enemy Hull Collision vs Player Ship (skipped during Invulnerability Frames)
-    if (this.invulnTimer <= 0 && this.playerAlive) {
+    // 3. Enemy Hull Collision vs Player Ship (skipped during Invulnerability Frames or Phase Shift)
+    if (!playerInvuln && this.invulnTimer <= 0 && this.playerAlive) {
       const px = this.shipPos.x;
       const py = this.shipPos.y;
 
@@ -1813,7 +2158,13 @@ export class GameplayScene {
       }
     } else {
       this._triggerEnemyHitFlash(enemy);
-      this._spawnHitSpark(hitX, hitY, this.activeShipId === 'TITAN' ? 0xff9e3d : 0x7ef6ff);
+      const sparkHex =
+        this.activeShipId === 'TITAN'
+          ? 0xff9e3d
+          : this.activeShipId === 'PHANTOM'
+            ? 0xe080ff
+            : 0x7ef6ff;
+      this._spawnHitSpark(hitX, hitY, sparkHex);
       if (this.audio) this.audio.playEnemyHit();
     }
   }
@@ -1859,6 +2210,8 @@ export class GameplayScene {
 
     if (remainingHp <= 0) {
       this.playerAlive = false;
+      this.phaseShift.activeTimer = 0;
+      this._applyPhaseShiftVisuals(false, 0);
       this.keys.clear();
       this.pointerControl.active = false;
       this.pointerControl.firing = false;
@@ -2748,6 +3101,50 @@ export class GameplayScene {
         speed: 20,
         damage: MISSILE_BASE_DAMAGE,
         age: 0,
+      });
+    }
+  }
+
+  _buildRailgunPool() {
+    const coreGeo = new THREE.BoxGeometry(7.8, 0.14, 0.14);
+    const sheathGeo = new THREE.BoxGeometry(8.6, 0.46, 0.36);
+    const railGeo = new THREE.BoxGeometry(6.4, 0.06, 0.06);
+
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0xffe8ff });
+    const sheathMat = new THREE.MeshBasicMaterial({
+      color: 0xc84bff,
+      transparent: true,
+      opacity: 0.62,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const railMat = new THREE.MeshBasicMaterial({
+      color: 0xe080ff,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    for (let i = 0; i < RAILGUN_POOL_SIZE; i++) {
+      const group = new THREE.Group();
+      group.add(new THREE.Mesh(coreGeo, coreMat));
+      group.add(new THREE.Mesh(sheathGeo, sheathMat));
+
+      const topRail = new THREE.Mesh(railGeo, railMat);
+      topRail.position.set(-0.35, 0.24, 0);
+      const botRail = new THREE.Mesh(railGeo, railMat);
+      botRail.position.set(-0.35, -0.24, 0);
+      group.add(topRail, botRail);
+
+      group.visible = false;
+      this.group.add(group);
+
+      this.railgunPool.push({
+        group,
+        prevX: 0,
+        damage: RAILGUN_BASE_DAMAGE,
+        hitTargets: new Set(),
       });
     }
   }

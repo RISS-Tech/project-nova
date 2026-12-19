@@ -331,6 +331,14 @@ export class UIManager {
           <span class="locked-badge-sub" id="locked-badge-sub">CLASS 02 TITAN &bull; HOLOGRAPHIC PREVIEW</span>
         </div>
 
+        <!-- Compact Hangar Camera Preset Pills (top-left below header, safe-area ready) -->
+        <div class="hangar-cam-presets" id="hangar-cam-presets" role="group" aria-label="Hangar Camera Views">
+          <button class="cam-preset-btn" data-preset="WIDE" type="button">[ WIDE ]</button>
+          <button class="cam-preset-btn active" data-preset="HERO" type="button">[ HERO ]</button>
+          <button class="cam-preset-btn" data-preset="REAR" type="button">[ REAR ]</button>
+          <button class="cam-preset-btn" data-preset="TROPHY" type="button">[ TROPHY ]</button>
+        </div>
+
         <!-- Ship Compact Upgrade Panel (Right Side of Hangar; drawer on Mobile Landscape) -->
         <aside class="ship-upgrades-panel" id="ship-upgrades-panel">
           <div class="upg-panel-head">
@@ -390,7 +398,7 @@ export class UIManager {
             <div class="segmented-bar-shell">
               <div class="segmented-ticks" id="segmented-ticks">${ticksHTML}</div>
               <div class="segmented-caption" id="segmented-caption">
-                SELECT [ VELOCITY ] OR [ TITAN ] TO INITIATE NANO-ASSEMBLY
+                SELECT [ VELOCITY ], [ TITAN ] OR [ PHANTOM ] TO INITIATE NANO-ASSEMBLY
               </div>
             </div>
           </div>
@@ -524,14 +532,25 @@ export class UIManager {
             </div>
           </div>
 
-          <div class="gameplay-hint-pill">
+          <div class="gameplay-hint-pill" id="gameplay-hint-pill">
             <span>WASD / ARROWS / DRAG TO FLY</span>
             <span class="gp-hint-sep">&bull;</span>
             <span>SPACE / HOLD TO FIRE</span>
             <span class="gp-hint-sep">&bull;</span>
             <span>[F] AUTO-FIRE</span>
+            <span class="gp-hint-sep gp-phase-hint-sep" id="gp-phase-hint-sep" style="display:none;">&bull;</span>
+            <span id="gp-phase-hint-text" style="display:none;color:#e080ff;">[SHIFT / E] PHASE SHIFT</span>
           </div>
         </footer>
+
+        <!-- PHANTOM Active Ability Thumb Button (shown only while piloting PHANTOM) -->
+        <button class="gp-phase-btn" id="btn-phase-shift" type="button" aria-label="Activate Phase Shift">
+          <div class="gp-phase-btn-label">[ PHASE ]</div>
+          <div class="gp-phase-btn-status" id="phase-btn-status">READY</div>
+          <div class="gp-phase-btn-track">
+            <div class="gp-phase-btn-fill" id="phase-btn-fill" style="width: 100%;"></div>
+          </div>
+        </button>
       </section>
 
       <!-- =================================================================
@@ -653,6 +672,11 @@ export class UIManager {
       buffPillSpread: this.container.querySelector('#buff-pill-spread'),
       buffSpreadTime: this.container.querySelector('#buff-spread-time'),
       buffSpreadFill: this.container.querySelector('#buff-spread-fill'),
+      btnPhaseShift: this.container.querySelector('#btn-phase-shift'),
+      phaseBtnStatus: this.container.querySelector('#phase-btn-status'),
+      phaseBtnFill: this.container.querySelector('#phase-btn-fill'),
+      gpPhaseHintSep: this.container.querySelector('#gp-phase-hint-sep'),
+      gpPhaseHintText: this.container.querySelector('#gp-phase-hint-text'),
       gpPickupToast: this.container.querySelector('#gp-pickup-toast'),
       stageClearCard: this.container.querySelector('.stageclear-card'),
       scEyebrow: this.container.querySelector('#sc-eyebrow'),
@@ -697,6 +721,7 @@ export class UIManager {
       btnStage1: this.container.querySelector('#btn-stage-1'),
       btnStage2: this.container.querySelector('#btn-stage-2'),
       stage2Lock: this.container.querySelector('#stage-2-lock'),
+      camPresetBtns: Array.from(this.container.querySelectorAll('.cam-preset-btn')),
       btnLaunch: this.container.querySelector('#btn-launch'),
       btnTitleSettings: this.container.querySelector('#btn-title-settings'),
       btnHangarSettings: this.container.querySelector('#btn-hangar-settings'),
@@ -766,6 +791,7 @@ export class UIManager {
       '.icon-square-btn',
       '.ship-card',
       '.stage-pill-btn',
+      '.cam-preset-btn',
       '.btn-confirm-launch',
       '.btn-upgrade-stat',
       '.gp-action-btn',
@@ -801,10 +827,29 @@ export class UIManager {
       });
     }
 
+    for (const camBtn of this.els.camPresetBtns) {
+      camBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      camBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this.audio) this.audio.playClick();
+        if (this.callbacks.onSelectCameraPreset) {
+          this.callbacks.onSelectCameraPreset(camBtn.dataset.preset);
+        }
+      });
+    }
+
     this.els.btnAutoFire.addEventListener('click', () => {
       if (this.audio) this.audio.playClick();
       if (this.callbacks.onToggleAutoFire) this.callbacks.onToggleAutoFire();
     });
+
+    if (this.els.btnPhaseShift) {
+      this.els.btnPhaseShift.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (this.callbacks.onActivatePhaseShift) this.callbacks.onActivatePhaseShift();
+      });
+    }
 
     this.els.btnReturnHangar.addEventListener('click', () => {
       if (this.audio) this.audio.playClick();
@@ -1057,7 +1102,7 @@ export class UIManager {
         `
           <div class="modal-row"><span>UNIVERSE &amp; DESIGN</span><strong>PROJECT NOVA TEAM</strong></div>
           <div class="modal-row"><span>3D ENGINE</span><strong style="color:#42ecff;">THREE.JS + VITE + BLENDER 5.3</strong></div>
-          <div class="modal-row"><span>3D ASSETS</span><span>HANGAR_BAY + HANGAR_PROPS + VELOCITY V2 + TITAN</span></div>
+          <div class="modal-row"><span>3D ASSETS</span><span>HANGAR_BAY + HANGAR_PROPS + VELOCITY V2 + TITAN + PHANTOM</span></div>
           <div class="modal-row"><span>VERSION</span><strong style="color:#ffe28a;">V1.2 &bull; &copy; 2026</strong></div>
         `
       );
@@ -1094,6 +1139,7 @@ export class UIManager {
     this.gameState.on('gameplayStatsChange', () => this._syncGameplayHUD());
     this.gameState.on('bossChange', () => this._syncBossHUD());
     this.gameState.on('buffsChange', () => this._syncBuffsHUD());
+    this.gameState.on('phaseShiftChange', () => this._syncPhaseShiftHUD());
     this.gameState.on('progressionChange', () => this._syncProgressionUI());
     this.gameState.on('stageSelected', () => this._syncStageSelectorUI());
     this.gameState.on('pickupToast', ({ type, text }) => this._showPickupToast(type, text));
@@ -1127,6 +1173,7 @@ export class UIManager {
       this._syncGameplayHUD();
       this._syncBossHUD();
       this._syncBuffsHUD();
+      this._syncPhaseShiftHUD();
     }
     if (screen === SCREENS.GAME_OVER) {
       this._syncGameOverSummary();
@@ -1142,14 +1189,16 @@ export class UIManager {
     const selectedMeta = selectedShip ? SHIP_CLASSES[selectedShip] : null;
     const isUnlockedSelection = !selectedShip || Boolean(selectedMeta?.unlocked);
     const isTitanTheme = selectedShip === 'TITAN';
+    const isPhantomTheme = selectedShip === 'PHANTOM';
 
-    // Show Ship Upgrades panel whenever Hangar is displaying an unlocked ship (VELOCITY, TITAN, or standby)
+    // Show Ship Upgrades panel whenever Hangar is displaying an unlocked ship (VELOCITY, TITAN, PHANTOM, or standby)
     const inHangar =
       screen === SCREENS.HANGAR || screen === SCREENS.ASSEMBLING || screen === SCREENS.READY;
     if (this.els.shipUpgradesPanel) {
       const showUpgrades = inHangar && isUnlockedSelection;
       this.els.shipUpgradesPanel.classList.toggle('visible', showUpgrades);
       this.els.shipUpgradesPanel.classList.toggle('theme-titan', isTitanTheme);
+      this.els.shipUpgradesPanel.classList.toggle('theme-phantom', isPhantomTheme);
       if (!showUpgrades) {
         this.els.shipUpgradesPanel.classList.remove('mobile-open');
       }
@@ -1159,11 +1208,12 @@ export class UIManager {
     }
     if (this.els.layerHangar) {
       this.els.layerHangar.classList.toggle('theme-titan', isTitanTheme);
+      this.els.layerHangar.classList.toggle('theme-phantom', isPhantomTheme);
     }
 
     // Update 3D callout SVG line & dot colors to match active ship theme
-    const lineColor = isTitanTheme ? '#ff7a33' : '#45e8ff';
-    const dotColor = isTitanTheme ? '#ffb347' : '#6ef6ff';
+    const lineColor = isTitanTheme ? '#ff7a33' : isPhantomTheme ? '#c84bff' : '#45e8ff';
+    const dotColor = isTitanTheme ? '#ffb347' : isPhantomTheme ? '#e080ff' : '#6ef6ff';
     for (const poly of [this.els.lineAssembly, this.els.lineCraft, this.els.lineSystem]) {
       if (poly) poly.setAttribute('stroke', lineColor);
     }
@@ -1180,7 +1230,7 @@ export class UIManager {
       this.els.btnLaunch.disabled = true;
       if (this.els.cardStatusMap.VELOCITY) this.els.cardStatusMap.VELOCITY.textContent = '• ONLINE';
       if (this.els.cardStatusMap.TITAN) this.els.cardStatusMap.TITAN.textContent = '• ONLINE';
-      if (this.els.cardStatusMap.PHANTOM) this.els.cardStatusMap.PHANTOM.textContent = '• LOCKED';
+      if (this.els.cardStatusMap.PHANTOM) this.els.cardStatusMap.PHANTOM.textContent = '• ONLINE';
 
       this.els.coAsmTitle.textContent = 'HOLOGRAM STANDBY';
       this.els.coAsmSub.textContent = 'SELECT CLASS BELOW';
@@ -1188,10 +1238,10 @@ export class UIManager {
       this.els.coCraftBar.style.width = '30%';
       this.els.coCraftBar.style.background = '#2ae2ff';
       this.els.coSysLine1.textContent = '• HANGAR BAY 01 ONLINE';
-      this.els.coSysLine2.textContent = '• SELECT [VELOCITY] OR [TITAN]';
+      this.els.coSysLine2.textContent = '• SELECT [VELOCITY], [TITAN] OR [PHANTOM]';
 
       this._paintSegments(0, 'standby');
-      this.els.segCaption.textContent = 'SELECT [ VELOCITY ] OR [ TITAN ] TO INITIATE NANO-ASSEMBLY';
+      this.els.segCaption.textContent = 'SELECT [ VELOCITY ], [ TITAN ] OR [ PHANTOM ] TO INITIATE NANO-ASSEMBLY';
       return;
     }
 
@@ -1205,11 +1255,15 @@ export class UIManager {
       if (this.els.cardStatusMap.TITAN && selectedShip !== 'TITAN') {
         this.els.cardStatusMap.TITAN.textContent = '• ONLINE';
       }
-      if (this.els.cardStatusMap.PHANTOM) {
-        this.els.cardStatusMap.PHANTOM.textContent = '• LOCKED';
+      if (this.els.cardStatusMap.PHANTOM && selectedShip !== 'PHANTOM') {
+        this.els.cardStatusMap.PHANTOM.textContent = '• ONLINE';
       }
       this.els.coCraftTitle.textContent = `${meta.name} • ${meta.code}`;
-      this.els.coCraftBar.style.background = isTitanTheme ? '#ff6b10' : '#2ae2ff';
+      this.els.coCraftBar.style.background = isTitanTheme
+        ? '#ff6b10'
+        : isPhantomTheme
+          ? '#c84bff'
+          : '#2ae2ff';
       this._updateAssemblyVisuals(assemblyProgress);
       this.els.btnLaunch.disabled = screen !== SCREENS.READY;
     } else {
@@ -1241,18 +1295,27 @@ export class UIManager {
         : 'VELOCITY';
     const meta = SHIP_CLASSES[shipId];
     const isTitan = shipId === 'TITAN';
+    const isPhantom = shipId === 'PHANTOM';
     const pct = Math.round(progress);
     const activeCardStatus = this.els.cardStatusMap[shipId];
 
-    this._paintSegments(progress, isTitan ? 'titan' : 'velocity');
+    this._paintSegments(progress, isTitan ? 'titan' : isPhantom ? 'phantom' : 'velocity');
 
     if (pct >= 100) {
       if (activeCardStatus) activeCardStatus.textContent = '• READY 100%';
       this.els.coAsmTitle.textContent = 'NANO-ASSEMBLY COMPLETE';
       this.els.coAsmSub.textContent = 'HULL INTEGRITY: 100%';
       this.els.coCraftBar.style.width = '100%';
-      this.els.coSysLine1.textContent = isTitan ? '• TRIPLE THRUSTERS IGNITED' : '• THRUSTERS IGNITED';
-      this.els.coSysLine2.textContent = isTitan ? '• HEAVY CANNONS + MISSILES ARMED' : '• FLIGHT SYSTEMS ONLINE';
+      this.els.coSysLine1.textContent = isTitan
+        ? '• TRIPLE THRUSTERS IGNITED'
+        : isPhantom
+          ? '• VECTOR THRUSTERS IGNITED'
+          : '• THRUSTERS IGNITED';
+      this.els.coSysLine2.textContent = isTitan
+        ? '• HEAVY CANNONS + MISSILES ARMED'
+        : isPhantom
+          ? '• RAILGUN + PHASE SHIFT ARMED'
+          : '• FLIGHT SYSTEMS ONLINE';
       this.els.segCaption.textContent = `100% • ${meta.name} ASSEMBLED & READY TO LAUNCH`;
     } else {
       if (activeCardStatus) activeCardStatus.textContent = `• ASSEMBLING ${pct}%`;
@@ -1261,11 +1324,23 @@ export class UIManager {
       this.els.coCraftBar.style.width = `${Math.max(12, pct)}%`;
 
       if (pct >= 75) {
-        this.els.coSysLine1.textContent = isTitan ? '• IGNITING SIEGE THRUSTERS' : '• IGNITING PLASMA THRUSTERS';
+        this.els.coSysLine1.textContent = isTitan
+          ? '• IGNITING SIEGE THRUSTERS'
+          : isPhantom
+            ? '• IGNITING VECTOR THRUSTERS'
+            : '• IGNITING PLASMA THRUSTERS';
         this.els.coSysLine2.textContent = '• FINAL WELDING SEAL...';
       } else if (pct >= 40) {
-        this.els.coSysLine1.textContent = isTitan ? '• ARMING MISSILE PODS' : '• SYSTEM CALIBRATION';
-        this.els.coSysLine2.textContent = isTitan ? '• HEAVY PLATING ENGAGING...' : '• ARMOR ENGAGING...';
+        this.els.coSysLine1.textContent = isTitan
+          ? '• ARMING MISSILE PODS'
+          : isPhantom
+            ? '• CALIBRATING RAILGUN LANCE'
+            : '• SYSTEM CALIBRATION';
+        this.els.coSysLine2.textContent = isTitan
+          ? '• HEAVY PLATING ENGAGING...'
+          : isPhantom
+            ? '• PHASE CLOAK MATRIX ENGAGING...'
+            : '• ARMOR ENGAGING...';
       } else {
         this.els.coSysLine1.textContent = '• SCANNING WIREFRAME';
         this.els.coSysLine2.textContent = '• SYNTHESIZING HULL ALLOY...';
@@ -1286,6 +1361,10 @@ export class UIManager {
       } else if (mode === 'titan') {
         if (i < litCount) {
           el.classList.add(progress >= 100 && i >= SEGMENT_COUNT - 4 ? 'lit-gold' : 'lit-titan');
+        }
+      } else if (mode === 'phantom') {
+        if (i < litCount) {
+          el.classList.add(progress >= 100 && i >= SEGMENT_COUNT - 4 ? 'lit-gold' : 'lit-phantom');
         }
       } else if (mode === 'locked-red' && i < 6) {
         el.classList.add('locked-red');
@@ -1464,7 +1543,9 @@ export class UIManager {
     if (this.els.upgShipSpecLine) {
       this.els.upgShipSpecLine.textContent = eff.hasMissiles
         ? `${shipMeta.weaponLabel} • ${eff.missileDamage} MSL DMG`
-        : `${shipMeta.weaponLabel} • ${eff.fireInterval.toFixed(2)}s FIRE`;
+        : eff.hasRailgun
+          ? `${shipMeta.weaponLabel} • ${eff.railgunDamage} RAIL DMG`
+          : `${shipMeta.weaponLabel} • ${eff.fireInterval.toFixed(2)}s FIRE`;
     }
 
     const effectiveVals = {
@@ -1532,6 +1613,12 @@ export class UIManager {
     }
   }
 
+  setActiveCameraPreset(presetId) {
+    for (const btn of this.els.camPresetBtns || []) {
+      btn.classList.toggle('active', presetId && btn.dataset.preset === presetId);
+    }
+  }
+
   showStageLockedHint() {
     if (!this.els.segCaption) return;
     this.els.segCaption.textContent = 'LOCKED • CLEAR STAGE 1 (VOID HARBINGER) TO UNLOCK STAGE 2: ASTEROID BELT';
@@ -1540,7 +1627,7 @@ export class UIManager {
       if (this.gameState.screen === SCREENS.ASSEMBLING || this.gameState.screen === SCREENS.READY) {
         this._updateAssemblyVisuals(this.gameState.assemblyProgress);
       } else if (!this.gameState.selectedShip) {
-        this.els.segCaption.textContent = 'SELECT [ VELOCITY ] OR [ TITAN ] TO INITIATE NANO-ASSEMBLY';
+        this.els.segCaption.textContent = 'SELECT [ VELOCITY ], [ TITAN ] OR [ PHANTOM ] TO INITIATE NANO-ASSEMBLY';
       }
     }, 2400);
   }
@@ -1576,6 +1663,56 @@ export class UIManager {
     }
   }
 
+  _syncPhaseShiftHUD() {
+    const { phaseShift, screen } = this.gameState;
+    const show = screen === SCREENS.GAMEPLAY && Boolean(phaseShift?.available);
+
+    if (this.els.gpPhaseHintSep) {
+      this.els.gpPhaseHintSep.style.display = show ? '' : 'none';
+    }
+    if (this.els.gpPhaseHintText) {
+      this.els.gpPhaseHintText.style.display = show ? '' : 'none';
+    }
+
+    const btn = this.els.btnPhaseShift;
+    if (!btn) return;
+    btn.classList.toggle('visible', show);
+    if (!show) return;
+
+    const isActive = Boolean(phaseShift.active);
+    const isCooldown = !isActive && phaseShift.cooldown > 0;
+    btn.classList.toggle('is-active', isActive);
+    btn.classList.toggle('is-cooldown', isCooldown);
+
+    if (this.els.phaseBtnStatus) {
+      if (isActive) {
+        this.els.phaseBtnStatus.textContent = `ACTIVE ${phaseShift.activeTime.toFixed(1)}s`;
+      } else if (isCooldown) {
+        this.els.phaseBtnStatus.textContent = `${phaseShift.cooldown.toFixed(1)}s`;
+      } else {
+        this.els.phaseBtnStatus.textContent = 'READY';
+      }
+    }
+
+    if (this.els.phaseBtnFill) {
+      if (isActive) {
+        const pct = Math.max(
+          0,
+          Math.min(100, (phaseShift.activeTime / Math.max(0.1, phaseShift.activeMax)) * 100)
+        );
+        this.els.phaseBtnFill.style.width = `${pct}%`;
+      } else if (isCooldown) {
+        const pct = Math.max(
+          0,
+          Math.min(100, (1 - phaseShift.cooldown / Math.max(0.1, phaseShift.cooldownMax)) * 100)
+        );
+        this.els.phaseBtnFill.style.width = `${pct}%`;
+      } else {
+        this.els.phaseBtnFill.style.width = '100%';
+      }
+    }
+  }
+
   _showPickupToast(type, text) {
     const el = this.els.gpPickupToast;
     if (!el) return;
@@ -1602,7 +1739,9 @@ export class UIManager {
       this.els.launchToastSub.textContent =
         shipId === 'TITAN'
           ? `HEAVY CANNONS & HOMING MISSILES ONLINE — ENTERING STAGE ${stageNum}`
-          : `INTERCEPTOR SYSTEMS VERIFIED — ENTERING STAGE ${stageNum}: ${stageMeta.shortName}`;
+          : shipId === 'PHANTOM'
+            ? `RAILGUN LANCE & PHASE SHIFT ONLINE — ENTERING STAGE ${stageNum}`
+            : `INTERCEPTOR SYSTEMS VERIFIED — ENTERING STAGE ${stageNum}: ${stageMeta.shortName}`;
     }
     this.els.launchToast.classList.add('visible');
     if (this._toastTimer) clearTimeout(this._toastTimer);

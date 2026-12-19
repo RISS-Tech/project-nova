@@ -61,14 +61,40 @@ export const SHIP_TITAN_STATS = Object.freeze({
   muzzleMissileRight: new THREE.Vector3(4.550, 1.760, -1.480),
 });
 
+/**
+ * Exact dimensions & attachment coordinates calibrated from Ship_Phantom_Stats.txt (Stealth / Sniper):
+ * - Width (X): 10.200m [-5.100, +5.100]
+ * - Height (Y in glTF / Z in Blender): 2.725m [0.000, +2.725] (Wheel Base Ground Line Y = 0)
+ * - Length (Z in glTF / -Y in Blender): 12.615m [-7.010, +5.605]
+ * - Nose points along -Z; 2 Flat Vector-Thrust nozzles exhaust along +Z
+ */
+export const SHIP_PHANTOM_STATS = Object.freeze({
+  width: 10.200,
+  height: 2.725,
+  length: 12.615,
+  boundsX: [-5.100, 5.100],
+  boundsY: [0.000, 2.725],
+  boundsZ: [-7.010, 5.605],
+  coreY: 1.320,
+  noseZ: -7.010,
+  tailZ: 5.605,
+  thrusterLeft: new THREE.Vector3(-1.180, 1.340, 5.620),
+  thrusterRight: new THREE.Vector3(1.180, 1.340, 5.620),
+  muzzleLeft: new THREE.Vector3(-0.380, 1.280, -7.050),
+  muzzleRight: new THREE.Vector3(0.380, 1.280, -7.050),
+  muzzleRailCenter: new THREE.Vector3(0.000, 1.280, -6.850),
+});
+
 export const SHIP_MODEL_STATS = Object.freeze({
   VELOCITY: SHIP_VELOCITY_STATS,
   TITAN: SHIP_TITAN_STATS,
+  PHANTOM: SHIP_PHANTOM_STATS,
 });
 
 export const ASSET_URLS = Object.freeze({
   SHIP_VELOCITY: '/assets/models/ships/Ship_Velocity.glb',
   SHIP_TITAN: '/assets/models/ships/Ship_Titan.glb',
+  SHIP_PHANTOM: '/assets/models/ships/Ship_Phantom.glb',
   HANGAR_BAY: '/assets/models/environment/Hangar_Bay.glb',
   HANGAR_PROPS: '/assets/models/environment/Hangar_Props.glb',
   ENEMY_SCOUT_DRONE: '/assets/models/enemies/ScoutDrone.glb',
@@ -161,6 +187,7 @@ export class AssetLoader {
     await Promise.all([
       this.loadGLB(ASSET_URLS.SHIP_VELOCITY),
       this.loadGLB(ASSET_URLS.SHIP_TITAN),
+      this.loadGLB(ASSET_URLS.SHIP_PHANTOM),
       this.loadGLB(ASSET_URLS.HANGAR_BAY),
       this.loadGLB(ASSET_URLS.HANGAR_PROPS),
       this.loadGLB(ASSET_URLS.ENEMY_SCOUT_DRONE),
@@ -374,10 +401,10 @@ export class AssetLoader {
   }
 
   /**
-   * Unified player ship factory supporting 'velocity' / 'VELOCITY' and 'titan' / 'TITAN'.
+   * Unified player ship factory supporting 'VELOCITY', 'TITAN', and 'PHANTOM'.
    * Supports hideLandingGear, centerOnCore, clippingPlanes (Nano-Assembly), full attachment
-   * Empty extraction (Muzzle_Primary_L/R, Muzzle_Missile_L/R, FX_Thruster_L/R/Main, FX_Core),
-   * and ship-specific volumetric thruster FX (2 cyan plumes for VELOCITY, 3 amber-orange for TITAN).
+   * Empty extraction (Muzzle_Primary_L/R, Muzzle_Missile_L/R, Muzzle_Rail_Center,
+   * FX_Thruster_L/R/Main, FX_Core), and ship-specific volumetric thruster FX.
    */
   createShipModel(
     shipId = 'VELOCITY',
@@ -388,10 +415,15 @@ export class AssetLoader {
       centerOnCore = false,
     } = {}
   ) {
-    const key = String(shipId || 'VELOCITY').toUpperCase();
-    const isTitan = key === 'TITAN';
-    const url = isTitan ? ASSET_URLS.SHIP_TITAN : ASSET_URLS.SHIP_VELOCITY;
-    const stats = isTitan ? SHIP_TITAN_STATS : SHIP_VELOCITY_STATS;
+    const rawKey = String(shipId || 'VELOCITY').toUpperCase();
+    const key = rawKey === 'TITAN' ? 'TITAN' : rawKey === 'PHANTOM' ? 'PHANTOM' : 'VELOCITY';
+    const url =
+      key === 'TITAN'
+        ? ASSET_URLS.SHIP_TITAN
+        : key === 'PHANTOM'
+          ? ASSET_URLS.SHIP_PHANTOM
+          : ASSET_URLS.SHIP_VELOCITY;
+    const stats = SHIP_MODEL_STATS[key] || SHIP_VELOCITY_STATS;
 
     const gltf = this.cache.get(url);
     if (!gltf) {
@@ -399,16 +431,27 @@ export class AssetLoader {
     }
 
     const root = new THREE.Group();
-    root.name = isTitan ? 'Ship_Titan_Real' : 'Ship_Velocity_Real';
+    root.name =
+      key === 'TITAN'
+        ? 'Ship_Titan_Real'
+        : key === 'PHANTOM'
+          ? 'Ship_Phantom_Real'
+          : 'Ship_Velocity_Real';
 
     const inner = new THREE.Group();
-    inner.name = isTitan ? 'Ship_Titan_Pivot' : 'Ship_Velocity_Pivot';
+    inner.name =
+      key === 'TITAN'
+        ? 'Ship_Titan_Pivot'
+        : key === 'PHANTOM'
+          ? 'Ship_Phantom_Pivot'
+          : 'Ship_Velocity_Pivot';
     if (centerOnCore) {
       inner.position.set(0, -stats.coreY, 0);
     }
 
     const modelClone = gltf.scene.clone(true);
-    modelClone.name = isTitan ? 'Ship_Titan' : 'Ship_Velocity';
+    modelClone.name =
+      key === 'TITAN' ? 'Ship_Titan' : key === 'PHANTOM' ? 'Ship_Phantom' : 'Ship_Velocity';
     const clonedMaterials = [];
     let landingGearMesh = null;
 
@@ -418,6 +461,7 @@ export class AssetLoader {
       muzzleRight: null,
       muzzleMissileLeft: null,
       muzzleMissileRight: null,
+      muzzleRailCenter: null,
       thrusterLeft: null,
       thrusterRight: null,
       thrusterMain: null,
@@ -439,6 +483,8 @@ export class AssetLoader {
         attachments.muzzleMissileLeft = child;
       } else if (child.name === 'Muzzle_Missile_R') {
         attachments.muzzleMissileRight = child;
+      } else if (child.name === 'Muzzle_Rail_Center') {
+        attachments.muzzleRailCenter = child;
       } else if (child.name === 'FX_Thruster_L') {
         attachments.thrusterLeft = child;
       } else if (child.name === 'FX_Thruster_R') {
@@ -535,12 +581,64 @@ export class AssetLoader {
           m.metalness = 0.90;
           m.roughness = 0.16;
           m.envMapIntensity = 1.28;
+        } else if (m.name === 'Mat_Phantom_Obsidian') {
+          m.color = new THREE.Color(0x181b26);
+          m.metalness = 0.42;
+          m.roughness = 0.56;
+          m.envMapIntensity = 1.0;
+        } else if (m.name === 'Mat_Phantom_CarbonSlate') {
+          m.color = new THREE.Color(0x2a2f42);
+          m.metalness = 0.52;
+          m.roughness = 0.44;
+          m.envMapIntensity = 1.12;
+        } else if (m.name === 'Mat_Phantom_DarkFrame') {
+          m.color = new THREE.Color(0x11131c);
+          m.metalness = 0.58;
+          m.roughness = 0.50;
+          m.envMapIntensity = 0.95;
+        } else if (m.name === 'Mat_Phantom_Violet') {
+          m.color = new THREE.Color(0x8e44ec);
+          m.metalness = 0.36;
+          m.roughness = 0.30;
+          m.envMapIntensity = 1.15;
+        } else if (m.name === 'Mat_Phantom_Amethyst') {
+          m.color = new THREE.Color(0xb566ff);
+          m.metalness = 0.32;
+          m.roughness = 0.28;
+          m.envMapIntensity = 1.15;
+        } else if (m.name === 'Mat_Glow_Violet') {
+          m.color = new THREE.Color(0xa838ff);
+          m.emissive = new THREE.Color(0xa838ff);
+          m.emissiveIntensity = 1.22;
+          m.roughness = 0.14;
+          m.metalness = 0.06;
+        } else if (m.name === 'Mat_Glow_Magenta') {
+          m.color = new THREE.Color(0xc84bff);
+          m.emissive = new THREE.Color(0xc84bff);
+          m.emissiveIntensity = 1.42;
+          m.roughness = 0.12;
+          m.metalness = 0.06;
+        } else if (m.name === 'Mat_Canopy_Phantom') {
+          m.color = new THREE.Color(0x1e1330);
+          m.emissive = new THREE.Color(0x9b3bff);
+          m.emissiveIntensity = 0.34;
+          m.metalness = 0.58;
+          m.roughness = 0.09;
+          m.envMapIntensity = 1.38;
+        } else if (m.name === 'Mat_Chrome_Stealth') {
+          m.color = new THREE.Color(0x8f99b0);
+          m.metalness = 0.88;
+          m.roughness = 0.18;
+          m.envMapIntensity = 1.22;
         } else {
           m.envMapIntensity = 1.05;
         }
 
         m.userData.baseEmissiveIntensity = m.emissiveIntensity ?? 0;
         m.userData.baseEmissiveHex = m.emissive ? m.emissive.getHex() : 0x000000;
+        m.userData.baseOpacity = m.opacity ?? 1.0;
+        m.userData.baseTransparent = Boolean(m.transparent);
+        m.userData.baseDepthWrite = m.depthWrite !== undefined ? m.depthWrite : true;
         clonedMaterials.push(m);
         return m;
       };
@@ -889,7 +987,7 @@ export class AssetLoader {
 
   /**
    * Builds a crisp glowing Sci-Fi Hologram Wireframe directly from a player ship GLB
-   * ('VELOCITY' or 'TITAN'). Supports hideLandingGear, centerOnCore & clippingPlanes.
+   * ('VELOCITY', 'TITAN', or 'PHANTOM'). Supports hideLandingGear, centerOnCore & clippingPlanes.
    */
   createShipHologram(
     shipId = 'VELOCITY',
@@ -902,21 +1000,33 @@ export class AssetLoader {
       centerOnCore = false,
     } = {}
   ) {
-    const key = String(shipId || 'VELOCITY').toUpperCase();
-    const isTitan = key === 'TITAN';
-    const url = isTitan ? ASSET_URLS.SHIP_TITAN : ASSET_URLS.SHIP_VELOCITY;
-    const stats = isTitan ? SHIP_TITAN_STATS : SHIP_VELOCITY_STATS;
+    const rawKey = String(shipId || 'VELOCITY').toUpperCase();
+    const key = rawKey === 'TITAN' ? 'TITAN' : rawKey === 'PHANTOM' ? 'PHANTOM' : 'VELOCITY';
+    const url =
+      key === 'TITAN'
+        ? ASSET_URLS.SHIP_TITAN
+        : key === 'PHANTOM'
+          ? ASSET_URLS.SHIP_PHANTOM
+          : ASSET_URLS.SHIP_VELOCITY;
+    const stats = SHIP_MODEL_STATS[key] || SHIP_VELOCITY_STATS;
 
     const gltf = this.cache.get(url);
     if (!gltf) {
       throw new Error(`${url} must be preloaded before creating hologram.`);
     }
 
-    const baseCol = color ?? (isTitan ? 0xff5a1f : 0x00e5ff);
-    const edgeCol = edgeColor ?? (isTitan ? 0xffb347 : 0x62f4ff);
+    const baseCol =
+      color ?? (key === 'TITAN' ? 0xff5a1f : key === 'PHANTOM' ? 0xa838ff : 0x00e5ff);
+    const edgeCol =
+      edgeColor ?? (key === 'TITAN' ? 0xffb347 : key === 'PHANTOM' ? 0xe879f9 : 0x62f4ff);
 
     const root = new THREE.Group();
-    root.name = isTitan ? 'Ship_Titan_Hologram' : 'Ship_Velocity_Hologram';
+    root.name =
+      key === 'TITAN'
+        ? 'Ship_Titan_Hologram'
+        : key === 'PHANTOM'
+          ? 'Ship_Phantom_Hologram'
+          : 'Ship_Velocity_Hologram';
 
     const inner = new THREE.Group();
     if (centerOnCore) {
@@ -964,82 +1074,10 @@ export class AssetLoader {
   }
 
   /**
-   * Procedural stealth forward-swept violet hologram blueprint for CLASS 03: PHANTOM.
+   * Hologram wireframe built directly from real Ship_Phantom.glb (for Hangar Nano-Assembly).
    */
-  createPhantomHologram({ scale = 1.0, color = 0xa838ff, edgeColor = 0xe879f9 } = {}) {
-    const root = new THREE.Group();
-    root.name = 'Ship_Phantom_Hologram';
-
-    const materials = this._createHologramMaterials(color, edgeColor, []);
-
-    const addPart = (geometry, pos = [0, 0, 0], rot = [0, 0, 0], scl = [1, 1, 1]) => {
-      const holder = new THREE.Group();
-      holder.position.set(...pos);
-      holder.rotation.set(...rot);
-      holder.scale.set(...scl);
-
-      holder.add(new THREE.Mesh(geometry, materials.fill));
-      holder.add(new THREE.Mesh(geometry, materials.wire));
-      holder.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 15), materials.edge));
-      root.add(holder);
-    };
-
-    const fuselageGeo = new THREE.ConeGeometry(0.95, 5.2, 4);
-    fuselageGeo.rotateX(-Math.PI / 2);
-    fuselageGeo.rotateZ(Math.PI / 4);
-    fuselageGeo.scale(1.0, 0.55, 1.0);
-    addPart(fuselageGeo, [0, 0.05, -0.35]);
-
-    addPart(new THREE.BoxGeometry(0.92, 0.48, 2.2), [0, 0.06, 1.45]);
-
-    const canopyGeo = new THREE.OctahedronGeometry(0.55, 0);
-    canopyGeo.scale(0.85, 0.52, 2.35);
-    addPart(canopyGeo, [0, 0.36, -0.35]);
-
-    for (const side of [-1, 1]) {
-      const bladeShape = new THREE.Shape();
-      bladeShape.moveTo(0, -3.25);
-      bladeShape.lineTo(0.32, -1.6);
-      bladeShape.lineTo(0.58, 1.1);
-      bladeShape.lineTo(0.18, 1.85);
-      bladeShape.lineTo(-0.22, 0.8);
-      bladeShape.lineTo(-0.18, -2.55);
-      bladeShape.closePath();
-
-      const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, {
-        depth: 0.24,
-        bevelEnabled: true,
-        bevelSegments: 1,
-        bevelSize: 0.05,
-        bevelThickness: 0.05,
-      });
-      bladeGeo.rotateX(Math.PI / 2);
-      bladeGeo.translate(0, 0.12, 0);
-      addPart(bladeGeo, [side * 1.18, 0.0, -0.15], [0, side * -0.08, 0]);
-
-      const wingShape = new THREE.Shape();
-      wingShape.moveTo(0, -0.3);
-      wingShape.lineTo(1.75, 0.95);
-      wingShape.lineTo(1.65, 1.65);
-      wingShape.lineTo(0, 1.45);
-      wingShape.closePath();
-
-      const wingGeo = new THREE.ExtrudeGeometry(wingShape, {
-        depth: 0.14,
-        bevelEnabled: false,
-      });
-      wingGeo.rotateX(Math.PI / 2);
-      if (side === -1) wingGeo.scale(-1, 1, 1);
-      addPart(wingGeo, [side * 1.1, 0.02, 0.45]);
-
-      addPart(new THREE.CylinderGeometry(0.10, 0.10, 1.95, 6), [side * 2.82, 0.02, 1.15], [Math.PI / 2, 0, 0]);
-      addPart(new THREE.BoxGeometry(0.08, 0.72, 1.3), [side * 0.95, 0.42, 1.85], [0.22, 0, side * -0.25]);
-      addPart(new THREE.CylinderGeometry(0.24, 0.30, 1.25, 8), [side * 0.68, 0.0, 2.55], [Math.PI / 2, 0, 0]);
-    }
-
-    root.scale.setScalar(scale);
-    root.userData.holoMaterials = materials;
-    return root;
+  createPhantomHologram(options = {}) {
+    return this.createShipHologram('PHANTOM', options);
   }
 
   _createHologramMaterials(color, edgeColor, clippingPlanes) {
@@ -1076,16 +1114,20 @@ export class AssetLoader {
   }
 
   _createThrusterAssembly(shipId = 'VELOCITY', attachments = null) {
-    const isTitan = String(shipId || 'VELOCITY').toUpperCase() === 'TITAN';
+    const rawKey = String(shipId || 'VELOCITY').toUpperCase();
+    const isTitan = rawKey === 'TITAN';
+    const isPhantom = rawKey === 'PHANTOM';
     const group = new THREE.Group();
     group.name = 'Thruster_FX_Group';
 
     const cones = [];
     const lights = [];
 
-    const outerColor = isTitan ? 0xff6b10 : 0x00e5ff;
-    const innerColor = isTitan ? 0xffd266 : 0xdffbff;
-    const ringColor = isTitan ? 0xffb300 : 0x00e5ff;
+    const outerColor = isTitan ? 0xff6b10 : isPhantom ? 0xc84bff : 0x00e5ff;
+    const innerColor = isTitan ? 0xffd266 : isPhantom ? 0xe080ff : 0xdffbff;
+    const ringColor = isTitan ? 0xffb300 : isPhantom ? 0xb566ff : 0x00e5ff;
+    const plumeScaleX = isPhantom ? 1.48 : 1.0;
+    const plumeScaleY = isPhantom ? 0.50 : 1.0;
 
     const nozzleSpecs = [];
     if (isTitan) {
@@ -1096,6 +1138,13 @@ export class AssetLoader {
         { pos: posL, radius: 0.48, len: 2.85, innerR: 0.24, innerLen: 1.75 },
         { pos: posR, radius: 0.48, len: 2.85, innerR: 0.24, innerLen: 1.75 },
         { pos: posM, radius: 0.60, len: 3.45, innerR: 0.32, innerLen: 2.15 }
+      );
+    } else if (isPhantom) {
+      const posL = attachments?.thrusterLeft?.position || SHIP_PHANTOM_STATS.thrusterLeft;
+      const posR = attachments?.thrusterRight?.position || SHIP_PHANTOM_STATS.thrusterRight;
+      nozzleSpecs.push(
+        { pos: posL, radius: 0.36, len: 2.85, innerR: 0.19, innerLen: 1.75 },
+        { pos: posR, radius: 0.36, len: 2.85, innerR: 0.19, innerLen: 1.75 }
       );
     } else {
       const posL = attachments?.thrusterLeft?.position || SHIP_VELOCITY_STATS.thrusterLeft;
@@ -1149,14 +1198,24 @@ export class AssetLoader {
       });
       const ringMesh = new THREE.Mesh(ringGeo, ringMat);
       ringMesh.position.z = 0.06;
+      ringMesh.scale.set(plumeScaleX, plumeScaleY, 1);
       nozzleGroup.add(ringMesh);
 
-      cones.push({ outerMesh, outerMat, innerMesh, innerMat, ringMat });
+      cones.push({ outerMesh, outerMat, innerMesh, innerMat, ringMesh, ringMat });
       group.add(nozzleGroup);
     }
 
-    const thrustLight = new THREE.PointLight(outerColor, 0, isTitan ? 11.0 : 9.0, 2);
-    thrustLight.position.set(0, isTitan ? 1.75 : 1.53, isTitan ? 7.35 : 6.4);
+    const thrustLight = new THREE.PointLight(
+      outerColor,
+      0,
+      isTitan ? 11.0 : isPhantom ? 9.5 : 9.0,
+      2
+    );
+    thrustLight.position.set(
+      0,
+      isTitan ? 1.75 : isPhantom ? 1.34 : 1.53,
+      isTitan ? 7.35 : isPhantom ? 6.25 : 6.4
+    );
     group.add(thrustLight);
     lights.push(thrustLight);
 
@@ -1165,15 +1224,21 @@ export class AssetLoader {
       const flicker = 0.9 + Math.sin(time * 42) * 0.07 + Math.cos(time * 67) * 0.03;
 
       for (const c of cones) {
-        c.outerMat.opacity = clamped * (isTitan ? 0.68 : 0.62) * flicker;
+        c.outerMat.opacity = clamped * (isTitan ? 0.68 : isPhantom ? 0.66 : 0.62) * flicker;
         c.innerMat.opacity = clamped * 0.88 * flicker;
         c.ringMat.opacity = clamped * 0.76;
         const stretch = 0.35 + clamped * 0.82 * flicker;
-        c.outerMesh.scale.set(0.85 + clamped * 0.18, 0.85 + clamped * 0.18, stretch);
-        c.innerMesh.scale.set(0.8 + clamped * 0.18, 0.8 + clamped * 0.18, stretch * 0.95);
+        const widthFactor = 0.85 + clamped * 0.18;
+        const innerWidthFactor = 0.8 + clamped * 0.18;
+        c.outerMesh.scale.set(widthFactor * plumeScaleX, widthFactor * plumeScaleY, stretch);
+        c.innerMesh.scale.set(
+          innerWidthFactor * plumeScaleX,
+          innerWidthFactor * plumeScaleY,
+          stretch * 0.95
+        );
       }
       for (const l of lights) {
-        l.intensity = clamped * (isTitan ? 3.5 : 3.0) * flicker;
+        l.intensity = clamped * (isTitan ? 3.5 : isPhantom ? 3.2 : 3.0) * flicker;
       }
     };
 

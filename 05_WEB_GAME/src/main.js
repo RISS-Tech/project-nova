@@ -23,19 +23,41 @@ import { HangarScene } from './scenes/HangarScene.js';
 import { GameplayScene } from './scenes/GameplayScene.js';
 import { UIManager } from './ui/UIManager.js';
 
-// Strict interior camera clamp bounds inside Hangar_Bay (24m x 18m x 9.5m)
-// Walls at X=±11.45, Z=±8.45, Floor at Y=-0.20, Overhead Girders at Y=7.50
-const HANGAR_CAM_BOUNDS = Object.freeze({
-  minX: -10.45,
-  maxX: 10.45,
-  minY: 0.60,
-  maxY: 6.95,
-  minZ: -7.45,
-  maxZ: 7.65,
+// Safe interior target box so gentle pan/presets stay well inside Hangar_Bay walls
+const HANGAR_TARGET_BOUNDS = Object.freeze({
+  minX: -3.5,
+  maxX: 9.0,
+  minY: 1.0,
+  maxY: 3.2,
+  minZ: -5.5,
+  maxZ: 2.5,
+});
+
+// 4 Smooth-Easing Hangar Camera Presets
+const HANGAR_CAMERA_PRESETS = Object.freeze({
+  WIDE: Object.freeze({
+    pos: new THREE.Vector3(-8.8, 4.75, 6.85),
+    target: new THREE.Vector3(0.45, 1.95, -0.55),
+    yawMode: 'front',
+  }),
+  HERO: Object.freeze({
+    pos: new THREE.Vector3(-6.8, 3.65, 6.65),
+    target: new THREE.Vector3(0.20, 1.85, -0.25),
+    yawMode: 'front',
+  }),
+  REAR: Object.freeze({
+    pos: new THREE.Vector3(-5.2, 2.45, 5.95),
+    target: new THREE.Vector3(0.0, 1.55, 0.35),
+    yawMode: 'rear',
+  }),
+  TROPHY: Object.freeze({
+    pos: new THREE.Vector3(4.45, 3.15, -1.65),
+    target: new THREE.Vector3(8.65, 2.25, -4.95),
+    yawMode: 'keep',
+  }),
 });
 
 const TITLE_FOV = 48;
-const HANGAR_FOV = 58;
 
 class ProjectNovaApp {
   constructor() {
@@ -86,6 +108,7 @@ class ProjectNovaApp {
       onPlayerDamage: (dmg) => this.gameState.damagePlayer(dmg),
       onPlayerHeal: (amount) => this.gameState.healPlayer(amount),
       onBuffsChange: (buffs) => this.gameState.setBuffs(buffs),
+      onPhaseShiftChange: (ps) => this.gameState.setPhaseShiftState(ps),
       onPickupToast: (type, text) => this.gameState.emitPickupToast(type, text),
       onWaveChange: (wave) => this.gameState.setWaveNumber(wave),
       onBossWarning: (active) => this.gameState.setBossWarning(active),
@@ -97,27 +120,46 @@ class ProjectNovaApp {
     this.titleCamPos = new THREE.Vector3(0, 1.85, tz + 18.6);
     this.titleCamLook = new THREE.Vector3(0, 0.45, tz);
 
-    // Wide hero interior camera inside Hangar_Bay (0,0,0) framing full Ship_Velocity,
-    // LANDING_PAD, WELDING_ARM_RIG, MAINT_DRONE, BAY_WINDOW & TROPHY_STAND simultaneously!
-    this.hangarCamPos = new THREE.Vector3(-7.4, 4.15, 7.45);
-    this.hangarCamLook = new THREE.Vector3(0.35, 1.40, -0.45);
+    // Wide hero interior camera inside Hangar_Bay (0,0,0) matching HERO preset
+    this.hangarCamPos = HANGAR_CAMERA_PRESETS.HERO.pos.clone();
+    this.hangarCamLook = HANGAR_CAMERA_PRESETS.HERO.target.clone();
+    this.hangarCamLook.y += this._getMobileTargetLiftY();
 
     this.camera.position.copy(this.titleCamPos);
     this.camera.lookAt(this.titleCamLook);
 
-    // Clamped Interior OrbitControls (active only inside Hangar, paused during Ship drag-rotate)
+    // Smart Turntable + Clamped Interior OrbitControls:
+    //  - 1-finger / left-drag rotates docked ship 360° horizontally & tilts pitch safely
+    //  - Mouse wheel / 2-finger pinch zooms smoothly; right-click / 2-finger pans inside safe target box
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enabled = false;
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.065;
-    this.controls.enablePan = false;
-    this.controls.rotateSpeed = 0.65;
+    this.controls.enableRotate = false;
+    this.controls.enableZoom = true;
+    this.controls.enablePan = true;
+    this.controls.screenSpacePanning = true;
+    this.controls.panSpeed = 0.6;
     this.controls.zoomSpeed = 0.78;
-    this.controls.minDistance = 6.0;
-    this.controls.maxDistance = 12.6;
-    this.controls.minPolarAngle = 0.30;           // Keep strictly below Overhead Girders
-    this.controls.maxPolarAngle = Math.PI * 0.485; // Keep strictly above Hangar Floor
+    this.controls.minDistance = 5.2;
+    this.controls.maxDistance = 12.2;
+    this.controls.minPolarAngle = 0.42;
+    this.controls.maxPolarAngle = 1.40;
     this.controls.target.copy(this.hangarCamLook);
+
+    // Camera Preset smooth-easing state
+    this.activeCameraPreset = 'HERO';
+    this.cameraPresetTween = {
+      active: false,
+      elapsed: 0,
+      duration: 0.85,
+      startPos: new THREE.Vector3(),
+      endPos: new THREE.Vector3(),
+      startTarget: new THREE.Vector3(),
+      endTarget: new THREE.Vector3(),
+    };
+    this._pitchSpherical = new THREE.Spherical();
+    this._pitchOffset = new THREE.Vector3();
 
     // Restrained Post-processing Bloom (high threshold preserves Dark Steel & Brushed Titanium PBR details)
     this.composer = new EffectComposer(this.renderer);
@@ -144,9 +186,12 @@ class ProjectNovaApp {
       isPointerDown: false,
       overCanvas: false,
     };
+    this.activePointers = new Set();
     this.shipDrag = {
       active: false,
+      hitId: null,
       lastX: 0,
+      lastY: 0,
     };
     this._lastHoveredId = null;
 
@@ -182,11 +227,13 @@ class ProjectNovaApp {
       onBack: () => this.returnToTitle(),
       onSelectShip: (shipId) => this.selectShipInHangar(shipId),
       onSelectStage: (stageNum) => this.selectStageInHangar(stageNum),
+      onSelectCameraPreset: (presetId) => this.applyCameraPreset(presetId),
       onReturnToHangar: () => this.returnToHangarFromGameplay(),
       onRetryStage1: () => this.retryStage1(),
       onPlayAgain: () => this.retryStage1(),
       onNextStage: () => this.startNextStage(),
       onToggleAutoFire: () => this.toggleGameplayAutoFire(),
+      onActivatePhaseShift: () => this.gameplayScene.triggerPhaseShift(),
       onUpgradeStat: (statKey) => this.handleShipUpgrade(statKey),
       onToggleFullscreen: () => this.toggleFullscreen(),
     });
@@ -270,6 +317,7 @@ class ProjectNovaApp {
         stage1Cleared: this.gameState.stage1Cleared,
         stage2Cleared: this.gameState.stage2Cleared,
       });
+      this.hangarScene.setSelectedStage(this.gameState.selectedStage);
       this.hangarScene.hideAll();
       this.gameplayScene.initAssets();
       this.ui.hideLoader();
@@ -362,11 +410,88 @@ class ProjectNovaApp {
     if (!this._isInHangar()) return;
     const res = this.gameState.selectStage(stageNum);
     if (res.ok) {
+      this.hangarScene.setSelectedStage(res.selectedStage);
+      this._syncHangarFog();
       this.audio.playClick();
     } else {
       this.audio.playLockedBeep();
       this.ui.showStageLockedHint();
     }
+  }
+
+  _getHangarFov() {
+    if (window.innerHeight <= 380) return 62;
+    if (window.innerHeight <= 540 || window.innerWidth <= 960) return 59;
+    return 50;
+  }
+
+  _getMobileTargetLiftY() {
+    return window.innerHeight <= 540 ? 0.22 : 0.0;
+  }
+
+  _syncHangarFog() {
+    if (!this.world.fog) return;
+    if (this._isInHangar()) {
+      this.world.fog.density = 0.0095;
+      this.world.fog.color.setHex(this.gameState.selectedStage === 2 ? 0x10091c : 0x040d1d);
+    } else {
+      this.world.fog.density = 0.0028;
+      this.world.fog.color.setHex(0x040d1d);
+    }
+  }
+
+  applyCameraPreset(presetId, { duration = 0.85 } = {}) {
+    const preset = HANGAR_CAMERA_PRESETS[presetId];
+    if (!preset || !this._isInHangar()) return;
+
+    this.activeCameraPreset = presetId;
+    this.ui.setActiveCameraPreset(presetId);
+
+    const endTarget = preset.target.clone();
+    endTarget.y += this._getMobileTargetLiftY();
+
+    this.cameraPresetTween.active = true;
+    this.cameraPresetTween.elapsed = 0;
+    this.cameraPresetTween.duration = duration;
+    this.cameraPresetTween.startPos.copy(this.camera.position);
+    this.cameraPresetTween.endPos.copy(preset.pos);
+    this.cameraPresetTween.startTarget.copy(this.controls.target);
+    this.cameraPresetTween.endTarget.copy(endTarget);
+
+    if (preset.yawMode === 'rear') {
+      this.hangarScene.setTargetYawOffset(this.hangarScene.getRearYawOffset());
+    } else if (preset.yawMode === 'front') {
+      this.hangarScene.setTargetYawOffset(0);
+    }
+  }
+
+  _cancelCameraPreset() {
+    if (this.cameraPresetTween.active) {
+      this.cameraPresetTween.active = false;
+    }
+    if (this.activeCameraPreset !== null) {
+      this.activeCameraPreset = null;
+      this.ui.setActiveCameraPreset(null);
+    }
+  }
+
+  _applyPitchDrag(dy) {
+    const target = this.controls.target;
+    this._pitchOffset.copy(this.camera.position).sub(target);
+    this._pitchSpherical.setFromVector3(this._pitchOffset);
+    this._pitchSpherical.phi = THREE.MathUtils.clamp(
+      this._pitchSpherical.phi - dy * 0.0065,
+      this.controls.minPolarAngle,
+      this.controls.maxPolarAngle
+    );
+    this._pitchSpherical.radius = THREE.MathUtils.clamp(
+      this._pitchSpherical.radius,
+      this.controls.minDistance,
+      this.controls.maxDistance
+    );
+    this._pitchOffset.setFromSpherical(this._pitchSpherical);
+    this.camera.position.copy(target).add(this._pitchOffset);
+    this._clampCameraToHangarRoom();
   }
 
   returnToTitle() {
@@ -393,13 +518,16 @@ class ProjectNovaApp {
     this.camera.updateProjectionMatrix();
     this.camera.position.copy(this.titleCamPos);
     this.camera.lookAt(this.titleCamLook);
+    this.cameraPresetTween.active = false;
     this.gameState.resetToTitle();
+    this._syncHangarFog();
   }
 
   enterGameplay({ stage = null, preserveScore = false } = {}) {
     const targetStage = stage === 2 ? 2 : 1;
     this.flyThrough.active = false;
     this.shipDrag.active = false;
+    this.cameraPresetTween.active = false;
     this.controls.enabled = false;
     this.ui.hideHoverTooltip();
     this._lastHoveredId = null;
@@ -420,6 +548,7 @@ class ProjectNovaApp {
       targetStage
     );
     this.gameState.startStage(targetStage, { preserveScore });
+    this._syncHangarFog();
   }
 
   returnToHangarFromGameplay() {
@@ -428,20 +557,31 @@ class ProjectNovaApp {
     this.gameplayScene.exit();
     this.ui.setPortalFlash(0);
     this.shipDrag.active = false;
+    this.cameraPresetTween.active = false;
     this._lastHoveredId = null;
     this.canvas.style.cursor = 'grab';
 
     this.titleScene.group.visible = false;
     this.hangarScene.group.visible = true;
+    this.hangarScene.setSelectedStage(this.gameState.selectedStage);
 
-    this.camera.fov = HANGAR_FOV;
+    this.hangarCamPos.copy(HANGAR_CAMERA_PRESETS.HERO.pos);
+    this.hangarCamLook.copy(HANGAR_CAMERA_PRESETS.HERO.target);
+    this.hangarCamLook.y += this._getMobileTargetLiftY();
+
+    this.camera.fov = this._getHangarFov();
     this.camera.updateProjectionMatrix();
     this.camera.position.copy(this.hangarCamPos);
     this.controls.target.copy(this.hangarCamLook);
     this.controls.enabled = true;
     this.controls.update();
+    this._clampCameraToHangarRoom();
+
+    this.activeCameraPreset = 'HERO';
+    this.ui.setActiveCameraPreset('HERO');
 
     this.gameState.returnToHangar();
+    this._syncHangarFog();
     this.hangarScene.showReadyShip(this.gameState.selectedShip || 'VELOCITY');
   }
 
@@ -599,8 +739,12 @@ class ProjectNovaApp {
         this.titleScene.group.visible = false;
 
         this.hangarScene.group.visible = true;
+        this.hangarScene.setSelectedStage(this.gameState.selectedStage);
         this.hangarScene.enterStandbyHologram();
-        this.camera.fov = HANGAR_FOV;
+        this.hangarCamPos.copy(HANGAR_CAMERA_PRESETS.HERO.pos);
+        this.hangarCamLook.copy(HANGAR_CAMERA_PRESETS.HERO.target);
+        this.hangarCamLook.y += this._getMobileTargetLiftY();
+        this.camera.fov = this._getHangarFov();
         this.camera.updateProjectionMatrix();
         this.camera.position.copy(ft.hangarEntryCamStart);
         this.camera.lookAt(this.hangarCamLook);
@@ -620,14 +764,19 @@ class ProjectNovaApp {
         ft.active = false;
         this.ui.setPortalFlash(0);
 
-        this.camera.fov = HANGAR_FOV;
+        this.camera.fov = this._getHangarFov();
         this.camera.updateProjectionMatrix();
         this.camera.position.copy(this.hangarCamPos);
         this.controls.target.copy(this.hangarCamLook);
         this.controls.enabled = true;
         this.controls.update();
+        this._clampCameraToHangarRoom();
+
+        this.activeCameraPreset = 'HERO';
+        this.ui.setActiveCameraPreset('HERO');
 
         this.gameState.setScreen(SCREENS.HANGAR);
+        this._syncHangarFog();
       }
     }
   }
@@ -639,7 +788,9 @@ class ProjectNovaApp {
   _handleInteractableClick(hit) {
     if (!hit) return;
 
-    this.audio.playHologramOpen(hit.id === 'TROPHY_STAND' ? 'amber' : 'cyan');
+    this.audio.playHologramOpen(
+      hit.id === 'TROPHY_STAND' ? 'amber' : hit.id === 'SHIP_PHANTOM' ? 'violet' : 'cyan'
+    );
 
     switch (hit.id) {
       case 'SHIP_VELOCITY': {
@@ -676,6 +827,27 @@ class ProjectNovaApp {
               <div class="modal-row"><span>HEAVY CANNONS (LV.${st.weaponLevel})</span><strong style="color:#ff7a1a;">${st.laserDamage} DMG &bull; ${st.fireInterval.toFixed(2)}s</strong></div>
               <div class="modal-row"><span>SECONDARY WEAPON</span><strong style="color:#ffb300;">TWIN HOMING MISSILES (${st.missileDamage} DMG / ${st.missileInterval.toFixed(1)}s)</strong></div>
               <div class="modal-row"><span>THRUSTER DRIVE (LV.${st.thrusterLevel})</span><strong style="color:#ffb300;">${st.thrusterMult.toFixed(2)}x (3x SIEGE NOZZLES)</strong></div>
+            `
+          );
+        }
+        break;
+      }
+
+      case 'SHIP_PHANTOM': {
+        if (this.gameState.selectedShip !== 'PHANTOM') {
+          this.selectShipInHangar('PHANTOM');
+        } else {
+          const p = SHIP_CLASSES.PHANTOM;
+          const st = this.gameState.getEffectiveStats('PHANTOM');
+          this.ui.openInfoModal(
+            'CLASS 03 // PHANTOM STEALTH SNIPER',
+            `
+              <div class="modal-row"><span>CLASS DESIGNATION</span><strong style="color:#c84bff;">${p.name} (STEALTH / SNIPER)</strong></div>
+              <div class="modal-row"><span>HULL ARMOR (LV.${st.hullLevel})</span><strong style="color:#00ff88;">${st.maxHp} HP</strong></div>
+              <div class="modal-row"><span>NEEDLES (LV.${st.weaponLevel})</span><strong style="color:#e080ff;">${st.laserDamage} DMG &bull; ${st.fireInterval.toFixed(2)}s</strong></div>
+              <div class="modal-row"><span>PIERCING RAILGUN</span><strong style="color:#c84bff;">${st.railgunDamage} DMG / ${st.railgunInterval.toFixed(1)}s (MULTI-HIT)</strong></div>
+              <div class="modal-row"><span>PHASE SHIFT [SHIFT/E]</span><strong style="color:#e080ff;">${st.phaseDuration.toFixed(1)}s CLOAK &bull; ${st.phaseCooldown.toFixed(1)}s CD</strong></div>
+              <div class="modal-row"><span>THRUSTER DRIVE (LV.${st.thrusterLevel})</span><strong style="color:#ffb300;">${st.thrusterMult.toFixed(2)}x (2x VECTOR THRUST)</strong></div>
             `
           );
         }
@@ -814,10 +986,16 @@ class ProjectNovaApp {
   }
 
   _clampCameraToHangarRoom() {
+    const bounds = this.hangarScene.getSafeCameraBounds();
     const p = this.camera.position;
-    p.x = THREE.MathUtils.clamp(p.x, HANGAR_CAM_BOUNDS.minX, HANGAR_CAM_BOUNDS.maxX);
-    p.y = THREE.MathUtils.clamp(p.y, HANGAR_CAM_BOUNDS.minY, HANGAR_CAM_BOUNDS.maxY);
-    p.z = THREE.MathUtils.clamp(p.z, HANGAR_CAM_BOUNDS.minZ, HANGAR_CAM_BOUNDS.maxZ);
+    p.x = THREE.MathUtils.clamp(p.x, bounds.minX, bounds.maxX);
+    p.y = THREE.MathUtils.clamp(p.y, bounds.minY, bounds.maxY);
+    p.z = THREE.MathUtils.clamp(p.z, bounds.minZ, bounds.maxZ);
+
+    const t = this.controls.target;
+    t.x = THREE.MathUtils.clamp(t.x, HANGAR_TARGET_BOUNDS.minX, HANGAR_TARGET_BOUNDS.maxX);
+    t.y = THREE.MathUtils.clamp(t.y, HANGAR_TARGET_BOUNDS.minY, HANGAR_TARGET_BOUNDS.maxY);
+    t.z = THREE.MathUtils.clamp(t.z, HANGAR_TARGET_BOUNDS.minZ, HANGAR_TARGET_BOUNDS.maxZ);
   }
 
   _bindWindowEvents() {
@@ -825,6 +1003,9 @@ class ProjectNovaApp {
       const w = window.innerWidth;
       const h = window.innerHeight;
       this.camera.aspect = w / h;
+      if (this._isInHangar()) {
+        this.camera.fov = this._getHangarFov();
+      }
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
       this.composer.setSize(w, h);
@@ -836,6 +1017,15 @@ class ProjectNovaApp {
     window.addEventListener('orientationchange', () => setTimeout(handleViewportResize, 120));
     document.addEventListener('fullscreenchange', () => setTimeout(handleViewportResize, 80));
     document.addEventListener('webkitfullscreenchange', () => setTimeout(handleViewportResize, 80));
+
+    // Cancel camera preset easing immediately when zooming with mouse wheel
+    this.canvas.addEventListener(
+      'wheel',
+      () => {
+        if (this._isInHangar()) this._cancelCameraPreset();
+      },
+      { passive: true }
+    );
 
     // Keyboard controls for Stage 1 Horizontal Gameplay (WASD, Arrows, Spacebar, F for Auto-Fire)
     window.addEventListener('keydown', (e) => {
@@ -852,6 +1042,13 @@ class ProjectNovaApp {
       if (e.code === 'KeyF' && !e.repeat) {
         this.audio.playClick();
         this.toggleGameplayAutoFire();
+        return;
+      }
+      if (
+        (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') &&
+        !e.repeat
+      ) {
+        this.gameplayScene.triggerPhaseShift();
         return;
       }
       this.gameplayScene.onKeyDown(e.code);
@@ -887,11 +1084,18 @@ class ProjectNovaApp {
         return;
       }
 
-      // Drag-to-Rotate Ship_Velocity smoothly 360° around Y while OrbitControls is paused
-      if (this.shipDrag.active && this._isInHangar()) {
+      // Smart Turntable: 1-pointer horizontal drag spins docked ship 360° with inertia,
+      // vertical drag safely tilts camera elevation/pitch without ever clipping into back wall!
+      if (this.shipDrag.active && this._isInHangar() && this.activePointers.size === 1) {
         const dx = e.clientX - this.shipDrag.lastX;
+        const dy = e.clientY - this.shipDrag.lastY;
         this.shipDrag.lastX = e.clientX;
+        this.shipDrag.lastY = e.clientY;
+        if (Math.abs(dx) > 0.2 || Math.abs(dy) > 0.2) {
+          this._cancelCameraPreset();
+        }
         this.hangarScene.addYawOffset(dx * 0.011);
+        this._applyPitchDrag(dy);
         this.canvas.style.cursor = 'grabbing';
         return;
       }
@@ -901,10 +1105,11 @@ class ProjectNovaApp {
       }
     });
 
-    // Capture phase ensures we pause OrbitControls BEFORE OrbitControls processes pointerdown!
+    // Capture phase routes 1-pointer drag to Smart Turntable & leaves 2-finger pinch/right-pan to OrbitControls!
     this.canvas.addEventListener(
       'pointerdown',
       (e) => {
+        this.activePointers.add(e.pointerId);
         this.pointer.isPointerDown = true;
         this.pointer.downX = e.clientX;
         this.pointer.downY = e.clientY;
@@ -922,21 +1127,26 @@ class ProjectNovaApp {
         }
 
         if (this._isInHangar()) {
-          // Check if user pressed directly on Ship_Velocity -> pause OrbitControls & start 360° Ship drag
+          this._cancelCameraPreset();
+
+          // Pinch-zoom (2+ fingers) or right/middle mouse pan goes cleanly to OrbitControls
+          if (this.activePointers.size >= 2 || e.button === 2 || e.button === 1) {
+            this.shipDrag.active = false;
+            this.controls.enabled = true;
+            this.ui.hideHoverTooltip();
+            return;
+          }
+
+          // 1-pointer primary drag anywhere on canvas operates Smart Turntable + Safe Pitch
           this.rayNdc.set(this.pointer.x, -this.pointer.y);
           this.raycaster.setFromCamera(this.rayNdc, this.camera);
           const hit = this.hangarScene.pickInteractable(this.raycaster);
 
-          if (hit && (hit.id === 'SHIP_VELOCITY' || hit.id === 'SHIP_TITAN')) {
-            this.shipDrag.active = true;
-            this.shipDrag.hitId = hit.id;
-            this.shipDrag.lastX = e.clientX;
-            this.controls.enabled = false;
-          } else {
-            this.shipDrag.active = false;
-            this.shipDrag.hitId = null;
-            this.controls.enabled = true;
-          }
+          this.shipDrag.active = true;
+          this.shipDrag.hitId = hit ? hit.id : null;
+          this.shipDrag.lastX = e.clientX;
+          this.shipDrag.lastY = e.clientY;
+          this.controls.enabled = false;
 
           this.canvas.style.cursor = 'grabbing';
           this.ui.hideHoverTooltip();
@@ -946,27 +1156,38 @@ class ProjectNovaApp {
     );
 
     const releasePointer = (e, allowClick) => {
+      if (e && typeof e.pointerId === 'number') {
+        this.activePointers.delete(e.pointerId);
+      } else {
+        this.activePointers.clear();
+      }
       const wasDown = this.pointer.isPointerDown;
       const wasShipDrag = this.shipDrag.active;
-      this.pointer.isPointerDown = false;
-      this.shipDrag.active = false;
+      const dragHitId = this.shipDrag.hitId;
+      if (this.activePointers.size === 0) {
+        this.pointer.isPointerDown = false;
+        this.shipDrag.active = false;
+        this.shipDrag.hitId = null;
+      }
 
       if (this.gameState.screen === SCREENS.GAMEPLAY) {
-        this.gameplayScene.onPointerUp();
+        if (this.activePointers.size === 0) {
+          this.gameplayScene.onPointerUp();
+        }
         return;
       }
 
       // Always restore OrbitControls cleanly when releasing inside Hangar
-      if (this._isInHangar()) {
+      if (this._isInHangar() && this.activePointers.size === 0) {
         this.controls.enabled = true;
       }
 
       if (allowClick && wasDown && this._isInHangar() && e && e.target === this.canvas) {
         const dragDist = Math.hypot(e.clientX - this.pointer.downX, e.clientY - this.pointer.downY);
         if (dragDist < 6) {
-          // Short click (< 6px drag) fires standard Raycaster Click on Ship or Hangar object!
-          if (wasShipDrag) {
-            this._handleInteractableClick({ id: this.shipDrag.hitId || 'SHIP_VELOCITY' });
+          // Short tap/click (< 6px drag) fires standard Raycaster Click on Ship or Hangar object!
+          if (wasShipDrag && dragHitId) {
+            this._handleInteractableClick({ id: dragHitId });
           } else {
             updateNormalizedPointer(e.clientX, e.clientY);
             this.rayNdc.set(this.pointer.x, -this.pointer.y);
@@ -979,7 +1200,7 @@ class ProjectNovaApp {
         }
       }
 
-      if (this._isInHangar()) {
+      if (this._isInHangar() && this.activePointers.size === 0) {
         this._updateRaycasterHover();
       }
     };
@@ -1034,7 +1255,16 @@ class ProjectNovaApp {
     } else if (screen === SCREENS.FLY_THROUGH && this.flyThrough.active) {
       this._updateFlyThrough(dt, this.totalTime);
     } else {
-      // Interior Hangar OrbitControls + subtle launch surge pulse + hard room boundary clamp
+      // Interior Hangar Smart Turntable Camera + Preset Smooth Easing + Hard Safe Box Clamp
+      if (this.cameraPresetTween.active) {
+        const tw = this.cameraPresetTween;
+        tw.elapsed += dt;
+        const raw = Math.min(1, tw.elapsed / Math.max(0.01, tw.duration));
+        const eased = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
+        this.camera.position.lerpVectors(tw.startPos, tw.endPos, eased);
+        this.controls.target.lerpVectors(tw.startTarget, tw.endTarget, eased);
+        if (raw >= 1) tw.active = false;
+      }
       if (this.launchPulse > 0) {
         this.launchPulse = Math.max(0, this.launchPulse - dt * 0.55);
         this.camera.position.x += Math.sin(this.totalTime * 55) * this.launchPulse * 0.04;

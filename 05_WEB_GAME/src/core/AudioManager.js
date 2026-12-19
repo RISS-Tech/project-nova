@@ -69,6 +69,8 @@ export class AudioManager {
     this._lastLaserTime = 0;
     this._lastHeavyCannonTime = 0;
     this._lastMissileTime = 0;
+    this._lastNeedleTime = 0;
+    this._lastRailgunTime = 0;
     this._lastFlakTime = 0;
     this._lastEnemyHitTime = 0;
     this._lastExplosionTime = 0;
@@ -330,7 +332,7 @@ export class AudioManager {
 
   /**
    * Shimmering holographic modal / 3D Raycaster inspect chime.
-   * @param {'cyan'|'amber'} tone
+   * @param {'cyan'|'amber'|'violet'} tone
    */
   playHologramOpen(tone = 'cyan') {
     if (!this._canPlay()) return;
@@ -342,7 +344,12 @@ export class AudioManager {
     filter.frequency.setValueAtTime(2800, t);
     filter.connect(this.sfxGain);
 
-    const notes = tone === 'amber' ? [440, 659.25, 880] : [523.25, 783.99, 1046.5];
+    const notes =
+      tone === 'amber'
+        ? [440, 659.25, 880]
+        : tone === 'violet'
+          ? [587.33, 880, 1174.66]
+          : [523.25, 783.99, 1046.5];
     notes.forEach((freq, idx) => {
       const start = t + idx * 0.042;
       const osc = ctx.createOscillator();
@@ -994,6 +1001,200 @@ export class AudioManager {
       osc.start(st);
       osc.stop(st + 0.085);
     });
+  }
+
+  /**
+   * Crisp high-velocity stealth plasma needle zip for CLASS 03: PHANTOM.
+   */
+  playPhantomNeedleShot() {
+    if (!this._canPlay()) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastNeedleTime < 70) return;
+    this._lastNeedleTime = nowMs;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const jitter = 0.96 + Math.random() * 0.08;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(320, t);
+    hp.connect(this.sfxGain);
+
+    // Primary high-velocity needle zip (1750 -> 580 Hz over 55ms)
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1750 * jitter, t);
+    osc.frequency.exponentialRampToValueAtTime(580 * jitter, t + 0.055);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.058, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.062);
+    osc.connect(g);
+    g.connect(hp);
+    osc.start(t);
+    osc.stop(t + 0.068);
+
+    // Crystalline stealth harmonic overtone
+    const overtone = ctx.createOscillator();
+    const og = ctx.createGain();
+    overtone.type = 'sine';
+    overtone.frequency.setValueAtTime(2620 * jitter, t);
+    overtone.frequency.exponentialRampToValueAtTime(1140 * jitter, t + 0.048);
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.linearRampToValueAtTime(0.028, t + 0.003);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.052);
+    overtone.connect(og);
+    og.connect(hp);
+    overtone.start(t);
+    overtone.stop(t + 0.058);
+  }
+
+  /**
+   * Electromagnetic piercing sniper railgun crack for CLASS 03: PHANTOM.
+   */
+  playRailgunShot() {
+    if (!this._canPlay()) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastRailgunTime < 180) return;
+    this._lastRailgunTime = nowMs;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    // Layer A: Deep sub-bass electromagnetic recoil kick
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(160, t);
+    sub.frequency.exponentialRampToValueAtTime(38, t + 0.22);
+    subGain.gain.setValueAtTime(0.0001, t);
+    subGain.gain.linearRampToValueAtTime(0.22, t + 0.006);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 0.27);
+
+    // Layer B: Supersonic sawtooth crack snap (2200 -> 190 Hz)
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 3.0;
+    lp.frequency.setValueAtTime(3400, t);
+    lp.frequency.exponentialRampToValueAtTime(420, t + 0.19);
+    lp.connect(this.sfxGain);
+
+    const snap = ctx.createOscillator();
+    const snapGain = ctx.createGain();
+    snap.type = 'sawtooth';
+    snap.frequency.setValueAtTime(2200, t);
+    snap.frequency.exponentialRampToValueAtTime(190, t + 0.16);
+    snapGain.gain.setValueAtTime(0.0001, t);
+    snapGain.gain.linearRampToValueAtTime(0.115, t + 0.004);
+    snapGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.185);
+    snap.connect(snapGain);
+    snapGain.connect(lp);
+    snap.start(t);
+    snap.stop(t + 0.20);
+
+    // Layer C: Filtered broadband crack noise (0.18s)
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 0.9;
+      bp.frequency.setValueAtTime(2600, t);
+      bp.frequency.exponentialRampToValueAtTime(520, t + 0.18);
+
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.14, t + 0.004);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.185);
+
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      noise.start(t, Math.random() * 1.1, 0.21);
+    }
+
+    // Layer D: Violet capacitor harmonic ring tail (980 -> 1420 Hz)
+    const ring = ctx.createOscillator();
+    const ringGain = ctx.createGain();
+    ring.type = 'sine';
+    ring.frequency.setValueAtTime(980, t + 0.02);
+    ring.frequency.exponentialRampToValueAtTime(1420, t + 0.26);
+    ringGain.gain.setValueAtTime(0.0001, t + 0.02);
+    ringGain.gain.linearRampToValueAtTime(0.045, t + 0.036);
+    ringGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.30);
+    ring.connect(ringGain);
+    ringGain.connect(this.sfxGain);
+    ring.start(t + 0.02);
+    ring.stop(t + 0.32);
+  }
+
+  /**
+   * Stealth phase-cloak warp whoosh for CLASS 03: PHANTOM active ability.
+   */
+  playPhaseShift() {
+    if (!this._canPlay()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    // Layer A: Detuned sine/triangle downward-then-upward phase sweep (620 -> 210 -> 880 Hz)
+    const sweepFilter = ctx.createBiquadFilter();
+    sweepFilter.type = 'lowpass';
+    sweepFilter.Q.value = 2.4;
+    sweepFilter.frequency.setValueAtTime(1400, t);
+    sweepFilter.frequency.exponentialRampToValueAtTime(580, t + 0.14);
+    sweepFilter.frequency.exponentialRampToValueAtTime(2200, t + 0.34);
+    sweepFilter.connect(this.sfxGain);
+
+    [
+      { type: 'sine', detune: -6, peak: 0.11 },
+      { type: 'triangle', detune: 8, peak: 0.065 },
+    ].forEach(({ type, detune, peak }) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = type;
+      osc.detune.value = detune;
+      osc.frequency.setValueAtTime(620, t);
+      osc.frequency.exponentialRampToValueAtTime(210, t + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(880, t + 0.36);
+
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(peak, t + 0.024);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+
+      osc.connect(g);
+      g.connect(sweepFilter);
+      osc.start(t);
+      osc.stop(t + 0.40);
+    });
+
+    // Layer B: Soft bandpass stealth air whoosh over 0.38s
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.8;
+      bp.frequency.setValueAtTime(1200, t);
+      bp.frequency.exponentialRampToValueAtTime(340, t + 0.15);
+      bp.frequency.exponentialRampToValueAtTime(1950, t + 0.36);
+
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.095, t + 0.05);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      noise.start(t, Math.random() * 1.1, 0.42);
+    }
   }
 
   /**
