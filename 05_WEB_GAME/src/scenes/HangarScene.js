@@ -15,6 +15,9 @@ import * as THREE from 'three';
 import { SHIP_CLASSES } from '../core/GameState.js';
 import { SHIP_VELOCITY_STATS, SHIP_TITAN_STATS, SHIP_PHANTOM_STATS } from '../core/AssetLoader.js';
 
+// Display scale applied to all 3 player ships inside Hangar_Bay ONLY (never affects GameplayScene)
+const HANGAR_SHIP_SCALE = 0.74;
+
 export const HANGAR_INTERACTABLES = Object.freeze({
   SHIP_VELOCITY: {
     id: 'SHIP_VELOCITY',
@@ -129,14 +132,14 @@ export class HangarScene {
     this.stageBlend = 0; // 0 = STG 1 ORBIT | 1 = STG 2 ASTEROID
 
     // Safe Interior Camera Bounds derived from Hangar_Bay_Stats.txt (24m x 9.5m x 18m)
-    // Inner walls ~X=±11.45, Z=±8.45, floor Y=-0.20, overhead girders Y=7.50 -> ~1.35m+ safety margin
+    // Inner walls ~X=±11.45, Z=±8.45, floor Y=-0.20, overhead girders Y=7.50 -> ~0.95m-1.0m+ margin
     this.safeCameraBounds = {
-      minX: -10.10,
-      maxX: 10.10,
+      minX: -10.45,
+      maxX: 10.45,
       minY: 1.05,
-      maxY: 6.15,
-      minZ: -7.05,
-      maxZ: 7.10,
+      maxY: 6.35,
+      minZ: -7.40,
+      maxZ: 7.45,
     };
 
     // Ship stage group seated directly at LANDING_PAD origin (0, 0, 0)
@@ -146,15 +149,15 @@ export class HangarScene {
     this.shipStageGroup.rotation.y = this.padShipRotY;
     this.group.add(this.shipStageGroup);
 
-    // 3D Callout anchor markers inside shipStageGroup (calibrated for 11.6m Ship_Velocity v2)
+    // 3D Callout anchor markers inside shipStageGroup (scaled for 0.74x Hangar ship display)
     this.calloutAnchors = {
       assembly: new THREE.Object3D(), // Forward cockpit / upper hull seam
       craft: new THREE.Object3D(),    // Dorsal fin / engine spine
       system: new THREE.Object3D(),   // Split-bow / primary laser cannon
     };
-    this.calloutAnchors.assembly.position.set(0.6, 2.25, -1.1);
-    this.calloutAnchors.craft.position.set(-1.35, 3.0, 3.4);
-    this.calloutAnchors.system.position.set(2.1, 1.15, -3.2);
+    this.calloutAnchors.assembly.position.set(0.45, 1.70, -0.82);
+    this.calloutAnchors.craft.position.set(-1.00, 2.25, 2.52);
+    this.calloutAnchors.system.position.set(1.55, 0.88, -2.38);
     this.shipStageGroup.add(
       this.calloutAnchors.assembly,
       this.calloutAnchors.craft,
@@ -216,6 +219,7 @@ export class HangarScene {
 
     this._buildPanoramicSpaceVista();
     this._buildPadHoloRing();
+    this._buildHangarStoryProps();
     this._buildAmbientDustMotes();
     this._buildTrophyVolumetricCone();
     this._buildStage1Trophy();
@@ -246,16 +250,16 @@ export class HangarScene {
     this.bayTargets = targets;
     this.group.add(this.hangarBay);
 
-    // Derive verified Safe Interior Camera Box from actual Hangar_Bay.glb Box3
+    // Derive verified Safe Interior Camera Box from actual Hangar_Bay.glb Box3 (~0.95m-1.0m+ margin)
     const bayBox = new THREE.Box3().setFromObject(this.hangarBay);
     if (!bayBox.isEmpty()) {
       this.safeCameraBounds = {
-        minX: Number((bayBox.min.x + 1.90).toFixed(2)),
-        maxX: Number((bayBox.max.x - 1.90).toFixed(2)),
+        minX: Number((bayBox.min.x + 1.55).toFixed(2)),
+        maxX: Number((bayBox.max.x - 1.55).toFixed(2)),
         minY: Number((bayBox.min.y + 1.45).toFixed(2)),
-        maxY: Number((bayBox.max.y - 2.95).toFixed(2)),
-        minZ: Number((bayBox.min.z + 1.95).toFixed(2)),
-        maxZ: Number((bayBox.max.z - 1.90).toFixed(2)),
+        maxY: Number((bayBox.max.y - 2.75).toFixed(2)),
+        minZ: Number((bayBox.min.z + 1.60).toFixed(2)),
+        maxZ: Number((bayBox.max.z - 1.55).toFixed(2)),
       };
     }
 
@@ -321,9 +325,9 @@ export class HangarScene {
   }
 
   _initShips() {
-    // 1. Ship_Velocity (Hybrid v2) parked flush on LANDING_PAD at (0, 0, 0) with Landing_Gear visible
+    // 1. Ship_Velocity (Hybrid v2) parked flush on LANDING_PAD at (0, 0, 0) with Landing_Gear visible (0.74x Hangar display)
     this.velocityReal = this.assetLoader.createShipModel('VELOCITY', {
-      scale: 1.0,
+      scale: HANGAR_SHIP_SCALE,
       clippingPlanes: [this.realClipPlane],
       hideLandingGear: false,
     });
@@ -331,7 +335,7 @@ export class HangarScene {
     this.shipStageGroup.add(this.velocityReal);
 
     this.velocityHolo = this.assetLoader.createShipHologram('VELOCITY', {
-      scale: 1.0,
+      scale: HANGAR_SHIP_SCALE,
       color: 0x00e5ff,
       edgeColor: 0x62f4ff,
       clippingPlanes: [this.holoClipPlane],
@@ -341,9 +345,9 @@ export class HangarScene {
     this.velocityHolo.visible = false;
     this.shipStageGroup.add(this.velocityHolo);
 
-    // 2. Ship_Titan (Heavy Gunship) parked flush on LANDING_PAD at (0, 0, 0) with Landing_Gear visible
+    // 2. Ship_Titan (Heavy Gunship) parked flush on LANDING_PAD at (0, 0, 0) with Landing_Gear visible (0.74x Hangar display)
     this.titanReal = this.assetLoader.createShipModel('TITAN', {
-      scale: 1.0,
+      scale: HANGAR_SHIP_SCALE,
       clippingPlanes: [this.realClipPlane],
       hideLandingGear: false,
     });
@@ -351,7 +355,7 @@ export class HangarScene {
     this.shipStageGroup.add(this.titanReal);
 
     this.titanHolo = this.assetLoader.createShipHologram('TITAN', {
-      scale: 1.0,
+      scale: HANGAR_SHIP_SCALE,
       color: 0xff5a1f,
       edgeColor: 0xffb347,
       clippingPlanes: [this.holoClipPlane],
@@ -361,9 +365,9 @@ export class HangarScene {
     this.titanHolo.visible = false;
     this.shipStageGroup.add(this.titanHolo);
 
-    // 3. Ship_Phantom (Stealth / Sniper) parked flush on LANDING_PAD at (0, 0, 0) with Landing_Gear visible
+    // 3. Ship_Phantom (Stealth / Sniper) parked flush on LANDING_PAD at (0, 0, 0) with Landing_Gear visible (0.74x Hangar display)
     this.phantomReal = this.assetLoader.createShipModel('PHANTOM', {
-      scale: 1.0,
+      scale: HANGAR_SHIP_SCALE,
       clippingPlanes: [this.realClipPlane],
       hideLandingGear: false,
     });
@@ -371,7 +375,7 @@ export class HangarScene {
     this.shipStageGroup.add(this.phantomReal);
 
     this.phantomHolo = this.assetLoader.createShipHologram('PHANTOM', {
-      scale: 1.0,
+      scale: HANGAR_SHIP_SCALE,
       color: 0xa838ff,
       edgeColor: 0xe879f9,
       clippingPlanes: [this.holoClipPlane],
@@ -1020,8 +1024,8 @@ export class HangarScene {
     if (this.weldBeam && this.weldBeam.visible && this.scanRingGroup && tipAnchor) {
       tipAnchor.getWorldPosition(this._tmpTipWorld);
       const weldTarget = new THREE.Vector3(
-        -1.6 + Math.sin(elapsed * 9.5) * 0.45,
-        1.45 + Math.cos(elapsed * 12.0) * 0.35,
+        -1.2 + Math.sin(elapsed * 9.5) * 0.34,
+        1.1 + Math.cos(elapsed * 12.0) * 0.26,
         0
       );
       this.scanRingGroup.localToWorld(weldTarget);
@@ -1065,9 +1069,9 @@ export class HangarScene {
       }
     }
 
-    // MAINT_DRONE native forward is +Z -> lookAt aims Optic Sensor directly at active ship core!
-    const coreY = this.activeShipStats?.coreY ?? SHIP_VELOCITY_STATS.coreY;
-    pivot.lookAt(0, coreY + 0.15, 0);
+    // MAINT_DRONE native forward is +Z -> lookAt aims Optic Sensor directly at active ship core (0.74x scale)!
+    const coreY = (this.activeShipStats?.coreY ?? SHIP_VELOCITY_STATS.coreY) * HANGAR_SHIP_SCALE;
+    pivot.lookAt(0, coreY + 0.12, 0);
 
     // 1. Bone_Drone_Root subtle hover pitch/roll stabilization
     if (bones.root && restQuats.root) {
@@ -1102,8 +1106,8 @@ export class HangarScene {
 
   _setClipBoundsForProgress(progress) {
     const stats = this.activeShipStats || SHIP_VELOCITY_STATS;
-    const startZ = stats.noseZ - 0.35;
-    const endZ = stats.tailZ + 0.35;
+    const startZ = (stats.noseZ - 0.35) * HANGAR_SHIP_SCALE;
+    const endZ = (stats.tailZ + 0.35) * HANGAR_SHIP_SCALE;
     const t = Math.max(0, Math.min(1, progress / 100));
     const localScanZ = THREE.MathUtils.lerp(startZ, endZ, t);
 
@@ -1119,9 +1123,10 @@ export class HangarScene {
     this.holoClipPlane.setFromNormalAndCoplanarPoint(this._tmpNormal, this._tmpPoint);
 
     if (this.scanRingGroup) {
-      this.scanRingGroup.position.set(0, stats.coreY, localScanZ);
+      this.scanRingGroup.position.set(0, stats.coreY * HANGAR_SHIP_SCALE, localScanZ);
       const scaleMult =
-        this.activeShipId === 'TITAN' ? 1.12 : this.activeShipId === 'PHANTOM' ? 1.04 : 1.0;
+        (this.activeShipId === 'TITAN' ? 1.12 : this.activeShipId === 'PHANTOM' ? 1.04 : 1.0) *
+        HANGAR_SHIP_SCALE;
       const profile = (0.58 + Math.sin(t * Math.PI) * 0.45) * scaleMult;
       this.scanRingGroup.scale.set(profile, profile * 0.45, 1);
     }
@@ -1594,7 +1599,7 @@ export class HangarScene {
   }
 
   _buildUpgradePulseRing() {
-    const geo = new THREE.TorusGeometry(4.6, 0.09, 12, 48);
+    const geo = new THREE.TorusGeometry(3.45, 0.08, 12, 48);
     geo.rotateX(Math.PI / 2);
     this.upgradeRingMat = new THREE.MeshBasicMaterial({
       color: 0x48f4ff,
@@ -1919,7 +1924,7 @@ export class HangarScene {
       depthWrite: false,
     });
     const outerRing = new THREE.Mesh(
-      new THREE.TorusGeometry(4.45, 0.035, 8, 64),
+      new THREE.TorusGeometry(3.95, 0.032, 8, 64),
       this.padHoloOuterMat
     );
     outerRing.rotation.x = Math.PI / 2;
@@ -1934,7 +1939,7 @@ export class HangarScene {
       depthWrite: false,
     });
     const innerRing = new THREE.Mesh(
-      new THREE.TorusGeometry(3.75, 0.022, 8, 64),
+      new THREE.TorusGeometry(3.25, 0.022, 8, 64),
       this.padHoloInnerMat
     );
     innerRing.rotation.x = Math.PI / 2;
@@ -1950,12 +1955,12 @@ export class HangarScene {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const tickGeo = new THREE.PlaneGeometry(0.18, 0.68);
+    const tickGeo = new THREE.PlaneGeometry(0.16, 0.62);
     tickGeo.rotateX(-Math.PI / 2);
     for (let i = 0; i < 4; i++) {
       const ang = (Math.PI * 0.5) * i;
       const tick = new THREE.Mesh(tickGeo, this.padHoloTicksMat);
-      tick.position.set(Math.sin(ang) * 4.10, 0.005, Math.cos(ang) * 4.10);
+      tick.position.set(Math.sin(ang) * 3.60, 0.005, Math.cos(ang) * 3.60);
       tick.rotation.y = ang;
       tick.raycast = () => {};
       group.add(tick);
@@ -1963,6 +1968,194 @@ export class HangarScene {
 
     this.padHoloRingGroup = group;
     this.group.add(group);
+  }
+
+  /**
+   * Low-Poly PBR Storytelling Props tucked cleanly along Hangar perimeter walls
+   * (Tool Cabinets/Consoles, Parts Racks, Energy Crates, Pad Safety Bollards).
+   * Floor Y = -0.200m; all meshes disable raycast & castShadow for mobile performance.
+   */
+  _buildHangarStoryProps() {
+    const propsGroup = new THREE.Group();
+    propsGroup.name = 'Hangar_Story_Props';
+    const floorY = -0.20;
+
+    const slateMat = new THREE.MeshStandardMaterial({
+      color: 0x2a3342,
+      metalness: 0.58,
+      roughness: 0.44,
+    });
+    const gunmetalMat = new THREE.MeshStandardMaterial({
+      color: 0x1b222e,
+      metalness: 0.68,
+      roughness: 0.48,
+    });
+    const darkMetalMat = new THREE.MeshStandardMaterial({
+      color: 0x131820,
+      metalness: 0.55,
+      roughness: 0.58,
+    });
+    const cyanLedMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
+    const amberLedMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a });
+    const amberPaintMat = new THREE.MeshStandardMaterial({
+      color: 0xd96818,
+      metalness: 0.35,
+      roughness: 0.42,
+    });
+
+    const disableRaycast = (obj) => {
+      obj.traverse((c) => {
+        if (c.isMesh) {
+          c.castShadow = false;
+          c.receiveShadow = false;
+          c.raycast = () => {};
+        }
+      });
+    };
+
+    const makeBox = (w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.rotation.set(rx, ry, rz);
+      return m;
+    };
+
+    // 1. Tool Cabinets & Diagnostic Consoles
+    const buildConsole = (x, z, rotY, ledMat) => {
+      const g = new THREE.Group();
+      g.position.set(x, floorY, z);
+      g.rotation.y = rotY;
+      // Base cabinet body
+      g.add(makeBox(1.55, 1.05, 0.72, gunmetalMat, 0, 0.525, 0));
+      // Drawer faces
+      for (let d = 0; d < 3; d++) {
+        g.add(makeBox(0.66, 0.22, 0.04, slateMat, -0.36, 0.24 + d * 0.28, 0.36));
+        g.add(makeBox(0.66, 0.22, 0.04, slateMat, 0.36, 0.24 + d * 0.28, 0.36));
+      }
+      // Angled diagnostic console head + glowing monitor screen
+      g.add(makeBox(1.38, 0.52, 0.42, slateMat, 0, 1.24, -0.06, -0.22));
+      g.add(makeBox(1.12, 0.34, 0.04, darkMetalMat, 0, 1.26, 0.14, -0.22));
+      g.add(makeBox(0.98, 0.24, 0.03, ledMat, 0, 1.26, 0.16, -0.22));
+      // Tiny status LED pips
+      for (let i = 0; i < 4; i++) {
+        g.add(makeBox(0.06, 0.06, 0.03, i === 3 ? amberLedMat : cyanLedMat, -0.45 + i * 0.12, 0.96, 0.37));
+      }
+      disableRaycast(g);
+      propsGroup.add(g);
+    };
+
+    buildConsole(-10.55, 1.4, Math.PI / 2, cyanLedMat);
+    buildConsole(-10.55, 3.6, Math.PI / 2, amberLedMat);
+    buildConsole(10.45, 1.2, -Math.PI / 2, cyanLedMat);
+
+    // 2. Upgrade Parts Racks / Shelving Units (spare thrusters, armor plates, missile crates)
+    const buildPartsRack = (x, z, rotY) => {
+      const g = new THREE.Group();
+      g.position.set(x, floorY, z);
+      g.rotation.y = rotY;
+      const rw = 2.6;
+      const rd = 0.85;
+      const rh = 2.55;
+      // 4 corner uprights
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          g.add(makeBox(0.09, rh, 0.09, darkMetalMat, sx * (rw * 0.5 - 0.05), rh * 0.5, sz * (rd * 0.5 - 0.05)));
+        }
+      }
+      // 3 shelf decks
+      const shelfYs = [0.22, 1.05, 1.88];
+      for (const sy of shelfYs) {
+        g.add(makeBox(rw, 0.08, rd, slateMat, 0, sy, 0));
+      }
+      // Lower shelf: ammo & missile crates with amber hazard stripe
+      g.add(makeBox(0.86, 0.52, 0.62, gunmetalMat, -0.68, 0.52, 0));
+      g.add(makeBox(0.72, 0.10, 0.64, amberPaintMat, -0.68, 0.62, 0));
+      g.add(makeBox(0.92, 0.44, 0.58, gunmetalMat, 0.56, 0.48, 0));
+      g.add(makeBox(0.78, 0.08, 0.60, cyanLedMat, 0.56, 0.58, 0));
+      // Middle shelf: spare thruster nozzle cylinders
+      const nozGeo = new THREE.CylinderGeometry(0.18, 0.25, 0.52, 10);
+      for (let i = 0; i < 3; i++) {
+        const noz = new THREE.Mesh(nozGeo, gunmetalMat);
+        noz.position.set(-0.78 + i * 0.56, 1.35, 0);
+        g.add(noz);
+        const core = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 8), i === 1 ? amberLedMat : cyanLedMat);
+        core.position.set(-0.78 + i * 0.56, 1.60, 0);
+        g.add(core);
+      }
+      // Stacked armor plate slabs on right half of middle shelf
+      g.add(makeBox(0.58, 0.12, 0.60, slateMat, 0.85, 1.16, 0));
+      g.add(makeBox(0.54, 0.12, 0.56, gunmetalMat, 0.85, 1.30, 0));
+      // Upper shelf: diagnostic energy cells
+      g.add(makeBox(0.68, 0.36, 0.52, darkMetalMat, -0.62, 2.10, 0));
+      g.add(makeBox(0.56, 0.07, 0.54, cyanLedMat, -0.62, 2.18, 0));
+      g.add(makeBox(0.68, 0.36, 0.52, darkMetalMat, 0.48, 2.10, 0));
+      g.add(makeBox(0.56, 0.07, 0.54, amberLedMat, 0.48, 2.18, 0));
+      disableRaycast(g);
+      propsGroup.add(g);
+    };
+
+    buildPartsRack(-10.35, -4.2, Math.PI / 2);
+    buildPartsRack(10.35, 3.9, -Math.PI / 2);
+
+    // 3. Clustered Energy Crates along perimeter bays
+    const buildCrateCluster = (x, z, rotY) => {
+      const g = new THREE.Group();
+      g.position.set(x, floorY, z);
+      g.rotation.y = rotY;
+      // Large base crate
+      g.add(makeBox(1.12, 0.68, 0.86, gunmetalMat, -0.25, 0.34, 0));
+      g.add(makeBox(0.92, 0.09, 0.88, cyanLedMat, -0.25, 0.52, 0));
+      // Secondary angled crate
+      g.add(makeBox(0.76, 0.52, 0.66, slateMat, 0.72, 0.26, 0.18, 0, -0.28, 0));
+      g.add(makeBox(0.60, 0.08, 0.68, amberLedMat, 0.72, 0.38, 0.18, 0, -0.28, 0));
+      // Top mini battery pack
+      g.add(makeBox(0.54, 0.34, 0.48, darkMetalMat, -0.28, 0.85, -0.04, 0, 0.15, 0));
+      g.add(makeBox(0.42, 0.06, 0.50, amberPaintMat, -0.28, 0.89, -0.04, 0, 0.15, 0));
+      disableRaycast(g);
+      propsGroup.add(g);
+    };
+
+    buildCrateCluster(-8.8, -6.8, 0.45);
+    buildCrateCluster(9.2, 6.4, -2.35);
+    buildCrateCluster(-4.2, 7.1, 3.02);
+
+    // 4. Pad Safety Bollards (InstancedMesh — 8 bollards at r=5.35m, keeping front-left camera & welding arm clear)
+    const bollardAngles = [
+      Math.PI * 0.12,
+      Math.PI * 0.32,
+      Math.PI * 0.55,
+      Math.PI * 0.82,
+      Math.PI * 1.15,
+      Math.PI * 1.42,
+      Math.PI * 1.65,
+      Math.PI * 1.88,
+    ];
+    const bRadius = 5.35;
+    const bollardBodyGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.68, 8);
+    const bollardBandGeo = new THREE.CylinderGeometry(0.125, 0.125, 0.11, 8);
+    const bollardBodies = new THREE.InstancedMesh(bollardBodyGeo, gunmetalMat, bollardAngles.length);
+    const bollardBands = new THREE.InstancedMesh(bollardBandGeo, amberLedMat, bollardAngles.length);
+    bollardBodies.raycast = () => {};
+    bollardBands.raycast = () => {};
+
+    const dummy = new THREE.Object3D();
+    bollardAngles.forEach((ang, idx) => {
+      const bx = Math.sin(ang) * bRadius;
+      const bz = Math.cos(ang) * bRadius;
+      dummy.position.set(bx, floorY + 0.34, bz);
+      dummy.rotation.set(0, ang, 0);
+      dummy.updateMatrix();
+      bollardBodies.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(bx, floorY + 0.56, bz);
+      dummy.updateMatrix();
+      bollardBands.setMatrixAt(idx, dummy.matrix);
+    });
+    bollardBodies.instanceMatrix.needsUpdate = true;
+    bollardBands.instanceMatrix.needsUpdate = true;
+    propsGroup.add(bollardBodies, bollardBands);
+
+    this.group.add(propsGroup);
   }
 
   /**

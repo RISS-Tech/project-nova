@@ -33,21 +33,21 @@ const HANGAR_TARGET_BOUNDS = Object.freeze({
   maxZ: 2.5,
 });
 
-// 4 Smooth-Easing Hangar Camera Presets
+// 4 Smooth-Easing Hangar Camera Presets (tuned for 0.74x Hangar display & wide room framing)
 const HANGAR_CAMERA_PRESETS = Object.freeze({
   WIDE: Object.freeze({
-    pos: new THREE.Vector3(-8.8, 4.75, 6.85),
-    target: new THREE.Vector3(0.45, 1.95, -0.55),
+    pos: new THREE.Vector3(-9.85, 5.20, 7.25),
+    target: new THREE.Vector3(0.45, 1.75, -0.65),
     yawMode: 'front',
   }),
   HERO: Object.freeze({
-    pos: new THREE.Vector3(-6.8, 3.65, 6.65),
-    target: new THREE.Vector3(0.20, 1.85, -0.25),
+    pos: new THREE.Vector3(-6.45, 3.35, 6.25),
+    target: new THREE.Vector3(0.15, 1.55, -0.20),
     yawMode: 'front',
   }),
   REAR: Object.freeze({
-    pos: new THREE.Vector3(-5.2, 2.45, 5.95),
-    target: new THREE.Vector3(0.0, 1.55, 0.35),
+    pos: new THREE.Vector3(-5.05, 2.25, 5.65),
+    target: new THREE.Vector3(0.0, 1.35, 0.25),
     yawMode: 'rear',
   }),
   TROPHY: Object.freeze({
@@ -141,8 +141,8 @@ class ProjectNovaApp {
     this.controls.screenSpacePanning = true;
     this.controls.panSpeed = 0.6;
     this.controls.zoomSpeed = 0.78;
-    this.controls.minDistance = 5.2;
-    this.controls.maxDistance = 12.2;
+    this.controls.minDistance = 6.0;
+    this.controls.maxDistance = 14.0;
     this.controls.minPolarAngle = 0.42;
     this.controls.maxPolarAngle = 1.40;
     this.controls.target.copy(this.hangarCamLook);
@@ -420,9 +420,9 @@ class ProjectNovaApp {
   }
 
   _getHangarFov() {
-    if (window.innerHeight <= 380) return 62;
-    if (window.innerHeight <= 540 || window.innerWidth <= 960) return 59;
-    return 50;
+    if (window.innerHeight <= 380) return 64;
+    if (window.innerHeight <= 540 || window.innerWidth <= 960) return 61;
+    return 53;
   }
 
   _getMobileTargetLiftY() {
@@ -1027,8 +1027,14 @@ class ProjectNovaApp {
       { passive: true }
     );
 
-    // Keyboard controls for Stage 1 Horizontal Gameplay (WASD, Arrows, Spacebar, F for Auto-Fire)
+    // Keyboard controls for Hangar (Escape closes Upgrades drawer/modal) & Gameplay (WASD/Arrows/Space/F/Shift/E)
     window.addEventListener('keydown', (e) => {
+      if (this._isInHangar()) {
+        if (e.code === 'Escape' && !e.repeat) {
+          this.ui.handleEscapeKey();
+        }
+        return;
+      }
       if (this.gameState.screen !== SCREENS.GAMEPLAY) return;
       if (
         e.code === 'Space' ||
@@ -1128,6 +1134,11 @@ class ProjectNovaApp {
 
         if (this._isInHangar()) {
           this._cancelCameraPreset();
+
+          // On mobile landscape, tapping outside the Upgrades drawer dismisses it cleanly
+          if (window.innerHeight <= 540 || window.innerWidth <= 960) {
+            this.ui.closeUpgradesPanel();
+          }
 
           // Pinch-zoom (2+ fingers) or right/middle mouse pan goes cleanly to OrbitControls
           if (this.activePointers.size >= 2 || e.button === 2 || e.button === 1) {

@@ -44,6 +44,8 @@ export class UIManager {
 
     this.els = {};
     this._toastTimer = null;
+    this._wasInHangar = false;
+    this.upgradesPanelOpen = !this._isCompactViewport();
 
     this._renderDOM();
     this._bindEvents();
@@ -52,6 +54,54 @@ export class UIManager {
     this._syncProgressionUI();
     this._syncStageSelectorUI();
     this._syncUI();
+  }
+
+  _isCompactViewport() {
+    return window.innerHeight <= 540 || window.innerWidth <= 960;
+  }
+
+  setUpgradesPanelOpen(open) {
+    this.upgradesPanelOpen = Boolean(open);
+    this._applyUpgradesPanelState();
+  }
+
+  toggleUpgradesPanel() {
+    this.setUpgradesPanelOpen(!this.upgradesPanelOpen);
+  }
+
+  closeUpgradesPanel() {
+    if (!this.upgradesPanelOpen) return false;
+    this.setUpgradesPanelOpen(false);
+    return true;
+  }
+
+  handleEscapeKey() {
+    if (this.els.modalBackdrop && this.els.modalBackdrop.classList.contains('open')) {
+      this._closeModal();
+      return true;
+    }
+    return this.closeUpgradesPanel();
+  }
+
+  _applyUpgradesPanelState() {
+    const { screen, selectedShip } = this.gameState;
+    const inHangar =
+      screen === SCREENS.HANGAR || screen === SCREENS.ASSEMBLING || screen === SCREENS.READY;
+    const selectedMeta = selectedShip ? SHIP_CLASSES[selectedShip] : null;
+    const isUnlockedSelection = !selectedShip || Boolean(selectedMeta?.unlocked);
+    const canShow = inHangar && isUnlockedSelection;
+
+    if (this.els.shipUpgradesPanel) {
+      this.els.shipUpgradesPanel.classList.toggle('is-open', canShow && this.upgradesPanelOpen);
+    }
+    if (this.els.btnToggleUpgrades) {
+      this.els.btnToggleUpgrades.style.display = canShow ? '' : 'none';
+      this.els.btnToggleUpgrades.classList.toggle('active', canShow && this.upgradesPanelOpen);
+      this.els.btnToggleUpgrades.setAttribute(
+        'aria-expanded',
+        String(canShow && this.upgradesPanelOpen)
+      );
+    }
   }
 
   hideLoader() {
@@ -339,12 +389,12 @@ export class UIManager {
           <button class="cam-preset-btn" data-preset="TROPHY" type="button">[ TROPHY ]</button>
         </div>
 
-        <!-- Ship Compact Upgrade Panel (Right Side of Hangar; drawer on Mobile Landscape) -->
+        <!-- Ship Compact Upgrade Panel (Toggleable on Desktop & Mobile Landscape) -->
         <aside class="ship-upgrades-panel" id="ship-upgrades-panel">
           <div class="upg-panel-head">
             <span class="upg-panel-title">SHIP UPGRADES</span>
             <span class="upg-panel-sub" id="upg-panel-sub">VELOCITY MK-I</span>
-            <button class="upg-mobile-close" id="btn-close-upgrades" type="button" aria-label="Close Upgrades">[X]</button>
+            <button class="upg-mobile-close" id="btn-close-upgrades" type="button" aria-label="Close Ship Upgrades">&times;</button>
           </div>
           <div class="upg-ship-spec-line" id="upg-ship-spec-line">TWIN NOVA LASERS &bull; 0.14s FIRE</div>
           <div class="upg-list">
@@ -893,17 +943,39 @@ export class UIManager {
       });
     }
 
-    // Mobile landscape compact Upgrades drawer toggle
-    if (this.els.btnToggleUpgrades && this.els.shipUpgradesPanel) {
-      this.els.btnToggleUpgrades.addEventListener('click', () => {
+    // Upgrades panel open/close controls (works cleanly on BOTH desktop and mobile landscape)
+    const stopAll = (e) => {
+      e.stopPropagation();
+    };
+    if (this.els.shipUpgradesPanel) {
+      this.els.shipUpgradesPanel.addEventListener('pointerdown', stopAll);
+      this.els.shipUpgradesPanel.addEventListener('touchstart', stopAll, { passive: true });
+      this.els.shipUpgradesPanel.addEventListener('click', stopAll);
+    }
+    if (this.els.btnToggleUpgrades) {
+      this.els.btnToggleUpgrades.addEventListener('pointerdown', stopAll);
+      this.els.btnToggleUpgrades.addEventListener('touchstart', stopAll, { passive: true });
+      this.els.btnToggleUpgrades.addEventListener('click', (e) => {
+        e.stopPropagation();
         if (this.audio) this.audio.playClick();
-        this.els.shipUpgradesPanel.classList.toggle('mobile-open');
+        this.toggleUpgradesPanel();
       });
     }
-    if (this.els.btnCloseUpgrades && this.els.shipUpgradesPanel) {
-      this.els.btnCloseUpgrades.addEventListener('click', () => {
+    if (this.els.btnCloseUpgrades) {
+      this.els.btnCloseUpgrades.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+      });
+      this.els.btnCloseUpgrades.addEventListener(
+        'touchstart',
+        (e) => {
+          e.stopPropagation();
+        },
+        { passive: true }
+      );
+      this.els.btnCloseUpgrades.addEventListener('click', (e) => {
+        e.stopPropagation();
         if (this.audio) this.audio.playClick();
-        this.els.shipUpgradesPanel.classList.remove('mobile-open');
+        this.closeUpgradesPanel();
       });
     }
 
@@ -1191,21 +1263,21 @@ export class UIManager {
     const isTitanTheme = selectedShip === 'TITAN';
     const isPhantomTheme = selectedShip === 'PHANTOM';
 
-    // Show Ship Upgrades panel whenever Hangar is displaying an unlocked ship (VELOCITY, TITAN, PHANTOM, or standby)
+    // Show Ship Upgrades panel cleanly via single .is-open class (defaults closed on mobile landscape, open on desktop)
     const inHangar =
       screen === SCREENS.HANGAR || screen === SCREENS.ASSEMBLING || screen === SCREENS.READY;
+    if (inHangar && !this._wasInHangar) {
+      this.upgradesPanelOpen = !this._isCompactViewport();
+    } else if (!inHangar && this._wasInHangar) {
+      this.upgradesPanelOpen = false;
+    }
+    this._wasInHangar = inHangar;
+
     if (this.els.shipUpgradesPanel) {
-      const showUpgrades = inHangar && isUnlockedSelection;
-      this.els.shipUpgradesPanel.classList.toggle('visible', showUpgrades);
       this.els.shipUpgradesPanel.classList.toggle('theme-titan', isTitanTheme);
       this.els.shipUpgradesPanel.classList.toggle('theme-phantom', isPhantomTheme);
-      if (!showUpgrades) {
-        this.els.shipUpgradesPanel.classList.remove('mobile-open');
-      }
     }
-    if (this.els.btnToggleUpgrades) {
-      this.els.btnToggleUpgrades.style.display = inHangar && isUnlockedSelection ? '' : 'none';
-    }
+    this._applyUpgradesPanelState();
     if (this.els.layerHangar) {
       this.els.layerHangar.classList.toggle('theme-titan', isTitanTheme);
       this.els.layerHangar.classList.toggle('theme-phantom', isPhantomTheme);

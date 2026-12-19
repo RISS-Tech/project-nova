@@ -196,9 +196,40 @@ body {
   box-shadow: 0 0 12px rgba(0, 229, 255, 0.38);
 }
 
-.btn-mobile-upgrades,
+.btn-mobile-upgrades {
+  display: inline-flex;
+  border-color: rgba(255, 179, 0, 0.56);
+  color: #ffe28a;
+}
+
+.btn-mobile-upgrades.active {
+  border-color: #ffb300;
+  background: rgba(68, 44, 10, 0.85);
+  box-shadow: 0 0 12px rgba(255, 179, 0, 0.34);
+}
+
 .upg-mobile-close {
-  display: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  cursor: pointer;
+  background: rgba(8, 22, 38, 0.72);
+  border: 1px solid rgba(0, 229, 255, 0.45);
+  color: #dff5ff;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  line-height: 1;
+  touch-action: manipulation;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+.upg-mobile-close:hover {
+  border-color: #ff6b6b;
+  color: #ff9c9c;
+  background: rgba(72, 18, 24, 0.82);
 }
 
 .corner-action-btn {
@@ -2301,16 +2332,18 @@ body {
   transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease;
 }
 
-.ship-upgrades-panel.visible {
+.ship-upgrades-panel.is-open {
   opacity: 1;
   visibility: visible;
+  pointer-events: auto;
   transform: translateX(0);
 }
 
 .upg-panel-head {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 10px;
   padding-bottom: 7px;
   border-bottom: 1px solid rgba(0, 229, 255, 0.24);
@@ -2666,32 +2699,15 @@ body {
   }
 
   /* Compact Upgrades Drawer toggled from Hangar Top Bar so it never blocks 3D Ship by default */
-  .btn-mobile-upgrades {
-    display: inline-flex;
-    border-color: rgba(255, 179, 0, 0.68);
-    color: #ffe28a;
-  }
-
   .ship-upgrades-panel {
     top: max(46px, calc(env(safe-area-inset-top) + 40px));
     right: max(10px, env(safe-area-inset-right));
-    width: min(252px, 68vw);
+    width: min(256px, 68vw);
     max-height: calc(100dvh - 118px);
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     padding: 9px 11px;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transform: translateX(14px);
     z-index: 28;
-  }
-
-  .ship-upgrades-panel.visible.mobile-open {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transform: translateX(0);
   }
 
   .upg-panel-sub {
@@ -2705,14 +2721,9 @@ body {
   }
 
   .upg-mobile-close {
-    display: inline-flex;
-    cursor: pointer;
-    padding: 2px 6px;
-    background: transparent;
-    border: 1px solid rgba(0, 229, 255, 0.45);
-    color: #dff5ff;
-    font-family: var(--font-display);
-    font-size: 0.6rem;
+    min-width: 36px;
+    min-height: 36px;
+    font-size: 1.15rem;
   }
 
   .upg-list {

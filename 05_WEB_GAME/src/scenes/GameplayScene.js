@@ -20,7 +20,10 @@ const BOSS_DEATH_DURATION = 2.35;
 
 const ASTEROID_POOL_SIZE = 16;
 const ASTEROID_MAX_ACTIVE = 9;
-const ASTEROID_DROP_CHANCE = 0.25;
+const ASTEROID_DROP_CHANCE = 0.08;
+const ASTEROID_DROP_GRACE_SEC = 10.0;
+const ASTEROID_DROP_COOLDOWN_SEC = 8.0;
+const MAX_ACTIVE_POWERUPS = 2;
 const ASTEROID_SCORE = 80;
 const ASTEROID_CONTACT_DAMAGE = 20;
 
@@ -260,6 +263,9 @@ export class GameplayScene {
     // Stage state & pre-allocated Destructible Asteroids Pool (Stage 2: Asteroid Belt)
     this.currentStage = 1;
     this.stage2Complete = false;
+    this.stageElapsed = 0;
+    this.lastAsteroidDropTime = -999;
+    this.currentHp = 100;
     this.asteroidPool = [];
     this.activeAsteroids = [];
     this.asteroidSpawnTimer = 0.9;
@@ -539,6 +545,9 @@ export class GameplayScene {
     this.playerAlive = true;
     this.invulnTimer = 0;
     this.screenShake = 0;
+    this.stageElapsed = 0;
+    this.lastAsteroidDropTime = -999;
+    this.currentHp = this.playerStats.maxHp;
 
     // Reset PHANTOM Phase Shift ability state cleanly
     this.phaseShift.available = Boolean(this.playerStats.hasPhaseShift);
@@ -598,6 +607,8 @@ export class GameplayScene {
     this.invulnTimer = 0;
     this.screenShake = 0;
     this.stage2Complete = false;
+    this.stageElapsed = 0;
+    this.lastAsteroidDropTime = -999;
     this.phaseShift.available = false;
     this.phaseShift.activeTimer = 0;
     this.phaseShift.cooldownTimer = 0;
@@ -706,6 +717,7 @@ export class GameplayScene {
     this._updateParallaxSpace(dt, elapsed);
 
     if (this.playerAlive) {
+      this.stageElapsed += dt;
       this._updatePhaseShift(dt, elapsed);
       this._updateShipFlight(dt, elapsed);
       this._updateWaveSpawner(dt);
@@ -2207,6 +2219,7 @@ export class GameplayScene {
     if (this.callbacks.onPlayerDamage) {
       remainingHp = this.callbacks.onPlayerDamage(amount);
     }
+    this.currentHp = remainingHp;
 
     if (remainingHp <= 0) {
       this.playerAlive = false;
@@ -3359,7 +3372,12 @@ export class GameplayScene {
 
     if (type === 'HEAL') {
       this._spawnHitSpark(this.shipPos.x, this.shipPos.y, 0x00ff88);
-      if (this.callbacks.onPlayerHeal) this.callbacks.onPlayerHeal(30);
+      if (this.callbacks.onPlayerHeal) {
+        const updatedHp = this.callbacks.onPlayerHeal(30);
+        if (typeof updatedHp === 'number') this.currentHp = updatedHp;
+      } else {
+        this.currentHp = Math.min(this.playerStats.maxHp, this.currentHp + 30);
+      }
       if (this.callbacks.onPickupToast) this.callbacks.onPickupToast('HEAL', '+30 HULL');
     } else if (type === 'SHIELD') {
       this.buffs.shieldHits = SHIELD_MAX_HITS;
@@ -3938,10 +3956,27 @@ export class GameplayScene {
       this.screenShake = Math.max(this.screenShake, 0.14);
       this._recycleAsteroid(activeIdx);
 
-      // 25% chance to drop HEAL / SHIELD / SPREAD power-up capsule
-      if (Math.random() < ASTEROID_DROP_CHANCE) {
+      // Rebalanced Stage 2 asteroid power-up drop:
+      //  - Grace period: no drops during first 10s
+      //  - Cap: max 2 active power-up orbs floating on screen
+      //  - Cooldown: >= 8.0s between asteroid drops
+      //  - Drop rate: 8%
+      //  - Smart weighting: reduce HEAL odds when player HP > 80%
+      const canDrop =
+        this.stageElapsed >= ASTEROID_DROP_GRACE_SEC &&
+        this.activePowerUps.length < MAX_ACTIVE_POWERUPS &&
+        this.stageElapsed - this.lastAsteroidDropTime >= ASTEROID_DROP_COOLDOWN_SEC;
+
+      if (canDrop && Math.random() < ASTEROID_DROP_CHANCE) {
+        const hpRatio = this.currentHp / Math.max(1, this.playerStats.maxHp);
         const r = Math.random();
-        const type = r < 0.34 ? 'HEAL' : r < 0.67 ? 'SHIELD' : 'SPREAD';
+        let type;
+        if (hpRatio > 0.8) {
+          type = r < 0.10 ? 'HEAL' : r < 0.55 ? 'SHIELD' : 'SPREAD';
+        } else {
+          type = r < 0.38 ? 'HEAL' : r < 0.69 ? 'SHIELD' : 'SPREAD';
+        }
+        this.lastAsteroidDropTime = this.stageElapsed;
         this._spawnPowerUp(type, dropX, dropY);
       }
       if (this.callbacks.onScore) {
