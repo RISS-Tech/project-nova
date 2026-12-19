@@ -918,12 +918,91 @@ body {
   text-transform: uppercase;
 }
 
-/* Right: Chamfered Gold-Blue CONFIRM & LAUNCH Button */
+/* Right: Compact Stage Selector + Chamfered Gold-Blue CONFIRM & LAUNCH */
+.launch-dock-right {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  pointer-events: auto;
+  min-width: clamp(230px, 22vw, 310px);
+}
+
+.stage-selector-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.stage-pill-btn {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  background: rgba(8, 18, 34, 0.84);
+  border: 1px solid rgba(110, 190, 230, 0.34);
+  color: rgba(206, 232, 248, 0.8);
+  font-family: var(--font-display);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.stage-pill-btn:hover:not(.locked) {
+  border-color: #42ecff;
+  color: #ffffff;
+}
+
+.stage-pill-btn.active {
+  background: linear-gradient(180deg, rgba(12, 68, 102, 0.94) 0%, rgba(8, 42, 68, 0.96) 100%);
+  border-color: #00e5ff;
+  color: #ecfeff;
+  box-shadow: 0 0 14px rgba(0, 229, 255, 0.38);
+}
+
+.stage-pill-btn[data-stage="2"].active {
+  background: linear-gradient(180deg, rgba(84, 24, 128, 0.94) 0%, rgba(122, 46, 16, 0.94) 100%);
+  border-color: #c84bff;
+  color: #fff2e8;
+  box-shadow: 0 0 16px rgba(200, 75, 255, 0.45), 0 0 10px rgba(255, 106, 0, 0.3);
+}
+
+.stage-pill-btn.cleared::after {
+  content: '✓';
+  font-size: 0.58rem;
+  color: #00ff88;
+  font-weight: 900;
+}
+
+.stage-pill-btn.locked {
+  opacity: 0.58;
+  border-color: rgba(155, 125, 165, 0.32);
+  color: rgba(188, 198, 214, 0.65);
+}
+
+.stage-pill-code {
+  color: #ffe28a;
+  font-weight: 800;
+}
+
+.stage-pill-btn[data-stage="2"].active .stage-pill-code {
+  color: #ffb347;
+}
+
+.stage-pill-lock {
+  font-size: 0.56rem;
+}
+
 .btn-confirm-launch {
   pointer-events: auto;
   cursor: pointer;
   position: relative;
-  min-width: clamp(230px, 22vw, 310px);
+  width: 100%;
+  min-width: 0;
   padding: 16px 26px;
   font-family: var(--font-display);
   font-size: clamp(0.82rem, 1.05vw, 0.98rem);
@@ -1284,6 +1363,18 @@ body {
   animation: pulseDot 1.6s ease-in-out infinite;
 }
 
+.gp-stage-pill.stage-2 {
+  background: rgba(24, 12, 34, 0.82);
+  border-color: rgba(255, 148, 42, 0.62);
+  color: #ffe8c8;
+  box-shadow: 0 0 16px rgba(132, 58, 224, 0.25);
+}
+
+.gp-stage-pill.stage-2 .gp-stage-dot {
+  background: #ff9a2e;
+  box-shadow: 0 0 10px #ff8c1a;
+}
+
 .gameplay-top-right {
   justify-self: end;
   display: flex;
@@ -1502,6 +1593,21 @@ body {
 
 .go-btn-hangar:hover {
   box-shadow: 0 0 28px rgba(255, 179, 0, 0.56);
+}
+
+.stageclear-actions.has-next .go-btn-next {
+  grid-column: 1 / -1;
+}
+
+.go-btn-next {
+  color: #fff8eb;
+  background: linear-gradient(180deg, rgba(220, 102, 24, 0.94) 0%, rgba(146, 52, 16, 0.96) 100%);
+  border: 1.5px solid #ffb347;
+  box-shadow: 0 0 24px rgba(255, 122, 26, 0.45), inset 0 0 12px rgba(255, 200, 110, 0.24);
+}
+
+.go-btn-next:hover {
+  box-shadow: 0 0 34px rgba(255, 140, 26, 0.72), inset 0 0 16px rgba(255, 220, 140, 0.36);
 }
 
 /* ==========================================================================
@@ -1745,6 +1851,66 @@ body {
 .boss-hp-hud.phase2 .boss-hp-fill {
   background: linear-gradient(90deg, #990f0f 0%, #ff2a1f 55%, #ff8800 100%);
   box-shadow: 0 0 16px rgba(255, 42, 31, 0.95);
+}
+
+/* Stage 2 Boss (Boss_AsteroidCore) Neon Violet + Industrial Orange Theme */
+.boss-warning-banner.stage2-boss {
+  background: rgba(26, 8, 40, 0.78);
+  border-color: rgba(200, 75, 255, 0.88);
+  box-shadow: 0 0 34px rgba(200, 75, 255, 0.45), inset 0 0 22px rgba(255, 106, 0, 0.22);
+}
+
+.boss-warning-banner.stage2-boss .boss-warning-stripe {
+  background: linear-gradient(90deg, transparent 0%, #c84bff 22%, #ff7a1a 50%, #c84bff 78%, transparent 100%);
+}
+
+.boss-warning-banner.stage2-boss .boss-warning-title {
+  text-shadow: 0 0 18px rgba(200, 75, 255, 0.95);
+}
+
+.boss-warning-banner.stage2-boss .boss-warning-sub {
+  color: #ffd08c;
+}
+
+.boss-hp-hud.stage2-boss {
+  background: rgba(18, 10, 28, 0.86);
+  border-color: rgba(200, 75, 255, 0.78);
+  box-shadow: 0 4px 26px rgba(0, 0, 0, 0.6), 0 0 22px rgba(200, 75, 255, 0.34);
+}
+
+.boss-hp-hud.stage2-boss .boss-hp-track {
+  background: rgba(24, 12, 36, 0.94);
+  border-color: rgba(255, 122, 26, 0.55);
+}
+
+.boss-hp-hud.stage2-boss .boss-hp-fill {
+  background: linear-gradient(90deg, #9124ff 0%, #c84bff 48%, #ff6a00 100%);
+  box-shadow: 0 0 14px rgba(200, 75, 255, 0.85);
+}
+
+.boss-hp-hud.stage2-boss.phase2 {
+  border-color: #ff6a00;
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.65), 0 0 28px rgba(255, 106, 0, 0.52), 0 0 18px rgba(200, 75, 255, 0.45);
+}
+
+.boss-hp-hud.stage2-boss.phase2 .boss-phase-badge {
+  background: linear-gradient(90deg, rgba(138, 28, 206, 0.9) 0%, rgba(196, 72, 12, 0.9) 100%);
+  border-color: #ff9a2e;
+}
+
+.boss-hp-hud.stage2-boss.phase2 .boss-hp-fill {
+  background: linear-gradient(90deg, #ff3d00 0%, #c84bff 52%, #ffb300 100%);
+  box-shadow: 0 0 18px rgba(255, 106, 0, 0.95);
+}
+
+.stageclear-card.stage2-clear {
+  border-color: rgba(200, 75, 255, 0.82);
+  border-top: 3px solid #ff7a1a;
+  box-shadow: 0 20px 58px rgba(0, 0, 0, 0.8), 0 0 38px rgba(200, 75, 255, 0.34), 0 0 18px rgba(255, 106, 0, 0.22);
+}
+
+.stageclear-card.stage2-clear .stageclear-title {
+  text-shadow: 0 0 24px rgba(200, 75, 255, 0.72);
 }
 
 /* Stage 1 Clear Victory Screen */
@@ -2433,10 +2599,32 @@ body {
     text-overflow: ellipsis;
   }
 
+  .launch-dock-right {
+    min-width: 152px;
+    gap: 4px;
+  }
+
+  .stage-selector-bar {
+    gap: 4px;
+  }
+
+  .stage-pill-btn {
+    padding: 3px 5px;
+    gap: 3px;
+    font-size: 0.5rem;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  .stage-pill-name {
+    display: none;
+  }
+
   .btn-confirm-launch {
+    width: 100%;
     min-width: 146px;
-    padding: 10px 12px;
-    font-size: 0.64rem;
+    padding: 9px 10px;
+    font-size: 0.62rem;
     letter-spacing: 0.08em;
     white-space: nowrap;
   }
@@ -2601,27 +2789,31 @@ body {
 
   .gameover-card,
   .stageclear-card {
-    padding: 16px 20px 16px;
-    gap: 11px;
+    padding: 12px 16px;
+    gap: 8px;
+  }
+
+  .stageclear-actions {
+    gap: 7px;
   }
 
   .gameover-title,
   .stageclear-title {
-    font-size: 1.25rem;
+    font-size: 1.2rem;
   }
 
   .go-stat-box {
-    padding: 7px 6px;
-    gap: 3px;
+    padding: 6px 6px;
+    gap: 2px;
   }
 
   .go-stat-value {
-    font-size: 0.86rem;
+    font-size: 0.84rem;
   }
 
   .go-btn {
-    padding: 9px 12px;
-    font-size: 0.68rem;
+    padding: 7px 10px;
+    font-size: 0.64rem;
   }
 }
 
@@ -2645,6 +2837,18 @@ body {
   .ship-card-icon {
     height: 18px;
     width: 28px;
+  }
+  .launch-dock-right {
+    gap: 3px;
+    min-width: 138px;
+  }
+  .stage-pill-btn {
+    padding: 2px 4px;
+    font-size: 0.48rem;
+  }
+  .btn-confirm-launch {
+    padding: 7px 8px;
+    font-size: 0.58rem;
   }
   .gp-stage-pill {
     display: none;

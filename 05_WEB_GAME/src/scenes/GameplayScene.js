@@ -11,12 +11,18 @@
  */
 
 import * as THREE from 'three';
-import { ENEMY_SPECS, BOSS_SPEC } from '../core/AssetLoader.js';
+import { ENEMY_SPECS, BOSS_SPEC, BOSS_SPECS } from '../core/AssetLoader.js';
 
 const BOSS_TRIGGER_AFTER_WAVE = 3;
 const BOSS_WARNING_DURATION = 2.5;
 const BOSS_ENTRANCE_DURATION = 2.1;
 const BOSS_DEATH_DURATION = 2.35;
+
+const ASTEROID_POOL_SIZE = 16;
+const ASTEROID_MAX_ACTIVE = 9;
+const ASTEROID_DROP_CHANCE = 0.25;
+const ASTEROID_SCORE = 80;
+const ASTEROID_CONTACT_DAMAGE = 20;
 
 const LASER_POOL_SIZE = 130;
 const LASER_SPEED = 84;
@@ -174,8 +180,11 @@ export class GameplayScene {
       intermissionTimer: 1.35,
     };
 
-    // Stage 1 Boss (Boss_VoidHarbinger) State & Phase 2 Telegraph Beam
+    // Bosses (Stage 1: Boss_VoidHarbinger | Stage 2: Boss_AsteroidCore) & Telegraph Beam
+    this.bossModels = { void_harbinger: null, asteroid_core: null };
     this.boss = {
+      id: 'void_harbinger',
+      spec: BOSS_SPEC,
       root: null,
       materials: [],
       coreMaterials: [],
@@ -204,6 +213,7 @@ export class GameplayScene {
       chargeSphere: null,
       chargeMat: null,
       beamCoreMesh: null,
+      beamCoreMat: null,
       beamOuterMesh: null,
       beamOuterMat: null,
       // Chain explosion timer during defeat
@@ -211,10 +221,21 @@ export class GameplayScene {
       deathBurstTimer: 0,
     };
 
-    // Parallax scrolling space layers
+    // Stage state & pre-allocated Destructible Asteroids Pool (Stage 2: Asteroid Belt)
+    this.currentStage = 1;
+    this.stage2Complete = false;
+    this.asteroidPool = [];
+    this.activeAsteroids = [];
+    this.asteroidSpawnTimer = 0.9;
+
+    // Parallax scrolling space layers & lights
     this.starLayers = [];
     this.nebulaLayers = [];
     this.horizonPlanet = null;
+    this.horizonAtmoMesh = null;
+    this.hemiLight = null;
+    this.keyLight = null;
+    this.rimLight = null;
 
     // Reusable math helpers (zero per-frame allocations)
     this._playPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
@@ -230,6 +251,7 @@ export class GameplayScene {
     this._buildEnemyBulletPool();
     this._buildExplosionPools();
     this._buildPowerUpPools();
+    this._buildAsteroidPool();
     this._buildBossBeamVisuals();
   }
 
@@ -300,15 +322,43 @@ export class GameplayScene {
       mountSide: 'top',
     });
 
-    // 3. Stage 1 Boss (Boss_VoidHarbinger.glb)
-    const bossRoot = this.assetLoader.createBossModel();
-    bossRoot.visible = false;
-    this.group.add(bossRoot);
-    this.boss.root = bossRoot;
-    this.boss.materials = bossRoot.userData.materials || [];
-    this.boss.coreMaterials = bossRoot.userData.coreMaterials || [];
-    this.boss.muzzles = bossRoot.userData.muzzles || {};
-    this.boss.thrusterMeshes = bossRoot.userData.thrusterMeshes || [];
+    // 3. Stage 1 & Stage 2 Boss Models (Boss_VoidHarbinger & Boss_AsteroidCore)
+    this.bossModels.void_harbinger = this.assetLoader.createBossModel('void_harbinger');
+    this.bossModels.void_harbinger.visible = false;
+    this.group.add(this.bossModels.void_harbinger);
+
+    this.bossModels.asteroid_core = this.assetLoader.createBossModel('asteroid_core');
+    this.bossModels.asteroid_core.visible = false;
+    this.group.add(this.bossModels.asteroid_core);
+
+    this._selectActiveBossModel('void_harbinger');
+  }
+
+  _selectActiveBossModel(bossId = 'void_harbinger') {
+    const key = bossId === 'asteroid_core' ? 'asteroid_core' : 'void_harbinger';
+    for (const [id, mdl] of Object.entries(this.bossModels)) {
+      if (mdl) mdl.visible = false;
+      void id;
+    }
+    const root = this.bossModels[key] || this.bossModels.void_harbinger;
+    const spec = BOSS_SPECS[key] || BOSS_SPEC;
+    this.boss.id = key;
+    this.boss.spec = spec;
+    this.boss.root = root;
+    this.boss.materials = root?.userData?.materials || [];
+    this.boss.coreMaterials = root?.userData?.coreMaterials || [];
+    this.boss.muzzles = root?.userData?.muzzles || {};
+    this.boss.thrusterMeshes = root?.userData?.thrusterMeshes || [];
+    this._applyBossBeamTheme(key);
+  }
+
+  _applyBossBeamTheme(bossId = 'void_harbinger') {
+    const b = this.boss;
+    const isAsteroidCore = bossId === 'asteroid_core';
+    if (b.telegraphMat) b.telegraphMat.color.setHex(isAsteroidCore ? 0xc84bff : 0xff3b3b);
+    if (b.chargeMat) b.chargeMat.color.setHex(isAsteroidCore ? 0xff7a1a : 0xff9a3c);
+    if (b.beamCoreMat) b.beamCoreMat.color.setHex(isAsteroidCore ? 0xffe3ff : 0xfff5dc);
+    if (b.beamOuterMat) b.beamOuterMat.color.setHex(isAsteroidCore ? 0xc84bff : 0xff3b1f);
   }
 
   _prewarmEnemyPool(poolKey, enemyType, count, options = {}) {
@@ -378,8 +428,13 @@ export class GameplayScene {
    * Resets player ship, enemies, projectiles, explosions, applies upgraded ship stats,
    * and starts Wave 1 cleanly.
    */
-  enter(camera, autoFire = false, effectiveStats = null) {
+  enter(camera, autoFire = false, effectiveStats = null, stageNumber = 1) {
     this.group.visible = true;
+    this.currentStage = Number(stageNumber) === 2 ? 2 : 1;
+    this.stage2Complete = false;
+    this.asteroidSpawnTimer = 0.8;
+    this._applyStageTheme(this.currentStage);
+
     this.autoFire = Boolean(autoFire);
     const shipId = effectiveStats?.shipId || 'VELOCITY';
     if (effectiveStats) {
@@ -451,9 +506,13 @@ export class GameplayScene {
     this.pointerControl.firing = false;
     this.invulnTimer = 0;
     this.screenShake = 0;
+    this.stage2Complete = false;
     this._clearAllCombatEntities();
     this._resetBossState();
     this._resetPlayerBuffs();
+    // Restore default Stage 1 / deep-space background & fog for Hangar / Title
+    if (this.world.background) this.world.background.setHex(0x020714);
+    if (this.world.fog) this.world.fog.color.setHex(0x040d1d);
   }
 
   _clearAllCombatEntities() {
@@ -461,6 +520,7 @@ export class GameplayScene {
     for (let i = this.activeMissiles.length - 1; i >= 0; i--) this._recycleMissile(i);
     for (let i = this.activeEnemyBullets.length - 1; i >= 0; i--) this._recycleEnemyBullet(i);
     for (let i = this.activeEnemies.length - 1; i >= 0; i--) this._recycleEnemy(i);
+    for (let i = this.activeAsteroids.length - 1; i >= 0; i--) this._recycleAsteroid(i);
     for (let i = this.activeExplosions.length - 1; i >= 0; i--) this._recycleExplosion(i);
     for (let i = this.activeHitSparks.length - 1; i >= 0; i--) this._recycleHitSpark(i);
     for (let i = this.activePowerUps.length - 1; i >= 0; i--) this._recyclePowerUp(i);
@@ -556,6 +616,7 @@ export class GameplayScene {
     this._updatePrimaryLasers(dt);
     this._updatePlayerMissiles(dt, elapsed);
     this._updateEnemies(dt, elapsed);
+    this._updateAsteroids(dt);
     this._updateBoss(dt, elapsed);
     this._updateEnemyBullets(dt);
     this._updatePowerUps(dt, elapsed);
@@ -880,6 +941,24 @@ export class GameplayScene {
       }
     }
 
+    // Fallback: lock nearest ahead asteroid when no enemy or boss is active
+    if (bestX === null && this.activeAsteroids.length > 0) {
+      for (let i = 0; i < this.activeAsteroids.length; i++) {
+        const a = this.activeAsteroids[i];
+        const ax = a.mesh.position.x;
+        const ay = a.mesh.position.y;
+        if (ax < mx - 2.5) continue;
+        const dx = ax - mx;
+        const dy = ay - my;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestX = ax;
+          bestY = ay;
+        }
+      }
+    }
+
     return bestX !== null ? { x: bestX, y: bestY } : null;
   }
 
@@ -979,8 +1058,8 @@ export class GameplayScene {
   // ===========================================================================
 
   _updateWaveSpawner(dt) {
-    // Pause normal waves once Boss Warning or Boss Fight has begun
-    if (this.boss.state !== 'inactive') return;
+    // Pause normal waves once Boss Warning / Boss Fight or Stage 2 Wave Clear has begun
+    if (this.boss.state !== 'inactive' || this.stage2Complete) return;
 
     const ws = this.waveState;
 
@@ -996,7 +1075,7 @@ export class GameplayScene {
       return;
     }
 
-    // 2. When arena clears, either trigger Boss Warning (after Wave 3) or launch next wave
+    // 2. When arena clears, trigger Boss Warning (Stage 1: VoidHarbinger | Stage 2: AsteroidCore) or next wave
     if (this.activeEnemies.length === 0) {
       ws.intermissionTimer -= dt;
       if (ws.intermissionTimer <= 0) {
@@ -1022,6 +1101,100 @@ export class GameplayScene {
     const midY = (minY + maxY) * 0.5;
     const spanY = maxY - minY;
     const spawns = [];
+
+    if (this.currentStage === 2) {
+      // Stage 2: Asteroid Belt — tighter, tougher enemy formations with more Gunships & Turrets
+      if (ws.waveIndex === 1) {
+        const laneY = midY + (Math.random() - 0.5) * spanY * 0.28;
+        for (let i = 0; i < 5; i++) {
+          spawns.push({
+            type: 'SCOUT_DRONE',
+            delay: i * 0.24,
+            baseY: laneY,
+            phase: i * 0.52,
+            amp: 3.1,
+            speed: 16.5,
+          });
+        }
+        spawns.push({
+          type: 'STRIKER_GUNSHIP',
+          delay: 0.55,
+          baseY: midY + spanY * 0.16,
+          holdX: this.bounds.maxX * 0.56,
+          phase: 0.4,
+        });
+      } else if (ws.waveIndex === 2) {
+        spawns.push({
+          type: 'STRIKER_GUNSHIP',
+          delay: 0.1,
+          baseY: midY + spanY * 0.24,
+          holdX: this.bounds.maxX * 0.5,
+          phase: 0.2,
+        });
+        spawns.push({
+          type: 'STRIKER_GUNSHIP',
+          delay: 0.55,
+          baseY: midY - spanY * 0.24,
+          holdX: this.bounds.maxX * 0.62,
+          phase: 2.3,
+        });
+        spawns.push({
+          type: 'MOUNTED_TURRET',
+          mountSide: 'bottom',
+          delay: 0.85,
+        });
+        for (let i = 0; i < 4; i++) {
+          spawns.push({
+            type: 'SCOUT_DRONE',
+            delay: 1.15 + i * 0.26,
+            baseY: midY,
+            phase: i * 0.65,
+            amp: 3.0,
+            speed: 16.8,
+          });
+        }
+      } else {
+        // Wave 3: Full Asteroid Belt Gauntlet (Top + Bottom Turrets, Twin Gunships, 6 Fast Scouts)
+        spawns.push({
+          type: 'MOUNTED_TURRET',
+          mountSide: 'bottom',
+          delay: 0.1,
+        });
+        spawns.push({
+          type: 'STRIKER_GUNSHIP',
+          delay: 0.45,
+          baseY: midY + spanY * 0.22,
+          holdX: this.bounds.maxX * 0.52,
+          phase: 0.8,
+        });
+        spawns.push({
+          type: 'MOUNTED_TURRET',
+          mountSide: 'top',
+          delay: 0.85,
+        });
+        spawns.push({
+          type: 'STRIKER_GUNSHIP',
+          delay: 1.05,
+          baseY: midY - spanY * 0.22,
+          holdX: this.bounds.maxX * 0.62,
+          phase: 2.9,
+        });
+        for (let i = 0; i < 6; i++) {
+          spawns.push({
+            type: 'SCOUT_DRONE',
+            delay: 1.4 + i * 0.24,
+            baseY: midY,
+            phase: i * 0.55,
+            amp: 3.2,
+            speed: 17.2,
+          });
+        }
+      }
+
+      ws.pendingSpawns = spawns;
+      ws.intermissionTimer = 1.2;
+      return;
+    }
 
     if (pattern === 0) {
       // Wave A: Classic 4-ship ScoutDrone Sine Wave Squad
@@ -1437,12 +1610,13 @@ export class GameplayScene {
 
       if (consumed) continue;
 
-      // 1b. Player Lasers vs Boss_VoidHarbinger (invulnerable while entering, damageable while fighting)
+      // 1b. Player Lasers vs Active Boss (invulnerable while entering, damageable while fighting)
       if (this.boss.root && (this.boss.state === 'entering' || this.boss.state === 'fighting')) {
+        const bSpec = this.boss.spec || BOSS_SPEC;
         const bx = this.boss.root.position.x;
         const by = this.boss.root.position.y;
-        const dx = (lx - bx) / (BOSS_SPEC.hitRadiusX + 0.7);
-        const dy = (ly - by) / (BOSS_SPEC.hitRadiusY + 0.6);
+        const dx = (lx - bx) / (bSpec.hitRadiusX + 0.7);
+        const dy = (ly - by) / (bSpec.hitRadiusY + 0.6);
         if (dx * dx + dy * dy <= 1.0) {
           this._recycleLaser(li);
           if (this.boss.state === 'fighting') {
@@ -1454,9 +1628,24 @@ export class GameplayScene {
           continue;
         }
       }
+
+      // 1b-2. Player Lasers vs Stage 2 Destructible Asteroids
+      for (let ai = this.activeAsteroids.length - 1; ai >= 0; ai--) {
+        const ast = this.activeAsteroids[ai];
+        const dx = lx - ast.mesh.position.x;
+        const dy = ly - ast.mesh.position.y;
+        const hitR = ast.hitRadius + 0.55;
+        if (dx * dx + dy * dy <= hitR * hitR) {
+          this._recycleLaser(li);
+          this._damageAsteroid(ai, this.playerStats.laserDamage, lx, ly);
+          consumed = true;
+          break;
+        }
+      }
+      if (consumed) continue;
     }
 
-    // 1c. TITAN Soft-Homing Micro-Missiles vs Active Enemies & Boss
+    // 1c. TITAN Soft-Homing Micro-Missiles vs Active Enemies, Boss & Asteroids
     for (let mi = this.activeMissiles.length - 1; mi >= 0; mi--) {
       const missile = this.activeMissiles[mi];
       const mx = missile.group.position.x;
@@ -1481,10 +1670,11 @@ export class GameplayScene {
       if (hit) continue;
 
       if (this.boss.root && (this.boss.state === 'entering' || this.boss.state === 'fighting')) {
+        const bSpec = this.boss.spec || BOSS_SPEC;
         const bx = this.boss.root.position.x;
         const by = this.boss.root.position.y;
-        const dx = (mx - bx) / (BOSS_SPEC.hitRadiusX + 0.85);
-        const dy = (my - by) / (BOSS_SPEC.hitRadiusY + 0.75);
+        const dx = (mx - bx) / (bSpec.hitRadiusX + 0.85);
+        const dy = (my - by) / (bSpec.hitRadiusY + 0.75);
         if (dx * dx + dy * dy <= 1.0) {
           this._recycleMissile(mi);
           this._spawnHitSpark(mx, my, 0xff8c24);
@@ -1492,6 +1682,21 @@ export class GameplayScene {
           if (this.boss.state === 'fighting') {
             this._damageBoss(mDmg, mx, my);
           }
+          continue;
+        }
+      }
+
+      for (let ai = this.activeAsteroids.length - 1; ai >= 0; ai--) {
+        const ast = this.activeAsteroids[ai];
+        const dx = mx - ast.mesh.position.x;
+        const dy = my - ast.mesh.position.y;
+        const hitR = ast.hitRadius + 0.8;
+        if (dx * dx + dy * dy <= hitR * hitR) {
+          this._recycleMissile(mi);
+          this._spawnHitSpark(mx, my, 0xff8c24);
+          this._spawnExplosion(mx, my, 0.2, 0.5);
+          this._damageAsteroid(ai, mDmg, mx, my);
+          break;
         }
       }
     }
@@ -1553,10 +1758,33 @@ export class GameplayScene {
 
       // 3b. Boss Hull Contact vs Player Ship
       if (this.invulnTimer <= 0 && this.boss.root && this.boss.state === 'fighting') {
-        const dx = (px - this.boss.root.position.x) / (BOSS_SPEC.hitRadiusX * 0.82 + this.playerHitRadius);
-        const dy = (py - this.boss.root.position.y) / (BOSS_SPEC.hitRadiusY * 0.82 + this.playerHitRadius);
+        const bSpec = this.boss.spec || BOSS_SPEC;
+        const dx = (px - this.boss.root.position.x) / (bSpec.hitRadiusX * 0.82 + this.playerHitRadius);
+        const dy = (py - this.boss.root.position.y) / (bSpec.hitRadiusY * 0.82 + this.playerHitRadius);
         if (dx * dx + dy * dy <= 1.0) {
-          this._applyPlayerDamage(BOSS_SPEC.contactDamage);
+          this._applyPlayerDamage(bSpec.contactDamage);
+        }
+      }
+
+      // 3c. Stage 2 Destructible Asteroid Collision vs Player Ship (damage + knockback bounce)
+      if (this.invulnTimer <= 0 && this.playerAlive) {
+        for (let ai = this.activeAsteroids.length - 1; ai >= 0; ai--) {
+          const ast = this.activeAsteroids[ai];
+          const dx = ast.mesh.position.x - px;
+          const dy = ast.mesh.position.y - py;
+          const hitR = this.playerHitRadius + ast.hitRadius * 0.85;
+          if (dx * dx + dy * dy <= hitR * hitR) {
+            const dmg = ast.contactDamage;
+            // Bounce asteroid outward & spin harder on impact
+            ast.vx = Math.abs(ast.vx) * 0.65 + 7.5;
+            ast.vy = (dy >= 0 ? 1 : -1) * (8.5 + Math.random() * 3.5);
+            ast.rotX *= 1.8;
+            ast.rotY *= 1.8;
+            ast.knocked = true;
+            this._damageAsteroid(ai, 25, px + dx * 0.5, py + dy * 0.5);
+            this._applyPlayerDamage(dmg);
+            break;
+          }
         }
       }
     }
@@ -1662,15 +1890,16 @@ export class GameplayScene {
   }
 
   // ===========================================================================
-  // Stage 1 Boss — Boss_VoidHarbinger (Warning, Entrance, 2-Phase AI, Defeat)
+  // Bosses — Stage 1 (VoidHarbinger) & Stage 2 (AsteroidCore)
   // ===========================================================================
 
   _resetBossState() {
     const b = this.boss;
+    const spec = b.spec || BOSS_SPEC;
     b.state = 'inactive';
     b.stateTimer = 0;
-    b.hp = BOSS_SPEC.maxHp;
-    b.maxHp = BOSS_SPEC.maxHp;
+    b.hp = spec.maxHp;
+    b.maxHp = spec.maxHp;
     b.phase = 1;
     b.age = 0;
     b.hitFlashTimer = 0;
@@ -1678,14 +1907,19 @@ export class GameplayScene {
     b.attackIndex = 0;
     b.burstRemaining = 0;
     b.burstTimer = 0;
+    b.burstMode = 'aimed';
     b.beamState = 'none';
     b.beamTimer = 0;
     b.deathBurstCount = 0;
     b.deathBurstTimer = 0;
 
+    for (const mdl of Object.values(this.bossModels)) {
+      if (mdl) {
+        mdl.visible = false;
+        mdl.rotation.set(0, 0, 0);
+      }
+    }
     if (b.root) {
-      b.root.visible = false;
-      b.root.rotation.set(0, 0, 0);
       this._restoreBossMaterials(0);
     }
     if (b.beamGroup) {
@@ -1694,6 +1928,8 @@ export class GameplayScene {
   }
 
   _startBossWarning() {
+    const bossId = this.currentStage === 2 ? 'asteroid_core' : 'void_harbinger';
+    this._selectActiveBossModel(bossId);
     const b = this.boss;
     b.state = 'warning';
     b.stateTimer = BOSS_WARNING_DURATION;
@@ -1712,16 +1948,18 @@ export class GameplayScene {
 
   _beginBossEntrance() {
     const b = this.boss;
+    const spec = b.spec || BOSS_SPEC;
     b.state = 'entering';
     b.stateTimer = 0;
-    b.hp = BOSS_SPEC.maxHp;
-    b.maxHp = BOSS_SPEC.maxHp;
+    b.hp = spec.maxHp;
+    b.maxHp = spec.maxHp;
     b.phase = 1;
     b.age = 0;
     b.hitFlashTimer = 0;
     b.attackCooldown = 1.35;
     b.attackIndex = 0;
     b.burstRemaining = 0;
+    b.burstMode = b.id === 'asteroid_core' ? 'flak' : 'aimed';
     b.beamState = 'none';
 
     b.holdX = Math.max(8.5, this.bounds.maxX - 3.6);
@@ -1756,10 +1994,16 @@ export class GameplayScene {
     if (!b.root) return;
 
     // Animate dreadnought thruster flicker
+    const isAsteroidCore = b.id === 'asteroid_core';
     const thrusterFlicker = 0.86 + Math.sin(elapsed * 38) * 0.14;
+    const p2Alt = Math.sin(elapsed * 18) > 0 ? 0xc84bff : 0xff4500;
     for (const th of b.thrusterMeshes) {
       th.mesh.scale.set(1, 1, thrusterFlicker * (b.phase === 2 ? 1.25 : 1.0));
-      th.mat.color.setHex(b.phase === 2 ? 0xff2a1a : 0xff6b24);
+      if (isAsteroidCore) {
+        th.mat.color.setHex(b.phase === 2 ? p2Alt : 0xff6a00);
+      } else {
+        th.mat.color.setHex(b.phase === 2 ? 0xff2a1a : 0xff6b24);
+      }
     }
 
     // 2. Smooth Boss Entrance Glide (invulnerable while entering)
@@ -1780,7 +2024,7 @@ export class GameplayScene {
             hp: b.hp,
             maxHp: b.maxHp,
             phase: 1,
-            name: BOSS_SPEC.name,
+            name: (b.spec || BOSS_SPEC).name,
           });
         }
       }
@@ -1820,13 +2064,18 @@ export class GameplayScene {
         this._updateBossBeam(dt, elapsed);
       }
 
-      // Update active multi-shot aimed burst
+      // Update active multi-shot burst (Twin Flak for AsteroidCore | Aimed Railguns for VoidHarbinger)
       if (b.burstRemaining > 0 && this.playerAlive) {
         b.burstTimer -= dt;
         if (b.burstTimer <= 0) {
-          this._fireBossAimedPair();
+          if (b.burstMode === 'flak') {
+            this._fireBossFlakSalvo();
+            b.burstTimer = b.phase === 2 ? 0.18 : 0.24;
+          } else {
+            this._fireBossAimedPair();
+            b.burstTimer = b.phase === 2 ? 0.18 : 0.23;
+          }
           b.burstRemaining -= 1;
-          b.burstTimer = b.phase === 2 ? 0.18 : 0.23;
         }
       }
 
@@ -1840,7 +2089,7 @@ export class GameplayScene {
       return;
     }
 
-    // 4. Boss Defeat Chain Explosions (5-6 bursts -> Stage 1 Clear)
+    // 4. Boss Defeat Chain Explosions (5-6 bursts -> Stage Clear)
     if (b.state === 'dying') {
       b.stateTimer += dt;
       b.deathBurstTimer -= dt;
@@ -1878,7 +2127,7 @@ export class GameplayScene {
         b.root.visible = false;
         b.state = 'defeated';
         if (this.callbacks.onStageClear) {
-          this.callbacks.onStageClear(BOSS_SPEC.score);
+          this.callbacks.onStageClear((b.spec || BOSS_SPEC).score);
         }
       }
     }
@@ -1889,12 +2138,44 @@ export class GameplayScene {
     const idx = b.attackIndex;
     b.attackIndex += 1;
 
+    if (b.id === 'asteroid_core') {
+      if (b.phase === 1) {
+        // Stage 2 Phase 1 (100%-50% HP): Twin Heavy Flak Turrets + Side Destructible Meteors
+        if (idx % 2 === 0) {
+          b.burstMode = 'flak';
+          b.burstRemaining = 2;
+          b.burstTimer = 0;
+          b.attackCooldown = 1.95;
+        } else {
+          this._fireBossSideMeteors(false);
+          b.attackCooldown = 2.05;
+        }
+      } else {
+        // Stage 2 Phase 2 (<50% HP): Neon Violet-Orange Core Beam + Rapid Flak + Meteor-Missile Barrage
+        const cycle = idx % 3;
+        if (cycle === 0) {
+          this._startBossTelegraphBeam();
+          b.attackCooldown = 1.35;
+        } else if (cycle === 1) {
+          b.burstMode = 'flak';
+          b.burstRemaining = 3;
+          b.burstTimer = 0;
+          b.attackCooldown = 1.35;
+        } else {
+          this._fireBossSideMeteors(true);
+          b.attackCooldown = 1.45;
+        }
+      }
+      return;
+    }
+
     if (b.phase === 1) {
       // Phase 1: Alternates 5-way Spread Volley & 3-round Aimed Railgun Burst
       if (idx % 2 === 0) {
         this._fireBossSpread(5, 0.52, 19.5, 0xff4d4d);
         b.attackCooldown = 1.85;
       } else {
+        b.burstMode = 'aimed';
         b.burstRemaining = 3;
         b.burstTimer = 0;
         b.attackCooldown = 2.05;
@@ -1910,6 +2191,7 @@ export class GameplayScene {
         this._fireBossSpread(7, 0.78, 21.5, 0xff3b3b);
         b.attackCooldown = 1.35;
       } else {
+        b.burstMode = 'aimed';
         b.burstRemaining = 4;
         b.burstTimer = 0;
         b.attackCooldown = 1.45;
@@ -1956,10 +2238,89 @@ export class GameplayScene {
     }
   }
 
+  _fireBossFlakSalvo() {
+    const isP2 = this.boss.phase === 2;
+    const speed = isP2 ? 23.5 : 20.5;
+    const spreadRad = THREE.MathUtils.degToRad(isP2 ? 12 : 9);
+    const muzzleKeys = ['railgunL', 'railgunR'];
+
+    for (let k = 0; k < muzzleKeys.length; k++) {
+      const pos = this._getBossMuzzlePos(
+        muzzleKeys[k],
+        new THREE.Vector3(-5.0, k === 0 ? 2.6 : -2.6, 0)
+      );
+      const ox = pos.x;
+      const oy = pos.y;
+      const dx = this.shipPos.x - ox;
+      const dy = this.shipPos.y - oy;
+      const len = Math.hypot(dx, dy) || 1;
+      const dirX = Math.min(-0.45, dx / len);
+      const dirY = dy / len;
+      const baseAng = Math.atan2(dirY, dirX);
+
+      // Primary aimed flak shell + flanking industrial orange-gold splinters
+      for (const offsetAng of [-spreadRad, 0, spreadRad]) {
+        const ang = baseAng + offsetAng;
+        const isCenter = offsetAng === 0;
+        this._spawnEnemyBullet(
+          ox,
+          oy,
+          Math.cos(ang) * (isCenter ? speed : speed * 0.92),
+          Math.sin(ang) * (isCenter ? speed : speed * 0.92),
+          isCenter ? 16 : 12,
+          isCenter ? 0xff7a1a : 0xffb300
+        );
+      }
+      this._spawnHitSpark(ox, oy, 0xff9a2e);
+    }
+
+    if (this.audio) this.audio.playBossFlakShot();
+  }
+
+  _fireBossSideMeteors(enraged = false) {
+    const muzzleKeys = ['sideL', 'sideR'];
+    const speed = enraged ? 16.5 : 13.5;
+
+    for (let k = 0; k < muzzleKeys.length; k++) {
+      const pos = this._getBossMuzzlePos(
+        muzzleKeys[k],
+        new THREE.Vector3(-3.0, k === 0 ? 4.8 : -4.8, 0)
+      );
+      const ox = pos.x;
+      const oy = pos.y;
+      const dx = this.shipPos.x - ox;
+      const dy = this.shipPos.y - oy + (k === 0 ? 1.4 : -1.4);
+      const len = Math.hypot(dx, dy) || 1;
+      const dirX = Math.min(-0.55, dx / len);
+      const dirY = THREE.MathUtils.clamp(dy / len, -0.58, 0.58);
+      const norm = Math.hypot(dirX, dirY) || 1;
+
+      this._spawnBossMeteor(ox, oy, (dirX / norm) * speed, (dirY / norm) * speed);
+      this._spawnHitSpark(ox, oy, 0xff7a1a);
+
+      // Phase 2 adds escort neon-violet plasma bolts flanking each meteor
+      if (enraged) {
+        this._spawnEnemyBullet(
+          ox - 0.35,
+          oy,
+          (dirX / norm) * 22.0,
+          (dirY / norm) * 22.0 + (k === 0 ? -2.2 : 2.2),
+          14,
+          0xc84bff
+        );
+      }
+    }
+
+    if (this.audio) this.audio.playMissileLaunch();
+  }
+
   _startBossTelegraphBeam() {
     const b = this.boss;
+    const isAsteroidCore = b.id === 'asteroid_core';
+    const teleDur = isAsteroidCore ? 0.90 : 0.82;
     b.beamState = 'telegraph';
-    b.beamTimer = 0.82; // 0.82s readable warning sight line before firing
+    b.beamTimer = teleDur;
+    this._applyBossBeamTheme(b.id);
     if (b.beamGroup) {
       const origin = this._getBossMuzzlePos('main', new THREE.Vector3(-4.8, 0, 0));
       b.beamGroup.position.set(origin.x, origin.y, 0);
@@ -1976,38 +2337,47 @@ export class GameplayScene {
     const b = this.boss;
     if (!b.beamGroup) return;
 
+    const isAsteroidCore = b.id === 'asteroid_core';
+    const teleDur = isAsteroidCore ? 0.90 : 0.82;
+    const fireDur = isAsteroidCore ? 1.05 : 0.95;
+
     const origin = this._getBossMuzzlePos('main', new THREE.Vector3(-4.8, 0, 0));
     b.beamGroup.position.set(origin.x, origin.y, 0);
 
     b.beamTimer -= dt;
 
     if (b.beamState === 'telegraph') {
-      const progress = 1 - Math.max(0, b.beamTimer / 0.82);
+      const progress = 1 - Math.max(0, b.beamTimer / teleDur);
       const pulse = 0.45 + 0.55 * Math.abs(Math.sin(elapsed * 32));
       b.telegraphMat.opacity = (0.35 + progress * 0.55) * pulse;
       b.telegraphMesh.scale.y = 0.7 + progress * 1.4;
-      b.chargeSphere.scale.setScalar(0.35 + progress * 1.55);
+      b.chargeSphere.scale.setScalar(0.35 + progress * (isAsteroidCore ? 1.8 : 1.55));
       b.chargeMat.opacity = 0.45 + progress * 0.5;
 
       if (b.beamTimer <= 0) {
-        // Snap into full Heavy Void Laser Beam!
+        // Snap into full Heavy Core / Void Laser Beam!
         b.beamState = 'firing';
-        b.beamTimer = 0.95;
+        b.beamTimer = fireDur;
         b.telegraphMesh.visible = false;
         b.chargeSphere.visible = true;
         b.beamCoreMesh.visible = true;
         b.beamOuterMesh.visible = true;
         if (this.audio) this.audio.playBossBeamFire();
-        this.screenShake = Math.max(this.screenShake, 0.45);
+        this.screenShake = Math.max(this.screenShake, isAsteroidCore ? 0.56 : 0.45);
       }
     } else if (b.beamState === 'firing') {
       const flicker = 0.88 + Math.sin(elapsed * 65) * 0.14;
       const tailFade = Math.min(1, b.beamTimer / 0.16);
-      b.beamCoreMesh.scale.y = flicker * tailFade;
-      b.beamOuterMesh.scale.y = (1.0 + Math.cos(elapsed * 48) * 0.12) * tailFade;
-      b.beamOuterMat.opacity = 0.78 * tailFade;
-      b.chargeSphere.scale.setScalar(1.85 * flicker * tailFade);
-      this.screenShake = Math.max(this.screenShake, 0.20 * tailFade);
+      const widthBoost = isAsteroidCore ? 1.18 : 1.0;
+      b.beamCoreMesh.scale.y = flicker * tailFade * widthBoost;
+      b.beamOuterMesh.scale.y = (1.0 + Math.cos(elapsed * 48) * 0.12) * tailFade * widthBoost;
+      if (isAsteroidCore && b.beamOuterMat) {
+        const mixT = 0.5 + 0.5 * Math.sin(elapsed * 26);
+        b.beamOuterMat.color.setHex(mixT > 0.45 ? 0xc84bff : 0xff6a00);
+      }
+      b.beamOuterMat.opacity = 0.82 * tailFade;
+      b.chargeSphere.scale.setScalar((isAsteroidCore ? 2.15 : 1.85) * flicker * tailFade);
+      this.screenShake = Math.max(this.screenShake, 0.22 * tailFade);
 
       if (b.beamTimer <= 0) {
         b.beamState = 'none';
@@ -2055,7 +2425,7 @@ export class GameplayScene {
         hp: b.hp,
         maxHp: b.maxHp,
         phase: b.phase,
-        name: BOSS_SPEC.name,
+        name: (b.spec || BOSS_SPEC).name,
       });
     }
 
@@ -2069,22 +2439,33 @@ export class GameplayScene {
       b.burstRemaining = 0;
       if (b.beamGroup) b.beamGroup.visible = false;
 
-      // Clear remaining enemy bullets cleanly so player celebrates safely
+      // Clear remaining enemy bullets & boss meteors cleanly so player celebrates safely
       for (let i = this.activeEnemyBullets.length - 1; i >= 0; i--) {
         this._recycleEnemyBullet(i);
+      }
+      for (let i = this.activeAsteroids.length - 1; i >= 0; i--) {
+        if (this.activeAsteroids[i].isBossMeteor) {
+          const p = this.activeAsteroids[i].mesh.position;
+          this._spawnExplosion(p.x, p.y, p.z, 0.72);
+          this._recycleAsteroid(i);
+        }
       }
     }
   }
 
   _restoreBossMaterials(elapsed) {
     const b = this.boss;
+    const isAsteroidCore = b.id === 'asteroid_core';
     const enraged = b.phase === 2;
-    const pulse = enraged ? 2.1 + Math.sin(elapsed * 12) * 0.65 : 1.0;
+    const pulse = enraged ? 2.0 + Math.sin(elapsed * 12) * 0.65 : 1.0;
+    const enragedHex = isAsteroidCore
+      ? Math.sin(elapsed * 12) > 0 ? 0xc84bff : 0xff6a00
+      : 0xff2b14;
 
     for (const m of b.materials) {
       if (!m.emissive) continue;
       if (enraged && m.userData.isCoreOrEmissive) {
-        m.emissive.setHex(0xff2b14);
+        m.emissive.setHex(enragedHex);
         m.emissiveIntensity = pulse;
       } else {
         m.emissive.setHex(m.userData.baseEmissiveHex ?? 0x000000);
@@ -2124,16 +2505,14 @@ export class GameplayScene {
     const chargeSphere = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 12), chargeMat);
     group.add(chargeSphere);
 
-    // 3. Active Heavy Void Beam Core (White-Hot) + Crimson Plasma Sheath
+    // 3. Active Heavy Void / Core Beam Core (White-Hot) + Sheath
     const coreGeo = new THREE.PlaneGeometry(beamLen, 0.82);
     coreGeo.translate(-beamLen * 0.5, 0, 0.05);
-    const beamCoreMesh = new THREE.Mesh(
-      coreGeo,
-      new THREE.MeshBasicMaterial({
-        color: 0xfff5dc,
-        side: THREE.DoubleSide,
-      })
-    );
+    const beamCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xfff5dc,
+      side: THREE.DoubleSide,
+    });
+    const beamCoreMesh = new THREE.Mesh(coreGeo, beamCoreMat);
     beamCoreMesh.visible = false;
     group.add(beamCoreMesh);
 
@@ -2158,6 +2537,7 @@ export class GameplayScene {
     this.boss.chargeSphere = chargeSphere;
     this.boss.chargeMat = chargeMat;
     this.boss.beamCoreMesh = beamCoreMesh;
+    this.boss.beamCoreMat = beamCoreMat;
     this.boss.beamOuterMesh = beamOuterMesh;
     this.boss.beamOuterMat = outerMat;
   }
@@ -2850,14 +3230,31 @@ export class GameplayScene {
     }
 
     const nebSpecs = [
-      { x: -18, y: 6,  z: -36, w: 68, h: 34, speed: 1.6, inner: 'rgba(20, 68, 175, 0.34)', mid: 'rgba(10, 32, 95, 0.14)', seed: 1 },
-      { x:  28, y: -4, z: -30, w: 62, h: 32, speed: 2.4, inner: 'rgba(102, 46, 172, 0.28)', mid: 'rgba(42, 18, 92, 0.11)', seed: 2 },
-      { x:  66, y: 4,  z: -24, w: 54, h: 26, speed: 3.5, inner: 'rgba(0, 205, 255, 0.22)', mid: 'rgba(12, 92, 168, 0.08)', seed: 3 },
+      {
+        x: -18, y: 6, z: -36, w: 68, h: 34, speed: 1.6,
+        inner: 'rgba(20, 68, 175, 0.34)', mid: 'rgba(10, 32, 95, 0.14)',
+        s2Inner: 'rgba(82, 24, 148, 0.40)', s2Mid: 'rgba(34, 12, 80, 0.18)',
+        seed: 1,
+      },
+      {
+        x: 28, y: -4, z: -30, w: 62, h: 32, speed: 2.4,
+        inner: 'rgba(102, 46, 172, 0.28)', mid: 'rgba(42, 18, 92, 0.11)',
+        s2Inner: 'rgba(38, 16, 98, 0.36)', s2Mid: 'rgba(22, 10, 64, 0.16)',
+        seed: 2,
+      },
+      {
+        x: 66, y: 4, z: -24, w: 54, h: 26, speed: 3.5,
+        inner: 'rgba(0, 205, 255, 0.22)', mid: 'rgba(12, 92, 168, 0.08)',
+        s2Inner: 'rgba(156, 62, 34, 0.26)', s2Mid: 'rgba(84, 24, 18, 0.12)',
+        seed: 3,
+      },
     ];
 
     for (const n of nebSpecs) {
+      const texStage1 = this._createNebulaTexture(n.inner, n.mid, n.seed);
+      const texStage2 = this._createNebulaTexture(n.s2Inner, n.s2Mid, n.seed + 11);
       const mat = new THREE.MeshBasicMaterial({
-        map: this._createNebulaTexture(n.inner, n.mid, n.seed),
+        map: texStage1,
         transparent: true,
         opacity: 0.82,
         blending: THREE.AdditiveBlending,
@@ -2867,7 +3264,7 @@ export class GameplayScene {
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(n.w, n.h), mat);
       mesh.position.set(n.x, n.y, n.z);
       bgGroup.add(mesh);
-      this.nebulaLayers.push({ mesh, speed: n.speed, wrapHalf: 78 });
+      this.nebulaLayers.push({ mesh, speed: n.speed, wrapHalf: 78, texStage1, texStage2 });
     }
 
     const pGeo = new THREE.SphereGeometry(38, 48, 32);
@@ -2910,9 +3307,307 @@ export class GameplayScene {
       depthWrite: false,
       fog: false,
     });
-    const atmoMesh = new THREE.Mesh(atmoGeo, atmoMat);
-    atmoMesh.position.copy(this.horizonPlanet.position);
-    bgGroup.add(atmoMesh);
+    this.horizonAtmoMesh = new THREE.Mesh(atmoGeo, atmoMat);
+    this.horizonAtmoMesh.position.copy(this.horizonPlanet.position);
+    bgGroup.add(this.horizonAtmoMesh);
+  }
+
+  _buildAsteroidPool() {
+    const colors = [0x4c4744, 0x5d4f43, 0x3e3c45, 0x6a5848];
+
+    for (let i = 0; i < ASTEROID_POOL_SIZE; i++) {
+      const geo =
+        i % 2 === 0
+          ? new THREE.IcosahedronGeometry(1.0, 1)
+          : new THREE.DodecahedronGeometry(1.0, 0);
+
+      // Deterministically perturb vertices along radial direction so seams stay watertight
+      const posAttr = geo.attributes.position;
+      const seed = (i + 1) * 3.17;
+      for (let v = 0; v < posAttr.count; v++) {
+        const vx = posAttr.getX(v);
+        const vy = posAttr.getY(v);
+        const vz = posAttr.getZ(v);
+        const n =
+          Math.sin(vx * 3.1 + seed) *
+          Math.cos(vy * 2.7 - seed * 0.7) *
+          Math.sin(vz * 3.5 + seed * 0.4);
+        const factor = 1.0 + n * 0.22;
+        posAttr.setXYZ(v, vx * factor, vy * factor, vz * factor);
+      }
+      geo.computeVertexNormals();
+
+      const mat = new THREE.MeshStandardMaterial({
+        color: colors[i % colors.length],
+        flatShading: true,
+        roughness: 0.86,
+        metalness: 0.14,
+        emissive: 0x000000,
+        emissiveIntensity: 0,
+      });
+
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = `Asteroid_${i + 1}`;
+      mesh.visible = false;
+      this.group.add(mesh);
+
+      this.asteroidPool.push({
+        mesh,
+        mat,
+        scale: 1,
+        hitRadius: 1.1,
+        hp: 55,
+        maxHp: 55,
+        score: ASTEROID_SCORE,
+        contactDamage: ASTEROID_CONTACT_DAMAGE,
+        vx: -9,
+        vy: 0,
+        rotX: 0,
+        rotY: 0,
+        rotZ: 0,
+        hitFlashTimer: 0,
+        knocked: false,
+        isBossMeteor: false,
+        baseEmissiveHex: 0x000000,
+        baseEmissiveIntensity: 0,
+      });
+    }
+  }
+
+  _applyStageTheme(stageNumber) {
+    const isStage2 = Number(stageNumber) === 2;
+
+    if (isStage2) {
+      if (this.world.background) this.world.background.setHex(0x060412);
+      if (this.world.fog) this.world.fog.color.setHex(0x0a061b);
+      if (this.hemiLight) {
+        this.hemiLight.color.setHex(0x8874c8);
+        this.hemiLight.groundColor.setHex(0x1f1418);
+        this.hemiLight.intensity = 0.88;
+      }
+      if (this.keyLight) {
+        this.keyLight.color.setHex(0xffe6cc);
+        this.keyLight.intensity = 1.75;
+      }
+      if (this.rimLight) {
+        this.rimLight.color.setHex(0xff8c1a);
+        this.rimLight.intensity = 1.4;
+      }
+      if (this.horizonPlanet) this.horizonPlanet.visible = false;
+      if (this.horizonAtmoMesh) this.horizonAtmoMesh.visible = false;
+      for (const neb of this.nebulaLayers) {
+        if (neb.mesh.material.map !== neb.texStage2) {
+          neb.mesh.material.map = neb.texStage2;
+          neb.mesh.material.needsUpdate = true;
+        }
+      }
+    } else {
+      if (this.world.background) this.world.background.setHex(0x020714);
+      if (this.world.fog) this.world.fog.color.setHex(0x040d1d);
+      if (this.hemiLight) {
+        this.hemiLight.color.setHex(0xb2e0ff);
+        this.hemiLight.groundColor.setHex(0x101a2a);
+        this.hemiLight.intensity = 0.95;
+      }
+      if (this.keyLight) {
+        this.keyLight.color.setHex(0xeef7ff);
+        this.keyLight.intensity = 1.85;
+      }
+      if (this.rimLight) {
+        this.rimLight.color.setHex(0x00d8ff);
+        this.rimLight.intensity = 0.95;
+      }
+      if (this.horizonPlanet) this.horizonPlanet.visible = true;
+      if (this.horizonAtmoMesh) this.horizonAtmoMesh.visible = true;
+      for (const neb of this.nebulaLayers) {
+        if (neb.mesh.material.map !== neb.texStage1) {
+          neb.mesh.material.map = neb.texStage1;
+          neb.mesh.material.needsUpdate = true;
+        }
+      }
+    }
+  }
+
+  _spawnAsteroid(yOffsetOverride = null) {
+    if (this.asteroidPool.length === 0) return;
+    const ast = this.asteroidPool.pop();
+    const scale = 1.05 + Math.random() * 0.7;
+    const hp = Math.round(45 + ((scale - 1.05) / 0.7) * 25);
+
+    ast.scale = scale;
+    ast.hitRadius = scale * 1.02;
+    ast.hp = hp;
+    ast.maxHp = hp;
+    ast.score = ASTEROID_SCORE;
+    ast.contactDamage = ASTEROID_CONTACT_DAMAGE;
+    ast.vx = -(6.8 + Math.random() * 6.2);
+    ast.vy = (Math.random() - 0.5) * 1.9;
+    ast.rotX = (Math.random() - 0.5) * 3.2;
+    ast.rotY = (Math.random() - 0.5) * 3.2;
+    ast.rotZ = (Math.random() - 0.5) * 3.2;
+    ast.hitFlashTimer = 0;
+    ast.knocked = false;
+    ast.isBossMeteor = false;
+    ast.baseEmissiveHex = 0x000000;
+    ast.baseEmissiveIntensity = 0;
+    ast.mat.emissive.setHex(0x000000);
+    ast.mat.emissiveIntensity = 0;
+
+    const minY = this.bounds.minY + 1.8;
+    const maxY = this.bounds.maxY - 1.8;
+    const spawnY =
+      yOffsetOverride !== null
+        ? THREE.MathUtils.clamp(yOffsetOverride, minY, maxY)
+        : THREE.MathUtils.lerp(minY, maxY, Math.random());
+
+    ast.mesh.scale.setScalar(scale);
+    ast.mesh.position.set(this.bounds.maxX + 6.5 + Math.random() * 3.0, spawnY, 0);
+    ast.mesh.rotation.set(
+      Math.random() * Math.PI * 2,
+      Math.random() * Math.PI * 2,
+      Math.random() * Math.PI * 2
+    );
+    ast.mesh.visible = true;
+    this.activeAsteroids.push(ast);
+  }
+
+  _spawnBossMeteor(x, y, vx, vy) {
+    if (this.asteroidPool.length === 0) {
+      let recycleIdx = this.activeAsteroids.findIndex((a) => !a.isBossMeteor);
+      if (recycleIdx < 0) recycleIdx = 0;
+      if (this.activeAsteroids.length > 0) this._recycleAsteroid(recycleIdx);
+      else return;
+    }
+    const ast = this.asteroidPool.pop();
+    const scale = 0.92;
+
+    ast.scale = scale;
+    ast.hitRadius = scale * 1.05;
+    ast.hp = 42;
+    ast.maxHp = 42;
+    ast.score = 60;
+    ast.contactDamage = 18;
+    ast.vx = vx;
+    ast.vy = vy;
+    ast.rotX = (Math.random() - 0.5) * 5.2;
+    ast.rotY = (Math.random() - 0.5) * 5.2;
+    ast.rotZ = (Math.random() - 0.5) * 5.2;
+    ast.hitFlashTimer = 0;
+    ast.knocked = false;
+    ast.isBossMeteor = true;
+    ast.baseEmissiveHex = 0x7a2408;
+    ast.baseEmissiveIntensity = 0.95;
+    ast.mat.emissive.setHex(0x7a2408);
+    ast.mat.emissiveIntensity = 0.95;
+
+    ast.mesh.scale.setScalar(scale);
+    ast.mesh.position.set(x, y, 0);
+    ast.mesh.rotation.set(
+      Math.random() * Math.PI * 2,
+      Math.random() * Math.PI * 2,
+      Math.random() * Math.PI * 2
+    );
+    ast.mesh.visible = true;
+    this.activeAsteroids.push(ast);
+  }
+
+  _recycleAsteroid(activeIdx) {
+    const ast = this.activeAsteroids[activeIdx];
+    ast.mat.emissive.setHex(0x000000);
+    ast.mat.emissiveIntensity = 0;
+    ast.hitFlashTimer = 0;
+    ast.knocked = false;
+    ast.isBossMeteor = false;
+    ast.baseEmissiveHex = 0x000000;
+    ast.baseEmissiveIntensity = 0;
+    ast.mesh.visible = false;
+    this.activeAsteroids.splice(activeIdx, 1);
+    this.asteroidPool.push(ast);
+  }
+
+  _damageAsteroid(activeIdx, dmg, hitX, hitY) {
+    const ast = this.activeAsteroids[activeIdx];
+    if (!ast) return;
+    ast.hp -= dmg;
+
+    if (ast.hp <= 0) {
+      const pos = ast.mesh.position;
+      const dropX = pos.x;
+      const dropY = pos.y;
+      const pts = ast.score;
+      const burstScale = ast.scale * 0.78;
+      this._spawnExplosion(pos.x, pos.y, pos.z, burstScale);
+      if (this.audio) this.audio.playEnemyExplosion(0.88);
+      this.screenShake = Math.max(this.screenShake, 0.14);
+      this._recycleAsteroid(activeIdx);
+
+      // 25% chance to drop HEAL / SHIELD / SPREAD power-up capsule
+      if (Math.random() < ASTEROID_DROP_CHANCE) {
+        const r = Math.random();
+        const type = r < 0.34 ? 'HEAL' : r < 0.67 ? 'SHIELD' : 'SPREAD';
+        this._spawnPowerUp(type, dropX, dropY);
+      }
+      if (this.callbacks.onScore) {
+        this.callbacks.onScore(pts, 1);
+      }
+    } else {
+      ast.hitFlashTimer = 0.08;
+      ast.mat.emissive.setHex(0xffc978);
+      ast.mat.emissiveIntensity = 1.9;
+      this._spawnHitSpark(hitX, hitY, 0xffaa44);
+      if (this.audio) this.audio.playEnemyHit();
+    }
+  }
+
+  _updateAsteroids(dt) {
+    const bossBusy = this.boss.state !== 'inactive';
+    const maxBgAsteroids = bossBusy ? 3 : ASTEROID_MAX_ACTIVE;
+    if (this.currentStage === 2 && this.playerAlive && !this.stage2Complete && this.boss.state !== 'dying' && this.boss.state !== 'defeated') {
+      this.asteroidSpawnTimer -= dt;
+      const bgCount = bossBusy
+        ? this.activeAsteroids.filter((a) => !a.isBossMeteor).length
+        : this.activeAsteroids.length;
+      if (this.asteroidSpawnTimer <= 0 && bgCount < maxBgAsteroids) {
+        this._spawnAsteroid();
+        if (!bossBusy && Math.random() < 0.25 && this.activeAsteroids.length < ASTEROID_MAX_ACTIVE) {
+          const offsetY = (Math.random() < 0.5 ? -1 : 1) * (3.6 + Math.random() * 2.4);
+          const last = this.activeAsteroids[this.activeAsteroids.length - 1];
+          this._spawnAsteroid((last?.mesh.position.y ?? 0) + offsetY);
+        }
+        this.asteroidSpawnTimer = bossBusy ? 2.6 : 0.95 + Math.random() * 0.65;
+      }
+    }
+
+    const minX = this.bounds.minX - 10.0;
+    const maxX = this.bounds.maxX + 14.0;
+    const minY = this.bounds.minY - 8.5;
+    const maxY = this.bounds.maxY + 8.5;
+
+    for (let i = this.activeAsteroids.length - 1; i >= 0; i--) {
+      const ast = this.activeAsteroids[i];
+      if (ast.hitFlashTimer > 0) {
+        ast.hitFlashTimer = Math.max(0, ast.hitFlashTimer - dt);
+        if (ast.hitFlashTimer === 0) {
+          ast.mat.emissive.setHex(ast.baseEmissiveHex ?? 0x000000);
+          ast.mat.emissiveIntensity = ast.baseEmissiveIntensity ?? 0;
+        }
+      }
+
+      ast.mesh.position.x += ast.vx * dt;
+      ast.mesh.position.y += ast.vy * dt;
+      ast.mesh.rotation.x += ast.rotX * dt;
+      ast.mesh.rotation.y += ast.rotY * dt;
+      ast.mesh.rotation.z += ast.rotZ * dt;
+
+      if (
+        ast.mesh.position.x < minX ||
+        ast.mesh.position.x > maxX ||
+        ast.mesh.position.y < minY ||
+        ast.mesh.position.y > maxY
+      ) {
+        this._recycleAsteroid(i);
+      }
+    }
   }
 
   _updateParallaxSpace(dt, elapsed) {
@@ -2941,15 +3636,15 @@ export class GameplayScene {
   }
 
   _buildLighting() {
-    const hemi = new THREE.HemisphereLight(0xb2e0ff, 0x101a2a, 0.95);
-    this.group.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0xb2e0ff, 0x101a2a, 0.95);
+    this.group.add(this.hemiLight);
 
-    const key = new THREE.DirectionalLight(0xeef7ff, 1.85);
-    key.position.set(12, 22, 18);
-    this.group.add(key);
+    this.keyLight = new THREE.DirectionalLight(0xeef7ff, 1.85);
+    this.keyLight.position.set(12, 22, 18);
+    this.group.add(this.keyLight);
 
-    const rim = new THREE.DirectionalLight(0x00d8ff, 0.95);
-    rim.position.set(-18, -6, -12);
-    this.group.add(rim);
+    this.rimLight = new THREE.DirectionalLight(0x00d8ff, 0.95);
+    this.rimLight.position.set(-18, -6, -12);
+    this.group.add(this.rimLight);
   }
 }

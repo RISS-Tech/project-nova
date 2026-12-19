@@ -69,6 +69,7 @@ export class AudioManager {
     this._lastLaserTime = 0;
     this._lastHeavyCannonTime = 0;
     this._lastMissileTime = 0;
+    this._lastFlakTime = 0;
     this._lastEnemyHitTime = 0;
     this._lastExplosionTime = 0;
 
@@ -1239,6 +1240,62 @@ export class AudioManager {
     dropGain.connect(this.sfxGain);
     dropOsc.start(dropStart);
     dropOsc.stop(dropStart + 0.45);
+  }
+
+  /**
+   * Industrial heavy flak turret cannon shot for Boss_AsteroidCore (debounced ~90ms).
+   */
+  playBossFlakShot() {
+    if (!this._canPlay()) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastFlakTime < 90) return;
+    this._lastFlakTime = nowMs;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const jitter = 0.94 + Math.random() * 0.12;
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(145 * jitter, t);
+    osc.frequency.exponentialRampToValueAtTime(48 * jitter, t + 0.14);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 2.0;
+    lp.frequency.setValueAtTime(680 * jitter, t);
+    lp.frequency.exponentialRampToValueAtTime(160, t + 0.16);
+
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.11, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.19);
+
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(520 * jitter, t);
+      bp.Q.value = 1.5;
+
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.09, t + 0.006);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      noise.start(t, Math.random() * 1.2, 0.18);
+    }
   }
 
   /**

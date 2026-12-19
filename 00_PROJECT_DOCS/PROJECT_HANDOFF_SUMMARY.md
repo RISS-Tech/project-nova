@@ -1,6 +1,6 @@
 # PROJECT NOVA — Project Handoff & Milestone Summary
 
-**Milestone Checkpoint:** Dual Playable Ships (`VELOCITY` + `TITAN`), Hangar Progression & 3D Trophy, Mobile Landscape Responsive PWA, Full Stage 1 Core Loop & Cloudflare Pages Production Deploy  
+**Milestone Checkpoint:** Dual Playable Ships (`VELOCITY` + `TITAN`), Full Stage 1 & Stage 2 (`Asteroid Belt / Deep Space`), `Boss_AsteroidCore` Dreadnought Fight, Hangar Stage Selector & Dual 3D Trophies, Mobile Landscape Responsive PWA & Cloudflare Pages Production Deploy  
 **Build Verification:** `npm run build` PASS (Vite 6, 29 modules, 0 errors)  
 **Deployment Status:** Live Online on **Cloudflare Pages** (auto-deployed from GitHub `main`)  
 **Workspace Root:** `D:\workflow\PROJECT_NOVA`
@@ -10,7 +10,7 @@
 ## 1. Completed Core Game Loop (`05_WEB_GAME/` — Three.js + Vite)
 
 **End-to-End Playable Loop:**  
-`TITLE (Hexagonal Energy Portal)` → `3D Interactive Hangar Bay 01 (VELOCITY / TITAN Selector + Upgrades)` → `CONFIRM & LAUNCH` → `STAGE 1: ORBITAL PERIMETER (Waves 1–3)` → `BOSS WARNING + BOSS FIGHT (Void Harbinger)` → `STAGE 1 CLEAR (+2,500 Bonus + Credits + 3D Trophy Unlock)` / `GAME OVER` → `PLAY AGAIN / RETRY` or `RETURN TO HANGAR`
+`TITLE (Hexagonal Energy Portal)` → `3D Interactive Hangar Bay 01 (VELOCITY / TITAN + Upgrades + Stage Selector)` → `CONFIRM & LAUNCH` → `STAGE 1: ORBIT (Waves 1–3 → Void Harbinger)` / `STAGE 2: ASTEROID BELT (Asteroids + Waves 1–3 → Boss_AsteroidCore)` → `STAGE CLEAR (+Credits + 3D Trophy Unlock)` / `GAME OVER` → `NEXT STAGE / PLAY AGAIN / RETRY` or `RETURN TO HANGAR`
 
 ### A. Title Screen & 3D Interactive Hangar (`TitleScene.js`, `HangarScene.js`, `main.js`)
 - **Title Screen:** Deep-space parallax starfield, Fresnel planet horizon, asteroids, `Ship_Velocity` hologram (`Landing_Gear` hidden), and pure 8-ring **Hexagonal Energy Portal** fly-through transition with smooth warp flash into the Hangar.
@@ -34,10 +34,13 @@
 
 - **Responsive Dual Controls:** Keyboard (`WASD` / Arrow Keys) + Mouse/Touch drag-follow (`touch-action: none` mobile-ready) + Auto-Fire toggle (`[F]` key / HUD button).
 
-### C. Hangar Progression, Persistent Upgrades & 3D Trophy (`GameState.js`, `HangarScene.js`, `UIManager.js`)
-- **Persistent Progression (`localStorage`):** Automatically saves Pilot **Credits (`CR`)**, **High Score**, **`stage1Cleared`** victory flag, and **LV.1–3 Upgrades** (`HULL ARMOR`, `WEAPON OUTPUT`, `THRUSTER DRIVE` — `300 CR` for LV.2, `700 CR` for LV.3).
+### C. Hangar Progression, Stage Selector & Dual 3D Trophies (`GameState.js`, `HangarScene.js`, `UIManager.js`)
+- **Persistent Progression (`localStorage`):** Automatically saves Pilot **Credits (`CR`)**, **High Score**, **`stage1Cleared`**, **`stage2Unlocked`**, **`stage2Cleared`** victory flags, and **LV.1–3 Upgrades** (`HULL ARMOR`, `WEAPON OUTPUT`, `THRUSTER DRIVE` — `300 CR` for LV.2, `700 CR` for LV.3).
+- **Hangar Stage Selector:** Compact **`[ STG 1: ORBIT ]`** / **`[ STG 2: ASTEROID ]`** selector mounted directly above `CONFIRM & LAUNCH`. `STG 2` displays a lock state until `stage1Cleared === true` (`stage2Unlocked`), then lets players launch directly into either stage (also updates `BAY_WINDOW` target telemetry).
 - **Dynamic Per-Ship Scaling:** Upgrade multipliers apply live on top of the selected ship's Base Stats (`VELOCITY` or `TITAN`) and trigger a 3D glowing pulse ring + `playUpgradeSuccess()` on upgrade.
-- **3D Stage 1 Victory Trophy:** Clearing Stage 1 (`Boss_VoidHarbinger` defeated) awards `+200 CR` Clear Bonus + Score Credits and permanently unlocks the rotating holographic/gold **3D Stage 1 Victory Trophy** standing inside the volumetric spotlight on `TROPHY_STAND`.
+- **Dual 3D Victory Trophies on `TROPHY_STAND`:**
+  - **Stage 1 Trophy:** Clearing Stage 1 (`Boss_VoidHarbinger` defeated) awards `+200 CR` Clear Bonus + Score Credits and permanently unlocks the rotating gold-cyan **3D Stage 1 Victory Crest**.
+  - **Stage 2 Trophy Upgrade (`Stage2_AsteroidCore_Trophy_Accent`):** Clearing Stage 2 (`Boss_AsteroidCore` defeated) awards **`+400 CR`** Clear Bonus + Score Credits and permanently unlocks the elevated **Neon Violet Core Crystal + Industrial Orange Wireframe Cage** with dual orbiting violet-orange rings and basalt ore shards on `TROPHY_STAND` (clicking `TROPHY_STAND` or `BANNER_SLOT_02` displays records for both stages).
 
 ### D. Mobile Landscape Responsive UI & PWA (`main.css`, `UIManager.js`, `index.html`, `manifest.webmanifest`)
 - **Full Mobile Landscape Support (`<= 960px` / `<= 540px` H, tested for `844×390` & `740×320`):**
@@ -45,20 +48,28 @@
   - Compact single-row Hangar bottom dock (3 ship cards + segmented bar + launch button with zero overlap), collapsible mobile **Upgrades Drawer** toggle, and slim edge-anchored Gameplay HUD.
 - **PWA Manifest & Fullscreen Toggle:** Configured `manifest.webmanifest` (`display: fullscreen`, `orientation: landscape`) plus dedicated **Fullscreen Toggle (`⛶`)** buttons across Title, Hangar, and Gameplay HUD (with safe non-blocking fullscreen request on touch `START`).
 
-### E. Enemy Waves, Stage 1 Boss Fight & Power-Ups (`GameplayScene.js`)
+### E. Stages 1 & 2, Destructible Asteroids, Bosses & Power-Ups (`GameplayScene.js`)
+- **Stage 1 — Orbital Perimeter (`STAGE 1 // ORBIT`):** Blue orbital horizon + planet vista, Waves 1–3, followed by `Boss_VoidHarbinger`.
+- **Stage 2 — Asteroid Belt / Deep Space (`STAGE 2 // ASTEROID BELT`):**
+  - Deep violet-navy nebula backdrop with warm amber rim lighting (`#FF8C1A`) and tougher Waves 1–3 formations (extra `StrikerGunship` & `MountedTurret` pressure).
+  - **Destructible 3D Asteroids (Object Pool: `16`):** Low-poly Icosahedron/Dodecahedron PBR basalt rocks (`45–70 HP`) drifting & tumbling right-to-left (`-X`), featuring hit-flash, particle bursts, player impact knockback bounce, and `~25%` Power-Up drop chance (`HEAL` / `SHIELD` / `SPREAD`). Background spawn rate throttles cleanly during the boss battle.
 - **3 Active Enemy Classes (Pre-allocated Object Pools, Facing `-X` Left):**
   | Enemy | GLB (`public/assets/models/enemies/`) | Scene Scale | HP | Score | Drop Rate | Behavior |
   | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
-  | **`ScoutDrone`** | `ScoutDrone.glb` (`448 tris`) | `0.86` | `30` | `100` | `15%` | Fast 3–5 ship Sine Wave formations with dynamic roll banking |
+  | **`ScoutDrone`** | `ScoutDrone.glb` (`448 tris`) | `0.86` | `30` | `100` | `15%` | Fast 3–6 ship Sine Wave formations with dynamic roll banking |
   | **`StrikerGunship`** | `StrikerGunship.glb` (`638 tris`) | `0.72` | `90` | `250` | `35%` | Mid-range hover & strafe; fires aimed 2-round `#FF4D4D` plasma bursts |
   | **`MountedTurret`** | `MountedTurret.glb` (`512 tris`) | `0.85` | `130` | `350` | `45%` | Drifts on top/bottom station debris slabs; aims `Turret_Head` & fires dual `#FFB300` shots |
-- **Stage 1 Boss (`Boss_VoidHarbinger.glb` — `2,800 HP`, 2 Phases):** Triggers after Wave 3 with `2.5s` warning siren → Phase 1 (5-Way Spread + 3-Round Twin Railgun) → Phase 2 Enraged (`≤ 50% HP`: **Heavy Void Beam** with `0.82s` Telegraph Line + 7-Way Fan + 4-Round Railgun + guaranteed helper drop) → 6 Chain Explosions + `+2,500` Bonus + Stage Clear Rewards.
+- **Stage 1 Boss (`Boss_VoidHarbinger.glb` — `2,800 HP`, 2 Phases):** Triggers after Wave 3 with `2.5s` warning siren → Phase 1 (5-Way Spread + 3-Round Twin Railgun) → Phase 2 Enraged (`≤ 50% HP`: **Heavy Void Beam** with `0.82s` Telegraph Line + 7-Way Fan + 4-Round Railgun + guaranteed helper drop) → 6 Chain Explosions + `+2,500` Bonus + `+200 CR` Clear Bonus.
+- **Stage 2 Boss (`Boss_AsteroidCore.glb` — Asteroid Dreadnought, `4,200 HP`, 2 Phases):** Triggers after Stage 2 Wave 3 (`⚠ WARNING // DREADNOUGHT APPROACHING ⚠`, violet-orange HUD theme):
+  - **Phase 1 (`100%–50% HP`):** Alternates **Twin Heavy Flak Burst** (2 aimed salvos from `Muzzle_Railgun_L/R` with `±9°` orange-gold splinters + `playBossFlakShot()`) and **Side Meteor Launch** (2 destructible glowing basalt meteors from `Muzzle_Side_L/R`).
+  - **Phase 2 // CORE OVERDRIVE (`< 50% HP`, `≤ 2,100 HP`):** Cycles **Core Beam** from `Muzzle_Main` (`0.90s` violet telegraph → `1.05s` neon violet-orange beam), **Rapid Flak Barrage** (3 salvos, `±12°`), and **Enraged Side Meteor-Missile Barrage** (faster meteors + neon-violet escort plasma bolts).
+  - **Defeat Rewards:** Chain explosions + **`DREADNOUGHT BONUS +4,000`** + **`+400 CR`** Clear Bonus + `stage2Cleared = true`.
 - **Power-Up Drops (Object-Pooled + `7.4m` Magnet Pull):** `HEAL` (`+30 Hull`), `SHIELD` (`10s / 2 Hits` 3D geodesic dome scaled per ship), and `SPREAD LASER` (`10s` 5-Way Spread / Heavy Spread).
 
 ### F. Hybrid Procedural Audio & Synthwave Soundtrack (`AudioManager.js`, `SynthBGM.js`)
 - **Procedural 4-Track Synthwave Sequencer (`SynthBGM.js`):** Lookahead scheduler (`bgm_title` 120 BPM, `bgm_hangar` 85 BPM, `bgm_stage1` 130 BPM, `bgm_boss` 150 BPM) with `~1.0s` crossfade and optional `.mp3` override in `public/assets/audio/bgm/`.
 - **Dual Audio Mixer:** Independent **MUSIC** and **FX** sliders + Master Mute (`localStorage` persisted) + `[ TEST BOSS WARNING ]` diagnostic button.
-- **Complete Procedural SFX Suite:** UI Hover/Click/Hologram, Start Portal Warp, Hangar Ambience, Nano-Assembly + Complete Chime, Upgrade Success, Launch Ignition, Velocity Twin Laser (`playLaserShot`), **Titan Heavy Plasma Cannon (`playHeavyCannonShot`)**, **Titan Twin Missile Launch (`playMissileLaunch`)**, Enemy Hit/Explosion, Player Hit, Power-Up Pickups, Shield Break, Boss Warning Siren, Boss Beam Charge/Fire, and Victory Chime.
+- **Complete Procedural SFX Suite:** UI Hover/Click/Hologram, Start Portal Warp, Hangar Ambience, Nano-Assembly + Complete Chime, Upgrade Success, Launch Ignition, Velocity Twin Laser (`playLaserShot`), **Titan Heavy Plasma Cannon (`playHeavyCannonShot`)**, **Titan Twin Missile Launch (`playMissileLaunch`)**, Enemy Hit/Explosion, Player Hit, Power-Up Pickups, Shield Break, Boss Warning Siren, **Boss Heavy Flak (`playBossFlakShot`)**, Boss Beam Charge/Fire, and Victory Chime.
 
 ---
 
@@ -67,10 +78,11 @@
 | Category | Asset | Triangles | GLB Size | Status |
 | :--- | :--- | :---: | :---: | :--- |
 | **Environment** | `Hangar_Bay.glb` / `Hangar_Props.glb` (2 Rigs) | `8,992` / `8,508` | `453 KB` / `588 KB` | Live in Hangar |
-| **Player Ship 01** | `Ship_Velocity.glb` (Hybrid v2 + `Landing_Gear`) | `2,988` (`PASS`) | `148.85 KB` | Live in Title, Hangar & Stage 1 |
-| **Player Ship 02** | **`Ship_Titan.glb`** (Heavy Gunship + 3 Thrusters + `Landing_Gear`) | **`3,148` (`PASS`)** | **`173.77 KB`** | **Live in Hangar & Stage 1** |
-| **Enemies** | `ScoutDrone.glb`, `StrikerGunship.glb`, `MountedTurret.glb` | `448` / `638` / `512` | Lightweight | Live in Stage 1 Waves |
-| **Boss** | `Boss_VoidHarbinger.glb` | `2,280` (`PASS`) | `136 KB` | Live in Stage 1 Boss Fight |
+| **Player Ship 01** | `Ship_Velocity.glb` (Hybrid v2 + `Landing_Gear`) | `2,988` (`PASS`) | `148.85 KB` | Live in Title, Hangar & Stage 1–2 |
+| **Player Ship 02** | **`Ship_Titan.glb`** (Heavy Gunship + 3 Thrusters + `Landing_Gear`) | **`3,148` (`PASS`)** | **`173.77 KB`** | **Live in Hangar & Stage 1–2** |
+| **Enemies** | `ScoutDrone.glb`, `StrikerGunship.glb`, `MountedTurret.glb` | `448` / `638` / `512` | Lightweight | Live in Stage 1–2 Waves |
+| **Boss 01** | `Boss_VoidHarbinger.glb` | `2,280` (`PASS`) | `136 KB` | Live in Stage 1 Boss Fight |
+| **Boss 02** | **`Boss_AsteroidCore.glb`** (Asteroid Dreadnought, 9 Empties) | **`3,344` (`PASS`)** | **`200.47 KB`** | **Live in Stage 2 Boss Fight** |
 
 ---
 
@@ -91,8 +103,8 @@ npm run build
 ---
 
 ## 4. Next Phase Roadmap
-1. **Stage 2 — Asteroid Belt / Deep Space Biome:**
-   - Add **Stage Selector** in Hangar (via `BAY_WINDOW` or Launch Bar) allowing players to choose between Stage 1 (Orbital Perimeter) and Stage 2 (Asteroid Belt / Deep Space).
-   - Model & integrate environmental Asteroid hazards (`< 800 tris` mobile budget), new Stage 2 enemy variants, and a Stage 2 Dreadnought/Carrier Boss + Stage 2 Trophy.
-2. **CLASS 03: `PHANTOM` (Stealth / Tactical Tech):**
-   - Model & unlock `Ship_Phantom.glb` with forward-swept stealth wings, phase-dash / decoy drone mechanics, and violet neon VFX.
+1. **CLASS 03: `Ship_Phantom` (Stealth / Sniper):**
+   - Model & export `Ship_Phantom.glb` in Blender 5.3 (forward-swept stealth wings, `Landing_Gear`, sleek obsidian + neon violet `#B44CFF` aesthetic, full Attachment Empties).
+   - Unlock **`[ PHANTOM ]`** in Hangar with Nano-Assembly violet theme, precision high-damage **Sniper / Piercing Railgun** primary weapon, stealth/phase-cloak evasion or decoy mechanic, and distinct SFX.
+2. **Future Campaign Expansion & Polish:**
+   - Stage 3 biome / Endless Survival mode, dedicated Stage 2 synthwave track (`bgm_stage2`), and live mobile/desktop playtest balance tuning.

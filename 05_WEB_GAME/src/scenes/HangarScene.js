@@ -94,7 +94,9 @@ export class HangarScene {
     this.trophySpotLight = null;
     this.trophyLightConeMat = null;
     this.stage1Trophy = null;
+    this.stage2TrophyAccent = null;
     this.stage1TrophyUnlocked = false;
+    this.stage2TrophyUnlocked = false;
     this.upgradePulseTimer = 0;
     this.upgradeRingMesh = null;
     this.upgradeRingMat = null;
@@ -178,6 +180,7 @@ export class HangarScene {
     this._buildPanoramicSpaceVista();
     this._buildTrophyVolumetricCone();
     this._buildStage1Trophy();
+    this._buildStage2TrophyAccent();
     this._buildUpgradePulseRing();
     this._buildLighting();
   }
@@ -327,6 +330,9 @@ export class HangarScene {
     registerObject('TROPHY_STAND', this.bayTargets.TROPHY_STAND);
     if (this.stage1Trophy) {
       registerObject('TROPHY_STAND', this.stage1Trophy.group);
+    }
+    if (this.stage2TrophyAccent) {
+      registerObject('TROPHY_STAND', this.stage2TrophyAccent.group);
     }
     registerObject('BANNER_SLOT_01', this.bayTargets.BANNER_SLOT_01);
     registerObject('BANNER_SLOT_02', this.bayTargets.BANNER_SLOT_02);
@@ -558,16 +564,45 @@ export class HangarScene {
   }
 
   /**
+   * Updates the 3D Victory Trophy display on TROPHY_STAND for Stage 1 and/or Stage 2 clears.
+   */
+  setTrophyProgress({ stage1Cleared = false, stage2Cleared = false } = {}) {
+    this.stage1TrophyUnlocked = Boolean(stage1Cleared);
+    this.stage2TrophyUnlocked = Boolean(stage2Cleared);
+    const anyUnlocked = this.stage1TrophyUnlocked || this.stage2TrophyUnlocked;
+
+    if (this.stage1Trophy) {
+      this.stage1Trophy.group.visible = anyUnlocked;
+      if (this.stage1Trophy.stage1Crest) {
+        this.stage1Trophy.stage1Crest.visible = this.stage1TrophyUnlocked;
+      }
+    }
+    if (this.stage2TrophyAccent) {
+      this.stage2TrophyAccent.group.visible = this.stage2TrophyUnlocked;
+      this.stage2TrophyAccent.crystalGroup.position.y = this.stage1TrophyUnlocked ? 1.46 : 0.84;
+    }
+    if (this.trophyLightConeMat) {
+      if (this.stage2TrophyUnlocked) {
+        this.trophyLightConeMat.uniforms.uOpacity.value = 0.36;
+        this.trophyLightConeMat.uniforms.uColorBot.value.setHex(0xb455ff);
+      } else if (this.stage1TrophyUnlocked) {
+        this.trophyLightConeMat.uniforms.uOpacity.value = 0.30;
+        this.trophyLightConeMat.uniforms.uColorBot.value.setHex(0x00e5ff);
+      } else {
+        this.trophyLightConeMat.uniforms.uOpacity.value = 0.20;
+        this.trophyLightConeMat.uniforms.uColorBot.value.setHex(0x00e5ff);
+      }
+    }
+  }
+
+  /**
    * Unlocks or hides the glowing 3D Stage 1 Victory Trophy on TROPHY_STAND.
    */
   setStage1TrophyUnlocked(unlocked) {
-    this.stage1TrophyUnlocked = Boolean(unlocked);
-    if (this.stage1Trophy) {
-      this.stage1Trophy.group.visible = this.stage1TrophyUnlocked;
-    }
-    if (this.trophyLightConeMat) {
-      this.trophyLightConeMat.uniforms.uOpacity.value = this.stage1TrophyUnlocked ? 0.30 : 0.20;
-    }
+    this.setTrophyProgress({
+      stage1Cleared: unlocked,
+      stage2Cleared: this.stage2TrophyUnlocked,
+    });
   }
 
   /**
@@ -605,12 +640,30 @@ export class HangarScene {
     // Animate unlocked 3D Stage 1 Victory Trophy on TROPHY_STAND
     if (this.stage1Trophy && this.stage1Trophy.group.visible) {
       const t = this.stage1Trophy;
-      t.coreGroup.position.y = 0.78 + Math.sin(elapsed * 2.2) * 0.08;
-      t.coreGroup.rotation.y = elapsed * 0.95;
-      t.ringOuter.rotation.x = Math.PI * 0.35 + Math.sin(elapsed * 1.1) * 0.22;
-      t.ringOuter.rotation.z = elapsed * 0.75;
-      t.ringInner.rotation.y = -elapsed * 1.35;
-      t.light.intensity = 4.2 + Math.sin(elapsed * 3.4) * 0.8;
+      if (t.stage1Crest && t.stage1Crest.visible) {
+        t.coreGroup.position.y = 0.78 + Math.sin(elapsed * 2.2) * 0.08;
+        t.coreGroup.rotation.y = elapsed * 0.95;
+        t.ringOuter.rotation.x = Math.PI * 0.35 + Math.sin(elapsed * 1.1) * 0.22;
+        t.ringOuter.rotation.z = elapsed * 0.75;
+        t.ringInner.rotation.y = -elapsed * 1.35;
+        t.light.intensity = 4.2 + Math.sin(elapsed * 3.4) * 0.8;
+      } else {
+        t.light.intensity = 0;
+      }
+    }
+
+    // Animate Stage 2 Violet-Orange Asteroid Core Crystal Trophy Accent
+    if (this.stage2TrophyAccent && this.stage2TrophyAccent.group.visible) {
+      const t2 = this.stage2TrophyAccent;
+      const baseY = this.stage1TrophyUnlocked ? 1.46 : 0.84;
+      t2.crystalGroup.position.y = baseY + Math.sin(elapsed * 2.6 + 1.0) * 0.06;
+      t2.crystalGroup.rotation.y = -elapsed * 1.15;
+      t2.haloRing.rotation.x = Math.PI * 0.38 - Math.sin(elapsed * 0.9) * 0.18;
+      t2.haloRing.rotation.z = -elapsed * 0.65;
+      t2.orangeArc.rotation.y = elapsed * 1.45;
+      t2.orangeArc.rotation.x = Math.PI * 0.5 + Math.cos(elapsed * 1.2) * 0.22;
+      t2.shardOrbit.rotation.y = elapsed * 0.85;
+      t2.light.intensity = 3.5 + Math.sin(elapsed * 4.0) * 0.75;
     }
 
     // Animate Ship_Velocity Upgrade Pulse flash & rising energy ring
@@ -1177,6 +1230,10 @@ export class HangarScene {
     group.add(trimRing);
 
     // 2. Floating Rotating Golden-Cyan Victory Core (Void Harbinger Vanquisher Crest)
+    const stage1Crest = new THREE.Group();
+    stage1Crest.name = 'Stage1_Crest_Group';
+    stage1Crest.visible = this.stage1TrophyUnlocked;
+
     const coreGroup = new THREE.Group();
     coreGroup.position.y = 0.78;
 
@@ -1221,14 +1278,109 @@ export class HangarScene {
     ringInner.rotation.x = Math.PI * 0.5;
     coreGroup.add(ringInner);
 
-    group.add(coreGroup);
+    stage1Crest.add(coreGroup);
 
     const light = new THREE.PointLight(0xffcb55, 4.5, 6.5, 1.8);
     light.position.set(0, 0.9, 0);
-    group.add(light);
+    stage1Crest.add(light);
+
+    group.add(stage1Crest);
 
     this.group.add(group);
-    this.stage1Trophy = { group, coreGroup, ringOuter, ringInner, light };
+    this.stage1Trophy = { group, stage1Crest, coreGroup, ringOuter, ringInner, light };
+  }
+
+  /**
+   * 3D Stage 2 Trophy Upgrade on TROPHY_STAND — Violet-Orange Asteroid Core Crystal
+   * & Dual Halo Rings unlocked when Boss_AsteroidCore is defeated (stage2Cleared === true).
+   */
+  _buildStage2TrophyAccent() {
+    if (!this.stage1Trophy) return;
+
+    const group = new THREE.Group();
+    group.name = 'Stage2_AsteroidCore_Trophy_Accent';
+    group.visible = this.stage2TrophyUnlocked;
+
+    // Elevated Neon Violet Core Crystal + Industrial Orange Wireframe Cage
+    const crystalGroup = new THREE.Group();
+    crystalGroup.position.y = this.stage1TrophyUnlocked ? 1.46 : 0.84;
+
+    const violetMat = new THREE.MeshStandardMaterial({
+      color: 0xc84bff,
+      emissive: 0xa626ff,
+      emissiveIntensity: 0.95,
+      metalness: 0.65,
+      roughness: 0.16,
+    });
+    const orangeWireMat = new THREE.MeshBasicMaterial({
+      color: 0xff7a1a,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    const coreCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), violetMat);
+    coreCrystal.scale.set(0.95, 1.38, 0.95);
+    crystalGroup.add(coreCrystal);
+
+    const cage = new THREE.Mesh(new THREE.OctahedronGeometry(0.37, 0), orangeWireMat);
+    cage.scale.set(0.98, 1.42, 0.98);
+    crystalGroup.add(cage);
+
+    group.add(crystalGroup);
+
+    // Outer tilted Violet-Orange Halo Ring around the display pedestal
+    const haloRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.76, 0.028, 10, 36),
+      new THREE.MeshBasicMaterial({
+        color: 0xc84bff,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    haloRing.position.y = 0.86;
+    group.add(haloRing);
+
+    const orangeArc = new THREE.Mesh(
+      new THREE.TorusGeometry(0.68, 0.022, 8, 28, Math.PI * 1.45),
+      new THREE.MeshBasicMaterial({
+        color: 0xff6a00,
+        transparent: true,
+        opacity: 0.88,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    orangeArc.position.y = 0.86;
+    group.add(orangeArc);
+
+    // Flanking mini basalt ore shards orbiting slowly
+    const shardOrbit = new THREE.Group();
+    shardOrbit.position.y = 0.86;
+    const basaltMat = new THREE.MeshStandardMaterial({
+      color: 0x4b423c,
+      roughness: 0.88,
+      metalness: 0.14,
+      flatShading: true,
+    });
+    for (const side of [-1, 1]) {
+      const shard = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11, 0), basaltMat);
+      shard.position.set(side * 0.72, side * 0.14, 0);
+      shard.scale.set(1.2, 0.85, 0.9);
+      shardOrbit.add(shard);
+    }
+    group.add(shardOrbit);
+
+    const light = new THREE.PointLight(0xc84bff, 3.6, 6.2, 1.8);
+    light.position.set(0, 1.45, 0);
+    group.add(light);
+
+    this.stage1Trophy.group.add(group);
+    this.stage2TrophyAccent = { group, crystalGroup, haloRing, orangeArc, shardOrbit, light };
   }
 
   _buildUpgradePulseRing() {

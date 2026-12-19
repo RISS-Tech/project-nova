@@ -15,6 +15,33 @@ export const SCREENS = Object.freeze({
   STAGE_CLEAR: 'STAGE_CLEAR',
 });
 
+export const STAGES = Object.freeze({
+  1: {
+    id: 1,
+    hudLabel: 'STAGE 1 // ORBIT',
+    shortName: 'ORBIT',
+    clearEyebrow: 'MISSION ACCOMPLISHED // STAGE 1 CLEARED',
+    clearTitle: 'VOID HARBINGER DESTROYED',
+    bonusLabel: 'BOSS BONUS',
+    bonusScore: 2500,
+    clearCreditsBonus: 200,
+    bossWarningTitle: '⚠ WARNING // VOID HARBINGER DETECTED ⚠',
+    bossWarningSub: 'CAPITAL-CLASS DREADNOUGHT ENTERING SECTOR • PREPARE FOR ENGAGEMENT',
+  },
+  2: {
+    id: 2,
+    hudLabel: 'STAGE 2 // ASTEROID BELT',
+    shortName: 'ASTEROID BELT',
+    clearEyebrow: 'MISSION ACCOMPLISHED // STAGE 2 CLEARED',
+    clearTitle: 'ASTEROID CORE DESTROYED',
+    bonusLabel: 'DREADNOUGHT BONUS',
+    bonusScore: 4000,
+    clearCreditsBonus: 400,
+    bossWarningTitle: '⚠ WARNING // DREADNOUGHT APPROACHING ⚠',
+    bossWarningSub: 'ASTEROID CORE FORTRESS DETECTED • PREPARE FOR ENGAGEMENT',
+  },
+});
+
 export const SHIP_CLASSES = Object.freeze({
   VELOCITY: {
     id: 'VELOCITY',
@@ -141,6 +168,8 @@ function loadSavedProgression() {
     credits: 0,
     highScore: 0,
     stage1Cleared: false,
+    stage2Cleared: false,
+    stage2Unlocked: false,
     upgrades: { hull: 1, weapon: 1, thruster: 1 },
   };
   try {
@@ -152,10 +181,14 @@ function loadSavedProgression() {
       if (!Number.isFinite(n)) return 1;
       return Math.max(1, Math.min(UPGRADE_CONFIG.maxLevel, n));
     };
+    const stage1Cleared = Boolean(parsed.stage1Cleared);
+    const stage2Cleared = Boolean(parsed.stage2Cleared);
     return {
       credits: Math.max(0, Math.floor(Number(parsed.credits) || 0)),
       highScore: Math.max(0, Math.floor(Number(parsed.highScore) || 0)),
-      stage1Cleared: Boolean(parsed.stage1Cleared),
+      stage1Cleared,
+      stage2Cleared,
+      stage2Unlocked: Boolean(parsed.stage2Unlocked || stage1Cleared || stage2Cleared),
       upgrades: {
         hull: clampLv(parsed.upgrades?.hull),
         weapon: clampLv(parsed.upgrades?.weapon),
@@ -199,11 +232,15 @@ export class GameState {
     this.musicVolume = loadSavedVolume(MUSIC_VOL_STORAGE_KEY, 0.7);
     this.fxVolume = loadSavedVolume(FX_VOL_STORAGE_KEY, 0.8);
 
-    // Persistent Hangar Progression (Credits, High Score, Stage 1 Trophy, Ship Upgrades)
+    // Persistent Hangar Progression (Credits, High Score, Stage 1 & 2 Trophies, Stage 2 Unlock, Ship Upgrades)
     const prog = loadSavedProgression();
     this.credits = prog.credits;
     this.highScore = prog.highScore;
     this.stage1Cleared = prog.stage1Cleared;
+    this.stage2Cleared = prog.stage2Cleared;
+    this.stage2Unlocked = prog.stage2Unlocked;
+    this.selectedStage = 1;
+    this.currentStage = 1;
     this.upgrades = prog.upgrades;
     this.lastRunRewards = {
       creditsEarned: 0,
@@ -222,6 +259,8 @@ export class GameState {
     this.waveNumber = 1;
     this.autoFire = false;
     this.bossWarning = false;
+    this.bossWarningTitle = STAGES[1].bossWarningTitle;
+    this.bossWarningSub = STAGES[1].bossWarningSub;
     this.bossActive = false;
     this.bossName = 'VOID HARBINGER';
     this.bossHp = 0;
@@ -300,12 +339,17 @@ export class GameState {
     this.emit('launchConfirmed', { shipId: this.selectedShip, meta });
   }
 
-  enterGameplay() {
+  enterGameplay({ stage = null, preserveScore = false } = {}) {
+    if (stage !== null) {
+      this.currentStage = stage === 2 ? 2 : 1;
+    }
     const stats = this.getEffectiveStats();
     this.hullMaxHp = stats.maxHp;
     this.hullHp = stats.maxHp;
-    this.score = 0;
-    this.enemiesDestroyed = 0;
+    if (!preserveScore) {
+      this.score = 0;
+      this.enemiesDestroyed = 0;
+    }
     this.waveNumber = 1;
     this.bossWarning = false;
     this.bossActive = false;
@@ -330,6 +374,28 @@ export class GameState {
     this._emitGameplayStats();
     this._emitBossChange();
     this._emitBuffsChange();
+  }
+
+  selectStage(stageNumber = 1) {
+    const target = Number(stageNumber) === 2 ? 2 : 1;
+    if (target === 2 && !(this.stage1Cleared || this.stage2Unlocked)) {
+      return { ok: false, reason: 'LOCKED' };
+    }
+    this.selectedStage = target;
+    this.emit('stageSelected', { selectedStage: target });
+    return { ok: true, selectedStage: target };
+  }
+
+  startStage(stageNumber = 1, { preserveScore = false } = {}) {
+    const target = Number(stageNumber) === 2 ? 2 : 1;
+    this.currentStage = target;
+    this.enterGameplay({ stage: target, preserveScore });
+    return target;
+  }
+
+  nextStage() {
+    const next = Math.min(2, (this.currentStage || 1) + 1);
+    return this.startStage(next, { preserveScore: true });
   }
 
   returnToHangar() {
@@ -368,8 +434,11 @@ export class GameState {
     this._emitGameplayStats();
   }
 
-  setBossWarning(active) {
+  setBossWarning(active, { title = null, sub = null } = {}) {
     this.bossWarning = Boolean(active);
+    const stageMeta = STAGES[this.currentStage] || STAGES[1];
+    this.bossWarningTitle = title || stageMeta.bossWarningTitle;
+    this.bossWarningSub = sub || stageMeta.bossWarningSub;
     this._emitBossChange();
   }
 
@@ -382,10 +451,15 @@ export class GameState {
     this._emitBossChange();
   }
 
-  triggerStageClear(bonusScore = 2500) {
+  triggerStageClear(bonusScore = null) {
     if (this.screen !== SCREENS.GAMEPLAY) return;
-    this.score = Math.max(0, this.score + Math.floor(bonusScore));
-    this.enemiesDestroyed += 1;
+    const stageMeta = STAGES[this.currentStage] || STAGES[1];
+    const resolvedBonus =
+      typeof bonusScore === 'number' ? bonusScore : stageMeta.bonusScore;
+    this.score = Math.max(0, this.score + Math.floor(resolvedBonus));
+    if (this.currentStage === 1 || this.currentStage === 2) {
+      this.enemiesDestroyed += 1;
+    }
     this.bossWarning = false;
     this.bossActive = false;
     this.bossHp = 0;
@@ -394,10 +468,11 @@ export class GameState {
     this._emitBossChange();
     this.setScreen(SCREENS.STAGE_CLEAR);
     this.emit('stageClear', {
+      currentStage: this.currentStage,
       score: this.score,
       enemiesDestroyed: this.enemiesDestroyed,
       waveNumber: this.waveNumber,
-      bonusScore,
+      bonusScore: resolvedBonus,
       rewards,
     });
   }
@@ -405,6 +480,8 @@ export class GameState {
   _emitBossChange() {
     this.emit('bossChange', {
       warning: this.bossWarning,
+      warningTitle: this.bossWarningTitle,
+      warningSub: this.bossWarningSub,
       active: this.bossActive,
       name: this.bossName,
       hp: this.bossHp,
@@ -500,7 +577,8 @@ export class GameState {
   awardRunRewards(score, isStageClear = false) {
     const cleanScore = Math.max(0, Math.floor(score || 0));
     const baseCredits = Math.floor(cleanScore / 10);
-    const clearBonus = isStageClear ? 200 : 0;
+    const stageMeta = STAGES[this.currentStage] || STAGES[1];
+    const clearBonus = isStageClear ? (stageMeta.clearCreditsBonus ?? 200) : 0;
     const creditsEarned = baseCredits + clearBonus;
     const isNewHighScore = cleanScore > this.highScore && cleanScore > 0;
 
@@ -508,8 +586,13 @@ export class GameState {
     if (cleanScore > this.highScore) {
       this.highScore = cleanScore;
     }
-    if (isStageClear) {
+    if (isStageClear && this.currentStage === 1) {
       this.stage1Cleared = true;
+      this.stage2Unlocked = true;
+    }
+    if (isStageClear && this.currentStage === 2) {
+      this.stage2Cleared = true;
+      this.stage2Unlocked = true;
     }
 
     this.lastRunRewards = {
@@ -534,6 +617,8 @@ export class GameState {
           credits: this.credits,
           highScore: this.highScore,
           stage1Cleared: this.stage1Cleared,
+          stage2Cleared: this.stage2Cleared,
+          stage2Unlocked: this.stage2Unlocked,
           upgrades: this.upgrades,
         })
       );
@@ -547,6 +632,8 @@ export class GameState {
       credits: this.credits,
       highScore: this.highScore,
       stage1Cleared: this.stage1Cleared,
+      stage2Cleared: this.stage2Cleared,
+      stage2Unlocked: this.stage2Unlocked,
       upgrades: { ...this.upgrades },
       effectiveStats: this.getEffectiveStats(),
     });
@@ -586,6 +673,7 @@ export class GameState {
 
   _emitGameplayStats() {
     this.emit('gameplayStatsChange', {
+      currentStage: this.currentStage,
       hullHp: this.hullHp,
       hullMaxHp: this.hullMaxHp,
       score: this.score,
@@ -644,6 +732,8 @@ export class GameState {
 
   resetToTitle() {
     this.selectedShip = null;
+    this.selectedStage = 1;
+    this.currentStage = 1;
     this.assemblyProgress = 0;
     this.launchConfirmed = false;
     this.bossWarning = false;

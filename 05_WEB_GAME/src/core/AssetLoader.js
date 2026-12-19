@@ -75,18 +75,37 @@ export const ASSET_URLS = Object.freeze({
   ENEMY_STRIKER_GUNSHIP: '/assets/models/enemies/StrikerGunship.glb',
   ENEMY_MOUNTED_TURRET: '/assets/models/enemies/MountedTurret.glb',
   BOSS_VOID_HARBINGER: '/assets/models/enemies/Boss_VoidHarbinger.glb',
+  BOSS_ASTEROID_CORE: '/assets/models/enemies/Boss_AsteroidCore.glb',
 });
 
-export const BOSS_SPEC = Object.freeze({
-  name: 'VOID HARBINGER',
-  url: ASSET_URLS.BOSS_VOID_HARBINGER,
-  scale: 0.44,
-  maxHp: 2800,
-  score: 2500,
-  hitRadiusX: 4.6,
-  hitRadiusY: 2.9,
-  contactDamage: 28,
+export const BOSS_SPECS = Object.freeze({
+  void_harbinger: Object.freeze({
+    id: 'void_harbinger',
+    name: 'VOID HARBINGER',
+    url: ASSET_URLS.BOSS_VOID_HARBINGER,
+    scale: 0.44,
+    maxHp: 2800,
+    score: 2500,
+    clearCreditsBonus: 200,
+    hitRadiusX: 4.6,
+    hitRadiusY: 2.9,
+    contactDamage: 28,
+  }),
+  asteroid_core: Object.freeze({
+    id: 'asteroid_core',
+    name: 'ASTEROID CORE // DREADNOUGHT',
+    url: ASSET_URLS.BOSS_ASTEROID_CORE,
+    scale: 0.43,
+    maxHp: 4200,
+    score: 4000,
+    clearCreditsBonus: 400,
+    hitRadiusX: 5.2,
+    hitRadiusY: 3.4,
+    contactDamage: 32,
+  }),
 });
+
+export const BOSS_SPEC = BOSS_SPECS.void_harbinger;
 
 export const ENEMY_SPECS = Object.freeze({
   SCOUT_DRONE: {
@@ -148,6 +167,7 @@ export class AssetLoader {
       this.loadGLB(ASSET_URLS.ENEMY_STRIKER_GUNSHIP),
       this.loadGLB(ASSET_URLS.ENEMY_MOUNTED_TURRET),
       this.loadGLB(ASSET_URLS.BOSS_VOID_HARBINGER),
+      this.loadGLB(ASSET_URLS.BOSS_ASTEROID_CORE),
     ]);
   }
 
@@ -715,23 +735,40 @@ export class AssetLoader {
   }
 
   /**
-   * Instantiates Boss_VoidHarbinger.glb facing Left (-X) toward the player at imposing scale,
-   * with independently cloned PBR materials (supporting Hit Flash & Phase 2 Enraged glow),
-   * triple rear thruster cones, and extracted Muzzle_Main / Railgun / Side / FX_Core nodes.
+   * Instantiates a boss 3D model ('void_harbinger' | 'asteroid_core') facing Left (-X),
+   * with independently cloned PBR materials (supporting Hit Flash on Core_Glow / Hull_Main
+   * & Phase 2 overdrive glow), triple rear thruster cones, and all 9 standard Empties.
    */
-  createBossModel() {
-    const gltf = this.cache.get(ASSET_URLS.BOSS_VOID_HARBINGER);
+  createBossModel(bossId = 'void_harbinger') {
+    const key =
+      String(bossId || 'void_harbinger').toLowerCase() === 'asteroid_core'
+        ? 'asteroid_core'
+        : 'void_harbinger';
+    const isAsteroidCore = key === 'asteroid_core';
+    const spec = BOSS_SPECS[key];
+    const gltf = this.cache.get(spec.url);
     if (!gltf) {
-      throw new Error('Boss_VoidHarbinger.glb must be preloaded before instantiation.');
+      throw new Error(`${spec.url} must be preloaded before instantiation.`);
     }
 
     const root = new THREE.Group();
-    root.name = 'Boss_VoidHarbinger_Root';
+    root.name = isAsteroidCore ? 'Boss_AsteroidCore_Root' : 'Boss_VoidHarbinger_Root';
 
     const modelClone = gltf.scene.clone(true);
     const clonedMaterials = [];
     const coreMaterials = [];
     const thrusters = [];
+    const attachments = {
+      fxCore: null,
+      muzzleMain: null,
+      muzzleRailgunL: null,
+      muzzleRailgunR: null,
+      muzzleSideL: null,
+      muzzleSideR: null,
+      thrusterMain: null,
+      thrusterLeft: null,
+      thrusterRight: null,
+    };
     const muzzles = {
       main: null,
       railgunL: null,
@@ -742,29 +779,51 @@ export class AssetLoader {
     };
 
     modelClone.traverse((child) => {
-      if (child.name === 'Muzzle_Main') muzzles.main = child;
-      else if (child.name === 'Muzzle_Railgun_L') muzzles.railgunL = child;
-      else if (child.name === 'Muzzle_Railgun_R') muzzles.railgunR = child;
-      else if (child.name === 'Muzzle_Side_L') muzzles.sideL = child;
-      else if (child.name === 'Muzzle_Side_R') muzzles.sideR = child;
-      else if (child.name === 'FX_Core') muzzles.core = child;
-      else if (child.name && child.name.startsWith('FX_Thruster_')) thrusters.push(child);
+      if (child.name === 'Muzzle_Main') {
+        muzzles.main = child;
+        attachments.muzzleMain = child;
+      } else if (child.name === 'Muzzle_Railgun_L') {
+        muzzles.railgunL = child;
+        attachments.muzzleRailgunL = child;
+      } else if (child.name === 'Muzzle_Railgun_R') {
+        muzzles.railgunR = child;
+        attachments.muzzleRailgunR = child;
+      } else if (child.name === 'Muzzle_Side_L') {
+        muzzles.sideL = child;
+        attachments.muzzleSideL = child;
+      } else if (child.name === 'Muzzle_Side_R') {
+        muzzles.sideR = child;
+        attachments.muzzleSideR = child;
+      } else if (child.name === 'FX_Core') {
+        muzzles.core = child;
+        attachments.fxCore = child;
+      } else if (child.name && child.name.startsWith('FX_Thruster_')) {
+        thrusters.push(child);
+        if (child.name === 'FX_Thruster_Main') attachments.thrusterMain = child;
+        else if (child.name === 'FX_Thruster_L') attachments.thrusterLeft = child;
+        else if (child.name === 'FX_Thruster_R') attachments.thrusterRight = child;
+      }
 
       if (!child.isMesh) return;
       child.castShadow = false;
       child.receiveShadow = true;
 
       const isCoreMesh = child.name === 'Core_Glow';
+      const isHullMesh = child.name === 'Hull_Main';
 
       const tuneBossMat = (mat) => {
         const m = mat.clone();
         m.side = THREE.DoubleSide;
         if (m.emissive && m.emissive.getHex() !== 0x000000) {
-          m.emissiveIntensity = Math.min(Math.max(m.emissiveIntensity ?? 1.0, 1.0), 1.65);
+          m.emissiveIntensity = isAsteroidCore
+            ? Math.min(Math.max(m.emissiveIntensity ?? 1.0, 1.0), 1.75)
+            : Math.min(Math.max(m.emissiveIntensity ?? 1.0, 1.0), 1.65);
         }
         m.envMapIntensity = 1.15;
         m.userData.baseEmissiveHex = m.emissive ? m.emissive.getHex() : 0x000000;
         m.userData.baseEmissiveIntensity = m.emissiveIntensity ?? 0;
+        m.userData.isCoreMesh = isCoreMesh;
+        m.userData.isHullMesh = isHullMesh;
         m.userData.isCoreOrEmissive = isCoreMesh || (m.emissive && m.emissive.getHex() !== 0x000000);
         clonedMaterials.push(m);
         if (m.userData.isCoreOrEmissive) coreMaterials.push(m);
@@ -778,21 +837,29 @@ export class AssetLoader {
       }
     });
 
-    // Attach imposing crimson-orange dreadnought thruster exhaust cones pointing +X
+    // Attach imposing dreadnought thruster exhaust cones pointing +X
     const thrusterMeshes = [];
     if (thrusters.length > 0) {
-      const mainJetGeo = new THREE.ConeGeometry(1.15, 5.4, 14, 1, true);
-      mainJetGeo.rotateZ(-Math.PI / 2);
-      mainJetGeo.translate(2.7, 0, 0);
+      const mainRadius = isAsteroidCore ? 1.35 : 1.15;
+      const mainLen = isAsteroidCore ? 5.8 : 5.4;
+      const sideRadius = isAsteroidCore ? 0.95 : 0.75;
+      const sideLen = isAsteroidCore ? 4.2 : 3.8;
 
-      const sideJetGeo = new THREE.ConeGeometry(0.75, 3.8, 12, 1, true);
+      const mainJetGeo = new THREE.ConeGeometry(mainRadius, mainLen, 14, 1, true);
+      mainJetGeo.rotateZ(-Math.PI / 2);
+      mainJetGeo.translate(mainLen * 0.5, 0, 0);
+
+      const sideJetGeo = new THREE.ConeGeometry(sideRadius, sideLen, 12, 1, true);
       sideJetGeo.rotateZ(-Math.PI / 2);
-      sideJetGeo.translate(1.9, 0, 0);
+      sideJetGeo.translate(sideLen * 0.5, 0, 0);
 
       for (const th of thrusters) {
         const isMain = th.name === 'FX_Thruster_Main';
+        const jetColor = isAsteroidCore
+          ? isMain ? 0xff4d00 : 0xff8a1a
+          : isMain ? 0xff5a1f : 0xff8c24;
         const jetMat = new THREE.MeshBasicMaterial({
-          color: isMain ? 0xff5a1f : 0xff8c24,
+          color: jetColor,
           transparent: true,
           opacity: 0.72,
           blending: THREE.AdditiveBlending,
@@ -805,12 +872,15 @@ export class AssetLoader {
       }
     }
 
-    modelClone.scale.setScalar(BOSS_SPEC.scale);
+    modelClone.scale.setScalar(spec.scale);
     root.add(modelClone);
 
+    root.userData.bossId = key;
+    root.userData.spec = spec;
     root.userData.materials = clonedMaterials;
     root.userData.coreMaterials = coreMaterials;
     root.userData.muzzles = muzzles;
+    root.userData.attachments = attachments;
     root.userData.thrusterMeshes = thrusterMeshes;
     root.userData.modelClone = modelClone;
 

@@ -8,7 +8,7 @@
  *   bottom-center 28-segment Nano-Assembly LED bar, and bottom-right gold-cyan CONFIRM & LAUNCH.
  */
 
-import { SCREENS, SHIP_CLASSES, UPGRADE_CONFIG } from '../core/GameState.js';
+import { SCREENS, SHIP_CLASSES, STAGES, UPGRADE_CONFIG } from '../core/GameState.js';
 
 const SEGMENT_COUNT = 28;
 
@@ -50,6 +50,7 @@ export class UIManager {
     this._subscribeState();
     this._syncAudioUI();
     this._syncProgressionUI();
+    this._syncStageSelectorUI();
     this._syncUI();
   }
 
@@ -394,10 +395,23 @@ export class UIManager {
             </div>
           </div>
 
-          <!-- Bottom-Right: Gold-Cyan Chamfered CONFIRM & LAUNCH -->
-          <button class="btn-confirm-launch" id="btn-launch" type="button" disabled>
-            CONFIRM &amp; LAUNCH &bull; ยืนยันยาน
-          </button>
+          <!-- Bottom-Right: Compact Stage Selector + Gold-Cyan Chamfered CONFIRM & LAUNCH -->
+          <div class="launch-dock-right">
+            <div class="stage-selector-bar" id="stage-selector-bar" role="group" aria-label="Select Stage">
+              <button class="stage-pill-btn active" id="btn-stage-1" data-stage="1" type="button">
+                <span class="stage-pill-code">STG 1</span>
+                <span class="stage-pill-name">ORBIT</span>
+              </button>
+              <button class="stage-pill-btn locked" id="btn-stage-2" data-stage="2" type="button">
+                <span class="stage-pill-lock" id="stage-2-lock">&#128274;</span>
+                <span class="stage-pill-code">STG 2</span>
+                <span class="stage-pill-name">ASTEROID</span>
+              </button>
+            </div>
+            <button class="btn-confirm-launch" id="btn-launch" type="button" disabled>
+              CONFIRM &amp; LAUNCH &bull; ยืนยันยาน
+            </button>
+          </div>
         </footer>
 
         <div class="launch-toast" id="launch-toast">
@@ -490,8 +504,8 @@ export class UIManager {
         <!-- Translucent Sci-Fi Boss Warning Alert Banner (never blocks ship visibility) -->
         <div class="boss-warning-banner" id="boss-warning-banner">
           <div class="boss-warning-stripe"></div>
-          <div class="boss-warning-title">&#9888; WARNING // VOID HARBINGER DETECTED &#9888;</div>
-          <div class="boss-warning-sub">CAPITAL-CLASS DREADNOUGHT ENTERING SECTOR &bull; PREPARE FOR ENGAGEMENT</div>
+          <div class="boss-warning-title" id="boss-warning-title">&#9888; WARNING // VOID HARBINGER DETECTED &#9888;</div>
+          <div class="boss-warning-sub" id="boss-warning-sub">CAPITAL-CLASS DREADNOUGHT ENTERING SECTOR &bull; PREPARE FOR ENGAGEMENT</div>
           <div class="boss-warning-stripe"></div>
         </div>
 
@@ -560,12 +574,12 @@ export class UIManager {
       </section>
 
       <!-- =================================================================
-           6. STAGE 1 CLEAR / VICTORY OVERLAY
+           6. STAGE CLEAR / VICTORY OVERLAY (STAGE 1 & STAGE 2)
            ================================================================= -->
       <section class="screen-layer stageclear-layer" id="layer-stage-clear">
         <div class="stageclear-card">
-          <div class="stageclear-eyebrow">MISSION ACCOMPLISHED // STAGE 1 CLEARED</div>
-          <h2 class="stageclear-title">VOID HARBINGER DESTROYED</h2>
+          <div class="stageclear-eyebrow" id="sc-eyebrow">MISSION ACCOMPLISHED // STAGE 1 CLEARED</div>
+          <h2 class="stageclear-title" id="sc-title">VOID HARBINGER DESTROYED</h2>
 
           <div class="run-rewards-ribbon">
             <span class="reward-cr-badge" id="sc-credits-earned">+200 CR EARNED</span>
@@ -582,12 +596,15 @@ export class UIManager {
               <strong class="go-stat-value" id="sc-hostiles">0</strong>
             </div>
             <div class="go-stat-box">
-              <span class="go-stat-label">BOSS BONUS</span>
-              <strong class="go-stat-value bonus">+2,500</strong>
+              <span class="go-stat-label" id="sc-bonus-label">BOSS BONUS</span>
+              <strong class="go-stat-value bonus" id="sc-bonus-val">+2,500</strong>
             </div>
           </div>
 
-          <div class="gameover-actions">
+          <div class="gameover-actions stageclear-actions has-next" id="sc-actions">
+            <button class="go-btn go-btn-next" id="btn-next-stage" type="button">
+              NEXT STAGE: ASTEROID BELT &rsaquo;
+            </button>
             <button class="go-btn go-btn-retry" id="btn-play-again" type="button">
               PLAY AGAIN
             </button>
@@ -622,6 +639,8 @@ export class UIManager {
       layerGameOver: this.container.querySelector('#layer-gameover'),
       layerStageClear: this.container.querySelector('#layer-stage-clear'),
       bossWarningBanner: this.container.querySelector('#boss-warning-banner'),
+      bossWarningTitle: this.container.querySelector('#boss-warning-title'),
+      bossWarningSub: this.container.querySelector('#boss-warning-sub'),
       bossHpHud: this.container.querySelector('#boss-hp-hud'),
       bossHpName: this.container.querySelector('#boss-hp-name'),
       bossPhaseBadge: this.container.querySelector('#boss-phase-badge'),
@@ -635,6 +654,12 @@ export class UIManager {
       buffSpreadTime: this.container.querySelector('#buff-spread-time'),
       buffSpreadFill: this.container.querySelector('#buff-spread-fill'),
       gpPickupToast: this.container.querySelector('#gp-pickup-toast'),
+      stageClearCard: this.container.querySelector('.stageclear-card'),
+      scEyebrow: this.container.querySelector('#sc-eyebrow'),
+      scTitle: this.container.querySelector('#sc-title'),
+      scBonusLabel: this.container.querySelector('#sc-bonus-label'),
+      scBonusVal: this.container.querySelector('#sc-bonus-val'),
+      scActions: this.container.querySelector('#sc-actions'),
       scFinalScore: this.container.querySelector('#sc-final-score'),
       scHostiles: this.container.querySelector('#sc-hostiles'),
       goCreditsEarned: this.container.querySelector('#go-credits-earned'),
@@ -650,8 +675,10 @@ export class UIManager {
       btnCloseUpgrades: this.container.querySelector('#btn-close-upgrades'),
       fullscreenBtns: Array.from(this.container.querySelectorAll('.btn-fullscreen-toggle')),
       upgradeBtns: Array.from(this.container.querySelectorAll('.btn-upgrade-stat')),
+      btnNextStage: this.container.querySelector('#btn-next-stage'),
       btnPlayAgain: this.container.querySelector('#btn-play-again'),
       btnClearHangar: this.container.querySelector('#btn-clear-hangar'),
+      gpStagePill: this.container.querySelector('.gp-stage-pill'),
       gpStageText: this.container.querySelector('#gp-stage-text'),
       gpHpFill: this.container.querySelector('#gp-hp-fill'),
       gpHpText: this.container.querySelector('#gp-hp-text'),
@@ -667,6 +694,9 @@ export class UIManager {
       btnGoHangar: this.container.querySelector('#btn-go-hangar'),
       btnStart: this.container.querySelector('#btn-start'),
       btnBack: this.container.querySelector('#btn-back'),
+      btnStage1: this.container.querySelector('#btn-stage-1'),
+      btnStage2: this.container.querySelector('#btn-stage-2'),
+      stage2Lock: this.container.querySelector('#stage-2-lock'),
       btnLaunch: this.container.querySelector('#btn-launch'),
       btnTitleSettings: this.container.querySelector('#btn-title-settings'),
       btnHangarSettings: this.container.querySelector('#btn-hangar-settings'),
@@ -735,6 +765,7 @@ export class UIManager {
       '.btn-back',
       '.icon-square-btn',
       '.ship-card',
+      '.stage-pill-btn',
       '.btn-confirm-launch',
       '.btn-upgrade-stat',
       '.gp-action-btn',
@@ -760,6 +791,16 @@ export class UIManager {
       this.gameState.confirmLaunch();
     });
 
+    for (const stBtn of [this.els.btnStage1, this.els.btnStage2]) {
+      if (!stBtn) continue;
+      stBtn.addEventListener('click', () => {
+        const targetStage = Number(stBtn.dataset.stage) === 2 ? 2 : 1;
+        if (this.callbacks.onSelectStage) {
+          this.callbacks.onSelectStage(targetStage);
+        }
+      });
+    }
+
     this.els.btnAutoFire.addEventListener('click', () => {
       if (this.audio) this.audio.playClick();
       if (this.callbacks.onToggleAutoFire) this.callbacks.onToggleAutoFire();
@@ -779,6 +820,13 @@ export class UIManager {
       if (this.audio) this.audio.playClick();
       if (this.callbacks.onReturnToHangar) this.callbacks.onReturnToHangar();
     });
+
+    if (this.els.btnNextStage) {
+      this.els.btnNextStage.addEventListener('click', () => {
+        if (this.audio) this.audio.playClick();
+        if (this.callbacks.onNextStage) this.callbacks.onNextStage();
+      });
+    }
 
     this.els.btnPlayAgain.addEventListener('click', () => {
       if (this.audio) this.audio.playClick();
@@ -1047,6 +1095,7 @@ export class UIManager {
     this.gameState.on('bossChange', () => this._syncBossHUD());
     this.gameState.on('buffsChange', () => this._syncBuffsHUD());
     this.gameState.on('progressionChange', () => this._syncProgressionUI());
+    this.gameState.on('stageSelected', () => this._syncStageSelectorUI());
     this.gameState.on('pickupToast', ({ type, text }) => this._showPickupToast(type, text));
     this.gameState.on('resetToTitle', () => {
       this._hideLaunchToast();
@@ -1123,6 +1172,7 @@ export class UIManager {
     }
 
     this._syncProgressionUI();
+    this._syncStageSelectorUI();
 
     if (!selectedShip) {
       // Standby in Hangar
@@ -1246,12 +1296,17 @@ export class UIManager {
   }
 
   _syncGameplayHUD() {
-    const { hullHp, hullMaxHp, score, waveNumber, autoFire } = this.gameState;
+    const { hullHp, hullMaxHp, score, waveNumber, autoFire, currentStage } = this.gameState;
     const pct = Math.max(0, Math.min(100, Math.round((hullHp / Math.max(1, hullMaxHp)) * 100)));
+    const stageNum = currentStage === 2 ? 2 : 1;
+    const stageMeta = STAGES[stageNum] || STAGES[1];
 
+    if (this.els.gpStagePill) {
+      this.els.gpStagePill.classList.toggle('stage-2', stageNum === 2);
+    }
     if (this.els.gpStageText) {
       const waveStr = String(Math.max(1, waveNumber)).padStart(2, '0');
-      this.els.gpStageText.textContent = `STAGE 1 // ORBITAL PERIMETER • WAVE ${waveStr}`;
+      this.els.gpStageText.textContent = `${stageMeta.hudLabel} • WAVE ${waveStr}`;
     }
     if (this.els.gpHpFill) {
       this.els.gpHpFill.style.width = `${pct}%`;
@@ -1290,26 +1345,59 @@ export class UIManager {
     if (this.els.goNewHighScore) {
       this.els.goNewHighScore.classList.toggle('visible', Boolean(lastRunRewards?.isNewHighScore));
     }
+    if (this.els.btnRetryStage1) {
+      const stageNum = this.gameState.currentStage === 2 ? 2 : 1;
+      this.els.btnRetryStage1.textContent = `RETRY STAGE ${stageNum}`;
+    }
   }
 
   _syncBossHUD() {
-    const { bossWarning, bossActive, bossName, bossHp, bossMaxHp, bossPhase, screen } = this.gameState;
+    const {
+      bossWarning,
+      bossWarningTitle,
+      bossWarningSub,
+      bossActive,
+      bossName,
+      bossHp,
+      bossMaxHp,
+      bossPhase,
+      currentStage,
+      screen,
+    } = this.gameState;
     const inStage = screen === SCREENS.GAMEPLAY;
+    const isStage2 = currentStage === 2;
 
     if (this.els.bossWarningBanner) {
       this.els.bossWarningBanner.classList.toggle('visible', inStage && bossWarning);
+      this.els.bossWarningBanner.classList.toggle('stage2-boss', isStage2);
+    }
+    if (this.els.bossWarningTitle) {
+      const stageMeta = STAGES[isStage2 ? 2 : 1];
+      this.els.bossWarningTitle.textContent = bossWarningTitle || stageMeta.bossWarningTitle;
+    }
+    if (this.els.bossWarningSub) {
+      const stageMeta = STAGES[isStage2 ? 2 : 1];
+      this.els.bossWarningSub.textContent = bossWarningSub || stageMeta.bossWarningSub;
     }
 
     if (this.els.bossHpHud) {
       this.els.bossHpHud.classList.toggle('visible', inStage && bossActive);
+      this.els.bossHpHud.classList.toggle('stage2-boss', isStage2);
       this.els.bossHpHud.classList.toggle('phase2', bossPhase >= 2);
     }
 
     if (bossActive) {
       const pct = Math.max(0, Math.min(100, Math.round((bossHp / Math.max(1, bossMaxHp)) * 100)));
-      if (this.els.bossHpName) this.els.bossHpName.textContent = bossName || 'VOID HARBINGER';
+      if (this.els.bossHpName) {
+        this.els.bossHpName.textContent = bossName || (isStage2 ? 'ASTEROID CORE // DREADNOUGHT' : 'VOID HARBINGER');
+      }
       if (this.els.bossPhaseBadge) {
-        this.els.bossPhaseBadge.textContent = bossPhase >= 2 ? 'PHASE 2 // ENRAGED' : 'PHASE 1';
+        this.els.bossPhaseBadge.textContent =
+          bossPhase >= 2
+            ? isStage2
+              ? 'PHASE 2 // CORE OVERDRIVE'
+              : 'PHASE 2 // ENRAGED'
+            : 'PHASE 1';
       }
       if (this.els.bossHpPct) this.els.bossHpPct.textContent = `${pct}%`;
       if (this.els.bossHpFill) this.els.bossHpFill.style.width = `${pct}%`;
@@ -1317,7 +1405,27 @@ export class UIManager {
   }
 
   _syncStageClearSummary() {
-    const { score, enemiesDestroyed, lastRunRewards } = this.gameState;
+    const { score, enemiesDestroyed, lastRunRewards, currentStage } = this.gameState;
+    const stageNum = currentStage === 2 ? 2 : 1;
+    const stageMeta = STAGES[stageNum] || STAGES[1];
+    const hasNext = stageNum === 1;
+
+    if (this.els.stageClearCard) {
+      this.els.stageClearCard.classList.toggle('stage2-clear', stageNum === 2);
+    }
+
+    if (this.els.scEyebrow) {
+      this.els.scEyebrow.textContent = stageMeta.clearEyebrow;
+    }
+    if (this.els.scTitle) {
+      this.els.scTitle.textContent = stageMeta.clearTitle;
+    }
+    if (this.els.scBonusLabel) {
+      this.els.scBonusLabel.textContent = stageMeta.bonusLabel;
+    }
+    if (this.els.scBonusVal) {
+      this.els.scBonusVal.textContent = `+${stageMeta.bonusScore.toLocaleString()}`;
+    }
     if (this.els.scFinalScore) {
       this.els.scFinalScore.textContent = String(Math.floor(score)).padStart(6, '0');
     }
@@ -1330,6 +1438,12 @@ export class UIManager {
     }
     if (this.els.scNewHighScore) {
       this.els.scNewHighScore.classList.toggle('visible', Boolean(lastRunRewards?.isNewHighScore));
+    }
+    if (this.els.btnNextStage) {
+      this.els.btnNextStage.style.display = hasNext ? '' : 'none';
+    }
+    if (this.els.scActions) {
+      this.els.scActions.classList.toggle('has-next', hasNext);
     }
   }
 
@@ -1393,6 +1507,42 @@ export class UIManager {
         }
       }
     }
+
+    this._syncStageSelectorUI();
+  }
+
+  _syncStageSelectorUI() {
+    const { selectedStage, stage1Cleared, stage2Cleared, stage2Unlocked } = this.gameState;
+    const stg2Unlocked = Boolean(stage1Cleared || stage2Unlocked || stage2Cleared);
+
+    if (this.els.btnStage1) {
+      this.els.btnStage1.classList.toggle('active', selectedStage !== 2);
+      this.els.btnStage1.classList.toggle('cleared', Boolean(stage1Cleared));
+    }
+    if (this.els.btnStage2) {
+      this.els.btnStage2.classList.toggle('locked', !stg2Unlocked);
+      this.els.btnStage2.classList.toggle('active', stg2Unlocked && selectedStage === 2);
+      this.els.btnStage2.classList.toggle('cleared', Boolean(stage2Cleared));
+      this.els.btnStage2.title = stg2Unlocked
+        ? 'Select Stage 2: Asteroid Belt'
+        : 'Clear Stage 1 (Void Harbinger) to unlock Stage 2';
+    }
+    if (this.els.stage2Lock) {
+      this.els.stage2Lock.style.display = stg2Unlocked ? 'none' : '';
+    }
+  }
+
+  showStageLockedHint() {
+    if (!this.els.segCaption) return;
+    this.els.segCaption.textContent = 'LOCKED • CLEAR STAGE 1 (VOID HARBINGER) TO UNLOCK STAGE 2: ASTEROID BELT';
+    if (this._stageHintTimer) clearTimeout(this._stageHintTimer);
+    this._stageHintTimer = setTimeout(() => {
+      if (this.gameState.screen === SCREENS.ASSEMBLING || this.gameState.screen === SCREENS.READY) {
+        this._updateAssemblyVisuals(this.gameState.assemblyProgress);
+      } else if (!this.gameState.selectedShip) {
+        this.els.segCaption.textContent = 'SELECT [ VELOCITY ] OR [ TITAN ] TO INITIATE NANO-ASSEMBLY';
+      }
+    }, 2400);
   }
 
   _syncBuffsHUD() {
@@ -1443,14 +1593,16 @@ export class UIManager {
   _showLaunchToast() {
     const shipId = this.gameState.selectedShip || 'VELOCITY';
     const meta = SHIP_CLASSES[shipId] || SHIP_CLASSES.VELOCITY;
+    const stageNum = this.gameState.selectedStage === 2 ? 2 : 1;
+    const stageMeta = STAGES[stageNum] || STAGES[1];
     if (this.els.launchToastTitle) {
-      this.els.launchToastTitle.textContent = `${meta.name} CONFIRMED // LAUNCH SEQUENCE ARMED`;
+      this.els.launchToastTitle.textContent = `${meta.name} CONFIRMED // LAUNCHING ${stageMeta.hudLabel}`;
     }
     if (this.els.launchToastSub) {
       this.els.launchToastSub.textContent =
         shipId === 'TITAN'
-          ? 'HEAVY CANNONS & HOMING MISSILES ONLINE — ENTERING STAGE 1'
-          : 'INTERCEPTOR SYSTEMS VERIFIED — ENTERING STAGE 1 SORTIE';
+          ? `HEAVY CANNONS & HOMING MISSILES ONLINE — ENTERING STAGE ${stageNum}`
+          : `INTERCEPTOR SYSTEMS VERIFIED — ENTERING STAGE ${stageNum}: ${stageMeta.shortName}`;
     }
     this.els.launchToast.classList.add('visible');
     if (this._toastTimer) clearTimeout(this._toastTimer);
