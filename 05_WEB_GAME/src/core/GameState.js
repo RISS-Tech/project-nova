@@ -40,7 +40,25 @@ export const STAGES = Object.freeze({
     bossWarningTitle: '⚠ WARNING // DREADNOUGHT APPROACHING ⚠',
     bossWarningSub: 'ASTEROID CORE FORTRESS DETECTED • PREPARE FOR ENGAGEMENT',
   },
+  3: {
+    id: 3,
+    hudLabel: 'STAGE 3 // NOVA CORE',
+    shortName: 'NOVA CORE',
+    clearEyebrow: 'STAGE 3 WAVE CLEAR // NOVA SOVEREIGN INCOMING SOON',
+    clearTitle: 'NOVA CORE BREACHED',
+    bonusLabel: 'WAVE CLEAR BONUS',
+    bonusScore: 3000,
+    clearCreditsBonus: 300,
+    bossWarningTitle: '⚠ WARNING // NOVA SOVEREIGN DETECTED ⚠',
+    bossWarningSub: 'SINGULARITY CITADEL CORE ACTIVE • PREPARE FOR ENGAGEMENT',
+  },
 });
+
+function clampStage(value) {
+  const n = Math.floor(Number(value));
+  if (n >= 3) return 3;
+  return n === 2 ? 2 : 1;
+}
 
 export const SHIP_CLASSES = Object.freeze({
   VELOCITY: {
@@ -191,6 +209,7 @@ function loadSavedProgression() {
     stage1Cleared: false,
     stage2Cleared: false,
     stage2Unlocked: false,
+    stage3Unlocked: false,
     upgrades: { hull: 1, weapon: 1, thruster: 1 },
   };
   try {
@@ -210,6 +229,7 @@ function loadSavedProgression() {
       stage1Cleared,
       stage2Cleared,
       stage2Unlocked: Boolean(parsed.stage2Unlocked || stage1Cleared || stage2Cleared),
+      stage3Unlocked: Boolean(parsed.stage3Unlocked || stage2Cleared),
       upgrades: {
         hull: clampLv(parsed.upgrades?.hull),
         weapon: clampLv(parsed.upgrades?.weapon),
@@ -260,6 +280,7 @@ export class GameState {
     this.stage1Cleared = prog.stage1Cleared;
     this.stage2Cleared = prog.stage2Cleared;
     this.stage2Unlocked = prog.stage2Unlocked;
+    this.stage3Unlocked = prog.stage3Unlocked;
     this.selectedStage = 1;
     this.currentStage = 1;
     this.upgrades = prog.upgrades;
@@ -370,7 +391,7 @@ export class GameState {
 
   enterGameplay({ stage = null, preserveScore = false } = {}) {
     if (stage !== null) {
-      this.currentStage = stage === 2 ? 2 : 1;
+      this.currentStage = clampStage(stage);
     }
     const stats = this.getEffectiveStats();
     this.hullMaxHp = stats.maxHp;
@@ -415,8 +436,11 @@ export class GameState {
   }
 
   selectStage(stageNumber = 1) {
-    const target = Number(stageNumber) === 2 ? 2 : 1;
+    const target = clampStage(stageNumber);
     if (target === 2 && !(this.stage1Cleared || this.stage2Unlocked)) {
+      return { ok: false, reason: 'LOCKED' };
+    }
+    if (target === 3 && !(this.stage2Cleared || this.stage3Unlocked)) {
       return { ok: false, reason: 'LOCKED' };
     }
     this.selectedStage = target;
@@ -425,14 +449,14 @@ export class GameState {
   }
 
   startStage(stageNumber = 1, { preserveScore = false } = {}) {
-    const target = Number(stageNumber) === 2 ? 2 : 1;
+    const target = clampStage(stageNumber);
     this.currentStage = target;
     this.enterGameplay({ stage: target, preserveScore });
     return target;
   }
 
   nextStage() {
-    const next = Math.min(2, (this.currentStage || 1) + 1);
+    const next = Math.min(3, (this.currentStage || 1) + 1);
     return this.startStage(next, { preserveScore: true });
   }
 
@@ -643,6 +667,7 @@ export class GameState {
     if (isStageClear && this.currentStage === 2) {
       this.stage2Cleared = true;
       this.stage2Unlocked = true;
+      this.stage3Unlocked = true;
     }
 
     this.lastRunRewards = {
@@ -669,6 +694,7 @@ export class GameState {
           stage1Cleared: this.stage1Cleared,
           stage2Cleared: this.stage2Cleared,
           stage2Unlocked: this.stage2Unlocked,
+          stage3Unlocked: this.stage3Unlocked,
           upgrades: this.upgrades,
         })
       );
@@ -684,6 +710,7 @@ export class GameState {
       stage1Cleared: this.stage1Cleared,
       stage2Cleared: this.stage2Cleared,
       stage2Unlocked: this.stage2Unlocked,
+      stage3Unlocked: this.stage3Unlocked,
       upgrades: { ...this.upgrades },
       effectiveStats: this.getEffectiveStats(),
     });

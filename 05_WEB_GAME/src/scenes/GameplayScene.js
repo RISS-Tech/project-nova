@@ -27,6 +27,15 @@ const MAX_ACTIVE_POWERUPS = 2;
 const ASTEROID_SCORE = 80;
 const ASTEROID_CONTACT_DAMAGE = 20;
 
+// Stage 3 // NOVA CORE: Destructible Plasma Mines & Elite enemies
+const MINE_POOL_SIZE = 12;
+const MINE_MAX_ACTIVE = 5;
+const MINE_AOE_RADIUS = 4.0;
+const MINE_AOE_DAMAGE = 60;
+const MINE_CONTACT_DAMAGE = 18;
+const MINE_SCORE = 120;
+const ELITE_HP_MULT = 1.25;
+
 const LASER_POOL_SIZE = 130;
 const LASER_SPEED = 84;
 const HEAVY_BOLT_SPEED = 72;
@@ -269,6 +278,10 @@ export class GameplayScene {
     this.asteroidPool = [];
     this.activeAsteroids = [];
     this.asteroidSpawnTimer = 0.9;
+    this.minePool = [];
+    this.activeMines = [];
+    this.mineSpawnTimer = 2.5;
+    this.stage3Fx = null;
 
     // Parallax scrolling space layers & lights
     this.starLayers = [];
@@ -295,6 +308,8 @@ export class GameplayScene {
     this._buildExplosionPools();
     this._buildPowerUpPools();
     this._buildAsteroidPool();
+    this._buildMinePool();
+    this._buildStage3Fx();
     this._buildBossBeamVisuals();
   }
 
@@ -500,9 +515,10 @@ export class GameplayScene {
    */
   enter(camera, autoFire = false, effectiveStats = null, stageNumber = 1) {
     this.group.visible = true;
-    this.currentStage = Number(stageNumber) === 2 ? 2 : 1;
+    this.currentStage = Number(stageNumber) >= 3 ? 3 : Number(stageNumber) === 2 ? 2 : 1;
     this.stage2Complete = false;
     this.asteroidSpawnTimer = 0.8;
+    this.mineSpawnTimer = 2.5;
     this._applyStageTheme(this.currentStage);
 
     this.autoFire = Boolean(autoFire);
@@ -629,6 +645,7 @@ export class GameplayScene {
     for (let i = this.activeEnemyBullets.length - 1; i >= 0; i--) this._recycleEnemyBullet(i);
     for (let i = this.activeEnemies.length - 1; i >= 0; i--) this._recycleEnemy(i);
     for (let i = this.activeAsteroids.length - 1; i >= 0; i--) this._recycleAsteroid(i);
+    for (let i = this.activeMines.length - 1; i >= 0; i--) this._recycleMine(i);
     for (let i = this.activeExplosions.length - 1; i >= 0; i--) this._recycleExplosion(i);
     for (let i = this.activeHitSparks.length - 1; i >= 0; i--) this._recycleHitSpark(i);
     for (let i = this.activePowerUps.length - 1; i >= 0; i--) this._recyclePowerUp(i);
@@ -728,6 +745,7 @@ export class GameplayScene {
     this._updateRailgunBolts(dt);
     this._updateEnemies(dt, elapsed);
     this._updateAsteroids(dt);
+    this._updateMines(dt, elapsed);
     this._updateBoss(dt, elapsed);
     this._updateEnemyBullets(dt);
     this._updatePowerUps(dt, elapsed);
@@ -1379,7 +1397,8 @@ export class GameplayScene {
       ws.intermissionTimer -= dt;
       if (ws.intermissionTimer <= 0) {
         if (ws.waveIndex >= BOSS_TRIGGER_AFTER_WAVE) {
-          this._startBossWarning();
+          if (this.currentStage === 3) this._completeStage3();
+          else this._startBossWarning();
         } else {
           this._queueNextWave();
         }
@@ -1400,6 +1419,39 @@ export class GameplayScene {
     const midY = (minY + maxY) * 0.5;
     const spanY = maxY - minY;
     const spawns = [];
+
+    if (this.currentStage === 3) {
+      // Stage 3: Nova Core — final gauntlet: dense formations, Elite (crimson-gold, 1.25x HP) gunships & turrets
+      if (ws.waveIndex === 1) {
+        const laneY = midY + (Math.random() - 0.5) * spanY * 0.22;
+        for (let i = 0; i < 7; i++) {
+          spawns.push({ type: 'SCOUT_DRONE', delay: i * 0.2, baseY: laneY, phase: i * 0.48, amp: 3.2, speed: 17.5 });
+        }
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.4, baseY: midY + spanY * 0.2, holdX: this.bounds.maxX * 0.5, phase: 0.2, elite: true });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.95, baseY: midY - spanY * 0.2, holdX: this.bounds.maxX * 0.62, phase: 2.4, elite: true });
+        spawns.push({ type: 'MOUNTED_TURRET', mountSide: 'bottom', delay: 1.3, elite: true });
+      } else if (ws.waveIndex === 2) {
+        spawns.push({ type: 'MOUNTED_TURRET', mountSide: 'bottom', delay: 0.1, elite: true });
+        spawns.push({ type: 'MOUNTED_TURRET', mountSide: 'top', delay: 0.6, elite: true });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.5, baseY: midY + spanY * 0.24, holdX: this.bounds.maxX * 0.5, phase: 0.7, elite: true });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 1.0, baseY: midY - spanY * 0.24, holdX: this.bounds.maxX * 0.6, phase: 2.9, elite: true });
+        for (let i = 0; i < 6; i++) {
+          spawns.push({ type: 'SCOUT_DRONE', delay: 1.3 + i * 0.22, baseY: midY, phase: i * 0.6, amp: 3.3, speed: 18.0 });
+        }
+      } else {
+        spawns.push({ type: 'MOUNTED_TURRET', mountSide: 'bottom', delay: 0.1, elite: true });
+        spawns.push({ type: 'MOUNTED_TURRET', mountSide: 'top', delay: 0.5, elite: true });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.4, baseY: midY + spanY * 0.26, holdX: this.bounds.maxX * 0.48, phase: 0.3, elite: true });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.9, baseY: midY, holdX: this.bounds.maxX * 0.6, phase: 1.6, elite: true });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 1.4, baseY: midY - spanY * 0.26, holdX: this.bounds.maxX * 0.54, phase: 3.0, elite: true });
+        for (let i = 0; i < 8; i++) {
+          spawns.push({ type: 'SCOUT_DRONE', delay: 1.6 + i * 0.2, baseY: i % 2 === 0 ? midY + spanY * 0.14 : midY - spanY * 0.14, phase: i * 0.5, amp: 3.0, speed: 18.5 });
+        }
+      }
+      ws.pendingSpawns = spawns;
+      ws.intermissionTimer = 1.1;
+      return;
+    }
 
     if (this.currentStage === 2) {
       // Stage 2: Asteroid Belt — tighter, tougher enemy formations with more Gunships & Turrets
@@ -1632,6 +1684,12 @@ export class GameplayScene {
     enemy.age = 0;
     enemy.phase = cfg.phase ?? Math.random() * Math.PI * 2;
     enemy.hitFlashTimer = 0;
+    if (cfg.elite) {
+      enemy.hp = Math.round(spec.maxHp * ELITE_HP_MULT);
+      enemy.maxHp = enemy.hp;
+      enemy.score = Math.round(spec.score * ELITE_HP_MULT);
+    }
+    this._applyEliteTint(enemy, Boolean(cfg.elite));
     this._resetEnemyMaterials(enemy);
 
     const spawnX = this.bounds.maxX + 7.2;
@@ -1942,6 +2000,21 @@ export class GameplayScene {
         }
       }
       if (consumed) continue;
+
+      // 1b-3. Player Lasers vs Stage 3 Destructible Plasma Mines
+      for (let mi = this.activeMines.length - 1; mi >= 0; mi--) {
+        const mine = this.activeMines[mi];
+        const dx = lx - mine.group.position.x;
+        const dy = ly - mine.group.position.y;
+        const hitR = mine.hitRadius + 0.55;
+        if (dx * dx + dy * dy <= hitR * hitR) {
+          this._recycleLaser(li);
+          this._damageMine(mi, this.playerStats.laserDamage, lx, ly);
+          consumed = true;
+          break;
+        }
+      }
+      if (consumed) continue;
     }
 
     // 1c. TITAN Soft-Homing Micro-Missiles vs Active Enemies, Boss & Asteroids
@@ -1995,6 +2068,20 @@ export class GameplayScene {
           this._spawnHitSpark(mx, my, 0xff8c24);
           this._spawnExplosion(mx, my, 0.2, 0.5);
           this._damageAsteroid(ai, mDmg, mx, my);
+          hit = true;
+          break;
+        }
+      }
+      if (hit) continue;
+
+      for (let mni = this.activeMines.length - 1; mni >= 0; mni--) {
+        const mine = this.activeMines[mni];
+        const dx = mx - mine.group.position.x;
+        const dy = my - mine.group.position.y;
+        const hitR = mine.hitRadius + 0.8;
+        if (dx * dx + dy * dy <= hitR * hitR) {
+          this._recycleMissile(mi);
+          this._damageMine(mni, mDmg, mx, my);
           break;
         }
       }
@@ -2052,6 +2139,19 @@ export class GameplayScene {
           rail.hitTargets.add(ast);
           this._spawnHitSpark(ax, ry, 0xe080ff);
           this._damageAsteroid(ai, rDmg, ax, ry);
+        }
+      }
+
+      // Stage 3 Plasma Mines (do NOT consume bolt)
+      for (let mni = this.activeMines.length - 1; mni >= 0; mni--) {
+        const mine = this.activeMines[mni];
+        if (rail.hitTargets.has(mine)) continue;
+        const mxp = mine.group.position.x;
+        const myp = mine.group.position.y;
+        const mr = mine.hitRadius + 0.55;
+        if (mxp >= spanMinX - mr && mxp <= spanMaxX + mr && Math.abs(myp - ry) <= mr + 0.55) {
+          rail.hitTargets.add(mine);
+          this._damageMine(mni, rDmg, mxp, ry);
         }
       }
     }
@@ -2140,6 +2240,23 @@ export class GameplayScene {
             ast.knocked = true;
             this._damageAsteroid(ai, 25, px + dx * 0.5, py + dy * 0.5);
             this._applyPlayerDamage(dmg);
+            break;
+          }
+        }
+      }
+
+      // 3d. Stage 3 Plasma Mine contact vs Player Ship (damage + knockback bounce)
+      if (this.invulnTimer <= 0 && this.playerAlive) {
+        for (let mi = this.activeMines.length - 1; mi >= 0; mi--) {
+          const mine = this.activeMines[mi];
+          const dx = mine.group.position.x - px;
+          const dy = mine.group.position.y - py;
+          const hitR = this.playerHitRadius + mine.hitRadius * 0.85;
+          if (dx * dx + dy * dy <= hitR * hitR) {
+            mine.vx = Math.abs(mine.vx) * 0.6 + 8.0;
+            mine.vy = (dy >= 0 ? 1 : -1) * (8.0 + Math.random() * 3.0);
+            this._damageMine(mi, 20, px + dx * 0.5, py + dy * 0.5);
+            this._applyPlayerDamage(MINE_CONTACT_DAMAGE);
             break;
           }
         }
@@ -3668,6 +3785,12 @@ export class GameplayScene {
     for (const n of nebSpecs) {
       const texStage1 = this._createNebulaTexture(n.inner, n.mid, n.seed);
       const texStage2 = this._createNebulaTexture(n.s2Inner, n.s2Mid, n.seed + 11);
+      const s3 = [
+        ['rgba(255, 46, 77, 0.32)', 'rgba(110, 14, 40, 0.14)'],
+        ['rgba(22, 28, 110, 0.38)', 'rgba(10, 12, 52, 0.16)'],
+        ['rgba(255, 209, 102, 0.22)', 'rgba(150, 60, 30, 0.10)'],
+      ][(n.seed - 1) % 3];
+      const texStage3 = this._createNebulaTexture(s3[0], s3[1], n.seed + 23);
       const mat = new THREE.MeshBasicMaterial({
         map: texStage1,
         transparent: true,
@@ -3679,7 +3802,7 @@ export class GameplayScene {
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(n.w, n.h), mat);
       mesh.position.set(n.x, n.y, n.z);
       bgGroup.add(mesh);
-      this.nebulaLayers.push({ mesh, speed: n.speed, wrapHalf: 78, texStage1, texStage2 });
+      this.nebulaLayers.push({ mesh, speed: n.speed, wrapHalf: 78, texStage1, texStage2, texStage3 });
     }
 
     const pGeo = new THREE.SphereGeometry(38, 48, 32);
@@ -3725,6 +3848,289 @@ export class GameplayScene {
     this.horizonAtmoMesh = new THREE.Mesh(atmoGeo, atmoMat);
     this.horizonAtmoMesh.position.copy(this.horizonPlanet.position);
     bgGroup.add(this.horizonAtmoMesh);
+  }
+
+  // ===========================================================================
+  // Stage 3 // NOVA CORE — Elite Tint, Destructible Plasma Mines, Citadel FX & Wave-Clear
+  // ===========================================================================
+
+  _applyEliteTint(enemy, elite) {
+    for (const m of enemy.materials) {
+      if (!m.emissive) continue;
+      if (m.userData.origEmissiveHex === undefined) {
+        m.userData.origEmissiveHex = m.userData.baseEmissiveHex ?? 0x000000;
+        m.userData.origEmissiveInt = m.userData.baseEmissiveIntensity ?? 0;
+      }
+      if (elite) {
+        m.userData.baseEmissiveHex = 0xff2e4d;
+        m.userData.baseEmissiveIntensity = 0.6;
+      } else {
+        m.userData.baseEmissiveHex = m.userData.origEmissiveHex;
+        m.userData.baseEmissiveIntensity = m.userData.origEmissiveInt;
+      }
+    }
+  }
+
+  _completeStage3() {
+    this.stage2Complete = true; // halts wave spawning, asteroid & mine spawning
+    for (let i = this.activeEnemyBullets.length - 1; i >= 0; i--) this._recycleEnemyBullet(i);
+    for (let i = this.activeMines.length - 1; i >= 0; i--) {
+      const p = this.activeMines[i].group.position;
+      this._spawnExplosion(p.x, p.y, 0, 1.1);
+      this._recycleMine(i);
+    }
+    if (this.audio) this.audio.playVictoryChime();
+    if (this.callbacks.onStageClear) this.callbacks.onStageClear(null);
+  }
+
+  _buildMinePool() {
+    const coreGeo = new THREE.OctahedronGeometry(0.72, 0);
+    const shellGeo = new THREE.IcosahedronGeometry(0.98, 0);
+    const ringGeo = new THREE.TorusGeometry(1.12, 0.06, 6, 24);
+    for (let i = 0; i < MINE_POOL_SIZE; i++) {
+      const group = new THREE.Group();
+      const coreMat = new THREE.MeshStandardMaterial({
+        color: 0x3a0a14,
+        emissive: 0xff2e4d,
+        emissiveIntensity: 1.0,
+        roughness: 0.4,
+        metalness: 0.3,
+        flatShading: true,
+      });
+      const shellMat = new THREE.MeshBasicMaterial({
+        color: 0xff2e4d,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xffd166,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const core = new THREE.Mesh(coreGeo, coreMat);
+      const shell = new THREE.Mesh(shellGeo, shellMat);
+      const ring1 = new THREE.Mesh(ringGeo, ringMat);
+      const ring2 = new THREE.Mesh(ringGeo, ringMat);
+      ring2.rotation.y = Math.PI / 2;
+      group.add(core, shell, ring1, ring2);
+      group.visible = false;
+      this.group.add(group);
+      this.minePool.push({
+        group, core, shell, rings: [ring1, ring2], coreMat, shellMat, ringMat,
+        hp: 36, maxHp: 36, hitRadius: 1.15, vx: -6, vy: 0, age: 0, hitFlashTimer: 0,
+      });
+    }
+  }
+
+  _spawnMine() {
+    if (this.minePool.length === 0) return;
+    const m = this.minePool.pop();
+    m.hp = 30 + Math.floor(Math.random() * 16);
+    m.maxHp = m.hp;
+    m.vx = -(5.4 + Math.random() * 3.2);
+    m.vy = (Math.random() - 0.5) * 1.6;
+    m.age = 0;
+    m.hitFlashTimer = 0;
+    const y = THREE.MathUtils.lerp(this.bounds.minY + 2.0, this.bounds.maxY - 2.0, Math.random());
+    m.group.position.set(this.bounds.maxX + 6.5 + Math.random() * 2.5, y, 0);
+    m.group.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+    m.group.visible = true;
+    this.activeMines.push(m);
+  }
+
+  _recycleMine(activeIdx) {
+    const m = this.activeMines[activeIdx];
+    m.group.visible = false;
+    m.coreMat.emissive.setHex(0xff2e4d);
+    this.activeMines.splice(activeIdx, 1);
+    this.minePool.push(m);
+  }
+
+  _damageMine(activeIdx, dmg, hitX, hitY) {
+    const m = this.activeMines[activeIdx];
+    if (!m) return;
+    m.hp -= dmg;
+    if (m.hp <= 0) {
+      this._detonateMine(activeIdx);
+      return;
+    }
+    m.hitFlashTimer = 0.08;
+    m.coreMat.emissive.setHex(0xffd166);
+    m.coreMat.emissiveIntensity = 2.4;
+    this._spawnHitSpark(hitX, hitY, 0xffd166);
+    if (this.audio) this.audio.playEnemyHit();
+  }
+
+  _detonateMine(activeIdx) {
+    const m = this.activeMines[activeIdx];
+    const x = m.group.position.x;
+    const y = m.group.position.y;
+    this._recycleMine(activeIdx);
+
+    this._spawnExplosion(x, y, 0, 2.1);
+    this._spawnHitSpark(x, y, 0xffd166);
+    this.screenShake = Math.max(this.screenShake, 0.32);
+    if (this.audio) this.audio.playMineBlast();
+
+    // AoE shockwave: damages nearby hostiles & rocks (friendly-safe for the player)
+    for (let ei = this.activeEnemies.length - 1; ei >= 0; ei--) {
+      const e = this.activeEnemies[ei];
+      const d = Math.hypot(e.root.position.x - x, e.root.position.y - y);
+      if (d <= MINE_AOE_RADIUS + e.hitRadius * 0.6) {
+        this._damageEnemy(ei, MINE_AOE_DAMAGE, e.root.position.x, e.root.position.y);
+      }
+    }
+    for (let ai = this.activeAsteroids.length - 1; ai >= 0; ai--) {
+      const a = this.activeAsteroids[ai];
+      const d = Math.hypot(a.mesh.position.x - x, a.mesh.position.y - y);
+      if (d <= MINE_AOE_RADIUS + a.hitRadius) {
+        this._damageAsteroid(ai, 40, a.mesh.position.x, a.mesh.position.y);
+      }
+    }
+
+    if (this.callbacks.onScore) this.callbacks.onScore(MINE_SCORE, 1);
+    this._tryRockDrop(x, y);
+  }
+
+  // Shared buff-orb drop gate for Stage 2 asteroids & Stage 3 mines
+  _tryRockDrop(dropX, dropY) {
+    const canDrop =
+      this.stageElapsed >= ASTEROID_DROP_GRACE_SEC &&
+      this.activePowerUps.length < MAX_ACTIVE_POWERUPS &&
+      this.stageElapsed - this.lastAsteroidDropTime >= ASTEROID_DROP_COOLDOWN_SEC;
+    if (!canDrop || Math.random() >= ASTEROID_DROP_CHANCE) return;
+    const hpRatio = this.currentHp / Math.max(1, this.playerStats.maxHp);
+    const r = Math.random();
+    const type =
+      hpRatio > 0.8
+        ? r < 0.10 ? 'HEAL' : r < 0.55 ? 'SHIELD' : 'SPREAD'
+        : r < 0.38 ? 'HEAL' : r < 0.69 ? 'SHIELD' : 'SPREAD';
+    this.lastAsteroidDropTime = this.stageElapsed;
+    this._spawnPowerUp(type, dropX, dropY);
+  }
+
+  _updateMines(dt, elapsed) {
+    if (this.currentStage === 3 && this.playerAlive && !this.stage2Complete) {
+      this.mineSpawnTimer -= dt;
+      if (this.mineSpawnTimer <= 0 && this.activeMines.length < MINE_MAX_ACTIVE) {
+        this._spawnMine();
+        this.mineSpawnTimer = 2.4 + Math.random() * 1.6;
+      }
+    }
+
+    const minX = this.bounds.minX - 8.0;
+    const maxX = this.bounds.maxX + 14.0;
+    const minY = this.bounds.minY - 8.0;
+    const maxY = this.bounds.maxY + 8.0;
+
+    for (let i = this.activeMines.length - 1; i >= 0; i--) {
+      const m = this.activeMines[i];
+      m.age += dt;
+      m.group.position.x += m.vx * dt;
+      m.group.position.y += m.vy * dt;
+      m.group.rotation.x += dt * 1.1;
+      m.group.rotation.y += dt * 1.7;
+      m.rings[0].rotation.z += dt * 2.2;
+      m.rings[1].rotation.x += dt * 1.8;
+
+      if (m.hitFlashTimer > 0) {
+        m.hitFlashTimer = Math.max(0, m.hitFlashTimer - dt);
+        if (m.hitFlashTimer === 0) m.coreMat.emissive.setHex(0xff2e4d);
+      }
+      if (m.hitFlashTimer === 0) {
+        // Warning blink quickens as the mine closes on the player
+        const dist = Math.hypot(m.group.position.x - this.shipPos.x, m.group.position.y - this.shipPos.y);
+        const near = THREE.MathUtils.clamp(1 - dist / 14, 0, 1);
+        const blink = 0.5 + 0.5 * Math.sin(m.age * (6 + near * 14));
+        m.coreMat.emissiveIntensity = 0.5 + blink * 1.3;
+        m.ringMat.opacity = 0.45 + blink * 0.5;
+      }
+
+      if (
+        m.group.position.x < minX ||
+        m.group.position.x > maxX ||
+        m.group.position.y < minY ||
+        m.group.position.y > maxY
+      ) {
+        this._recycleMine(i);
+      }
+    }
+  }
+
+  _buildStage3Fx() {
+    const group = new THREE.Group();
+    group.name = 'Stage3_NovaCore_FX';
+    group.visible = false;
+    this.group.add(group);
+
+    const crimsonMat = new THREE.MeshBasicMaterial({
+      color: 0xff2e4d, transparent: true, opacity: 0.38,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+    });
+    const goldMat = new THREE.MeshBasicMaterial({
+      color: 0xffd166, transparent: true, opacity: 0.3,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+    });
+    const pylonGeo = new THREE.BoxGeometry(0.22, 52, 0.22);
+    const pylons = [];
+    for (let i = 0; i < 9; i++) {
+      const p = new THREE.Mesh(pylonGeo, i % 3 === 0 ? goldMat : crimsonMat);
+      p.position.set(-62 + i * 15.5, 0, -19 - (i % 4) * 4.5);
+      group.add(p);
+      pylons.push(p);
+    }
+
+    const beamGeo = new THREE.PlaneGeometry(130, 0.08);
+    const beams = [];
+    for (let i = 0; i < 4; i++) {
+      const b = new THREE.Mesh(beamGeo, i % 2 === 0 ? goldMat : crimsonMat);
+      b.position.set(0, -9 + i * 6, -27 - i * 2);
+      group.add(b);
+      beams.push(b);
+    }
+
+    const moteCount = 140;
+    const motePos = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      motePos[i * 3] = (Math.random() - 0.5) * 110;
+      motePos[i * 3 + 1] = (Math.random() - 0.5) * 48;
+      motePos[i * 3 + 2] = -14 + Math.random() * 10;
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+    const motes = new THREE.Points(
+      moteGeo,
+      new THREE.PointsMaterial({
+        color: 0xffd166, size: 0.3, transparent: true, opacity: 0.8,
+        blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+      })
+    );
+    group.add(motes);
+
+    this.stage3Fx = { group, pylons, beams, motes, motePos };
+  }
+
+  _updateStage3Fx(dt, elapsed) {
+    const fx = this.stage3Fx;
+    if (!fx || !fx.group.visible) return;
+    for (const p of fx.pylons) {
+      p.position.x -= 6.5 * dt;
+      if (p.position.x < -70) p.position.x += 140;
+    }
+    fx.beams.forEach((b, i) => {
+      b.position.y = -9 + i * 6 + Math.sin(elapsed * 0.6 + i * 1.7) * 1.2;
+    });
+    const arr = fx.motePos;
+    for (let i = 0; i < arr.length; i += 3) {
+      arr[i] -= 14 * dt;
+      if (arr[i] < -55) arr[i] += 110;
+    }
+    fx.motes.geometry.attributes.position.needsUpdate = true;
   }
 
   _buildAsteroidPool() {
@@ -3790,7 +4196,37 @@ export class GameplayScene {
   }
 
   _applyStageTheme(stageNumber) {
+    const isStage3 = Number(stageNumber) === 3;
     const isStage2 = Number(stageNumber) === 2;
+    if (this.stage3Fx) this.stage3Fx.group.visible = isStage3;
+
+    if (isStage3) {
+      // Nova Core / Singularity Citadel: blue-black void, crimson #FF2E4D + solar gold #FFD166
+      if (this.world.background) this.world.background.setHex(0x05030c);
+      if (this.world.fog) this.world.fog.color.setHex(0x12050f);
+      if (this.hemiLight) {
+        this.hemiLight.color.setHex(0x8a6fb0);
+        this.hemiLight.groundColor.setHex(0x1a0810);
+        this.hemiLight.intensity = 0.85;
+      }
+      if (this.keyLight) {
+        this.keyLight.color.setHex(0xffe2c0);
+        this.keyLight.intensity = 1.7;
+      }
+      if (this.rimLight) {
+        this.rimLight.color.setHex(0xff2e4d);
+        this.rimLight.intensity = 1.5;
+      }
+      if (this.horizonPlanet) this.horizonPlanet.visible = false;
+      if (this.horizonAtmoMesh) this.horizonAtmoMesh.visible = false;
+      for (const neb of this.nebulaLayers) {
+        if (neb.mesh.material.map !== neb.texStage3) {
+          neb.mesh.material.map = neb.texStage3;
+          neb.mesh.material.needsUpdate = true;
+        }
+      }
+      return;
+    }
 
     if (isStage2) {
       if (this.world.background) this.world.background.setHex(0x060412);
@@ -4061,6 +4497,8 @@ export class GameplayScene {
         neb.mesh.position.x += neb.wrapHalf * 2;
       }
     }
+
+    this._updateStage3Fx(dt, elapsed);
 
     if (this.horizonPlanet) {
       this.horizonPlanet.rotation.y = elapsed * 0.015;

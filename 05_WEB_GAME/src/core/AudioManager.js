@@ -1917,6 +1917,62 @@ export class AudioManager {
     }
   }
 
+  /**
+   * Short crimson-gold Plasma Mine AoE blast for Stage 3 (debounced, never clips).
+   */
+  playMineBlast() {
+    if (!this._canPlay()) return;
+    const nowMs = performance.now();
+    if (nowMs - (this._lastMineBlastTime || 0) < 70) return;
+    this._lastMineBlastTime = nowMs;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(150, t);
+    sub.frequency.exponentialRampToValueAtTime(36, t + 0.26);
+    subGain.gain.setValueAtTime(0.0001, t);
+    subGain.gain.linearRampToValueAtTime(0.2, t + 0.01);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 0.32);
+
+    const zap = ctx.createOscillator();
+    const zapGain = ctx.createGain();
+    zap.type = 'sawtooth';
+    zap.frequency.setValueAtTime(980, t);
+    zap.frequency.exponentialRampToValueAtTime(120, t + 0.18);
+    zapGain.gain.setValueAtTime(0.0001, t);
+    zapGain.gain.linearRampToValueAtTime(0.07, t + 0.006);
+    zapGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    zap.connect(zapGain);
+    zapGain.connect(this.sfxGain);
+    zap.start(t);
+    zap.stop(t + 0.22);
+
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1800, t);
+      lp.frequency.exponentialRampToValueAtTime(200, t + 0.28);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.13, t + 0.01);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      noise.connect(lp);
+      lp.connect(ng);
+      ng.connect(this.sfxGain);
+      noise.start(t, Math.random() * 1.1, 0.32);
+    }
+  }
+
   stopBGM(fadeSeconds = 1.0) {
     this._clearBossSequenceTimer();
     this.desiredBgmKey = null;

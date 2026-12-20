@@ -524,7 +524,7 @@ class ProjectNovaApp {
   }
 
   enterGameplay({ stage = null, preserveScore = false } = {}) {
-    const targetStage = stage === 2 ? 2 : 1;
+    const targetStage = stage >= 3 ? 3 : stage === 2 ? 2 : 1;
     this.flyThrough.active = false;
     this.shipDrag.active = false;
     this.cameraPresetTween.active = false;
@@ -636,7 +636,7 @@ class ProjectNovaApp {
     this.launchTransition.active = false;
     this.launchTransition.swapped = false;
     this.ui.setPortalFlash(0);
-    const replayStage = this.gameState.currentStage === 2 ? 2 : 1;
+    const replayStage = Math.max(1, Math.min(3, this.gameState.currentStage || 1));
     this.enterGameplay({ stage: replayStage, preserveScore: false });
   }
 
@@ -644,7 +644,7 @@ class ProjectNovaApp {
     this.launchTransition.active = false;
     this.launchTransition.swapped = false;
     this.ui.setPortalFlash(0);
-    const next = Math.min(2, (this.gameState.currentStage || 1) + 1);
+    const next = Math.min(3, (this.gameState.currentStage || 1) + 1);
     this.enterGameplay({ stage: next, preserveScore: true });
   }
 

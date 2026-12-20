@@ -1449,11 +1449,12 @@ export class UIManager {
   _syncGameplayHUD() {
     const { hullHp, hullMaxHp, score, waveNumber, autoFire, currentStage } = this.gameState;
     const pct = Math.max(0, Math.min(100, Math.round((hullHp / Math.max(1, hullMaxHp)) * 100)));
-    const stageNum = currentStage === 2 ? 2 : 1;
+    const stageNum = Math.max(1, Math.min(3, currentStage || 1));
     const stageMeta = STAGES[stageNum] || STAGES[1];
 
     if (this.els.gpStagePill) {
       this.els.gpStagePill.classList.toggle('stage-2', stageNum === 2);
+      this.els.gpStagePill.classList.toggle('stage-3', stageNum === 3);
     }
     if (this.els.gpStageText) {
       const waveStr = String(Math.max(1, waveNumber)).padStart(2, '0');
@@ -1497,7 +1498,7 @@ export class UIManager {
       this.els.goNewHighScore.classList.toggle('visible', Boolean(lastRunRewards?.isNewHighScore));
     }
     if (this.els.btnRetryStage1) {
-      const stageNum = this.gameState.currentStage === 2 ? 2 : 1;
+      const stageNum = Math.max(1, Math.min(3, this.gameState.currentStage || 1));
       this.els.btnRetryStage1.textContent = `RETRY STAGE ${stageNum}`;
     }
   }
@@ -1557,12 +1558,18 @@ export class UIManager {
 
   _syncStageClearSummary() {
     const { score, enemiesDestroyed, lastRunRewards, currentStage } = this.gameState;
-    const stageNum = currentStage === 2 ? 2 : 1;
+    const stageNum = Math.max(1, Math.min(3, currentStage || 1));
     const stageMeta = STAGES[stageNum] || STAGES[1];
-    const hasNext = stageNum === 1;
+    const hasNext = stageNum <= 2;
 
     if (this.els.stageClearCard) {
       this.els.stageClearCard.classList.toggle('stage2-clear', stageNum === 2);
+      this.els.stageClearCard.classList.toggle('stage3-clear', stageNum === 3);
+    }
+    if (this.els.btnNextStage) {
+      this.els.btnNextStage.textContent =
+        stageNum === 2 ? 'NEXT STAGE: NOVA CORE \u203a' : 'NEXT STAGE: ASTEROID BELT \u203a';
+      this.els.btnNextStage.classList.toggle('go-btn-next-nova', stageNum === 2);
     }
 
     if (this.els.scEyebrow) {
