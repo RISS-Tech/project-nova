@@ -131,8 +131,35 @@ body {
 }
 
 /* ==========================================================================
-   1. TITLE SCREEN (Matching Title Mockup)
+   1. TITLE SCREEN (Parallax Diorama Left-Aligned Dark Vignette Menu)
    ========================================================================== */
+#layer-title {
+  position: relative;
+}
+
+#layer-title::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(2, 6, 15, 0.94) 0%,
+      rgba(3, 9, 20, 0.78) 32%,
+      rgba(3, 9, 20, 0.28) 54%,
+      rgba(3, 9, 20, 0.04) 76%,
+      rgba(3, 9, 20, 0.16) 100%
+    ),
+    radial-gradient(ellipse at 20% 48%, rgba(4, 14, 30, 0.74) 0%, transparent 56%);
+}
+
+#layer-title > * {
+  position: relative;
+  z-index: 2;
+}
+
 .title-top-bar {
   display: flex;
   justify-content: space-between;
@@ -268,137 +295,127 @@ body {
   color: #b7d7f0;
 }
 
-/* Center Chamfered Sci-Fi Logo Assembly (positioned high so Ship_Velocity sits cleanly below) */
-.title-logo-wrapper {
-  position: relative;
+/* Left-Aligned Sci-Fi Title Column (leaves right 62% clear for Parallax Diorama) */
+.title-left-column {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  margin-top: -8px;
-  margin-bottom: auto;
+  align-items: flex-start;
+  gap: clamp(14px, 2.6vh, 24px);
+  width: clamp(290px, 31vw, 410px);
+  margin: auto 0;
+  padding-left: clamp(4px, 1.4vw, 18px);
 }
 
 .title-logo-frame {
   position: relative;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 6px clamp(42px, 6vw, 88px) 16px;
+  padding: 12px 14px 10px;
 }
 
-.logo-bracket-svg {
-  position: absolute;
-  inset: -6px -78px -4px -78px;
-  width: calc(100% + 156px);
-  height: calc(100% + 10px);
-  pointer-events: none;
-  overflow: visible;
+.logo-chevron-crest {
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 0.7;
+  letter-spacing: 0.2em;
+  color: #5ee4ff;
+  text-shadow: 0 0 12px rgba(42, 226, 255, 0.8);
+  margin: 2px 0;
+}
+
+.logo-chevron-crest.bottom {
+  color: #ff8a3a;
+  text-shadow: 0 0 12px rgba(255, 138, 58, 0.85);
 }
 
 .logo-lens-flare {
   position: absolute;
-  top: 56%;
+  top: 52%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: 92%;
+  width: 96%;
   height: 3px;
-  background: radial-gradient(ellipse at center, rgba(140, 245, 255, 0.95) 0%, rgba(42, 226, 255, 0.4) 45%, transparent 80%);
-  box-shadow: 0 0 22px 4px rgba(42, 226, 255, 0.45);
+  background: radial-gradient(ellipse at center, rgba(140, 245, 255, 0.95) 0%, rgba(42, 226, 255, 0.42) 48%, transparent 82%);
+  box-shadow: 0 0 24px 4px rgba(42, 226, 255, 0.45);
   pointer-events: none;
 }
 
 .logo-project {
   font-family: var(--font-display);
-  font-size: clamp(1.35rem, 2.5vw, 2.3rem);
+  font-size: clamp(1.25rem, 2.3vw, 2.05rem);
   font-weight: 800;
-  letter-spacing: 0.24em;
-  color: #e2f1ff;
+  letter-spacing: 0.26em;
+  color: #e6f4ff;
   text-shadow:
-    0 2px 0 #1f3954,
-    0 0 18px rgba(42, 226, 255, 0.45);
+    0 2px 0 #18304a,
+    0 0 18px rgba(42, 226, 255, 0.55);
   line-height: 1;
-  margin-bottom: -2px;
+  margin-bottom: -1px;
   z-index: 2;
 }
 
 .logo-nova {
   font-family: var(--font-display);
-  font-size: clamp(2.8rem, 5.8vw, 5.1rem);
+  font-size: clamp(2.65rem, 5.2vw, 4.45rem);
   font-weight: 900;
   letter-spacing: 0.14em;
   line-height: 0.96;
-  color: #eff8ff;
+  color: #f4faff;
   text-shadow:
-    0 1px 0 #b8d8f0,
+    0 1px 0 #cbe4f8,
     0 3px 0 #486b8a,
-    0 5px 0 #13253b,
-    0 0 28px rgba(42, 226, 255, 0.62),
-    0 10px 24px rgba(0, 0, 0, 0.85);
+    0 5px 0 #102034,
+    0 0 28px rgba(42, 226, 255, 0.72),
+    0 12px 26px rgba(0, 0, 0, 0.95);
   z-index: 2;
 }
 
 .logo-subtitle {
-  margin-top: 8px;
-  padding: 0 16px;
+  margin-top: 7px;
+  padding: 2px 14px;
   font-family: var(--font-display);
-  font-size: clamp(0.68rem, 1.05vw, 0.92rem);
-  font-weight: 600;
-  letter-spacing: 0.22em;
-  color: #d3ebff;
+  font-size: clamp(0.64rem, 0.95vw, 0.84rem);
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: #cbeaff;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
+  border-top: 1px solid rgba(94, 228, 255, 0.35);
+  border-bottom: 1px solid rgba(255, 138, 58, 0.35);
   z-index: 2;
 }
 
-/* Title Bottom Bar: Left Audio/Credits, Center Glowing START, Right Pilot ID */
-.title-bottom-bar {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: flex-end;
-  gap: 16px;
+/* Stacked Left Menu Buttons */
+.title-menu-stack {
   width: 100%;
-  padding-bottom: 4px;
-}
-
-.title-bottom-left {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 10px;
-}
-
-.start-dock {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-}
-
-.start-circuit-wing {
-  width: clamp(48px, 6.5vw, 96px);
-  height: 44px;
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .btn-start-frame {
   pointer-events: auto;
   position: relative;
   cursor: pointer;
-  min-width: clamp(260px, 27vw, 355px);
-  padding: 12px 32px 14px;
+  width: 100%;
+  padding: 13px 22px 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
   background:
-    linear-gradient(180deg, rgba(16, 48, 76, 0.90) 0%, rgba(7, 24, 46, 0.94) 55%, rgba(16, 44, 70, 0.90) 100%);
+    linear-gradient(180deg, rgba(16, 62, 94, 0.94) 0%, rgba(8, 28, 54, 0.96) 55%, rgba(16, 52, 82, 0.94) 100%);
   border: 2px solid #5ee4ff;
   box-shadow:
-    0 0 26px rgba(42, 226, 255, 0.45),
-    0 0 18px rgba(240, 184, 64, 0.25),
-    inset 0 0 22px rgba(42, 226, 255, 0.24),
+    0 0 28px rgba(42, 226, 255, 0.52),
+    0 0 18px rgba(240, 184, 64, 0.24),
+    inset 0 0 22px rgba(42, 226, 255, 0.26),
     inset 0 -3px 0 #f0b840;
-  clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 16px, 100% calc(100% - 16px), calc(100% - 16px) 100%, 16px 100%, 0 calc(100% - 16px), 0 16px);
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
   transition: transform 0.2s ease, box-shadow 0.22s ease, filter 0.22s ease;
 }
 
@@ -409,7 +426,7 @@ body {
   top: 50%;
   transform: translateY(-50%);
   width: 4px;
-  height: 28px;
+  height: 26px;
   background: var(--nova-gold-bright);
   box-shadow: 0 0 10px var(--nova-gold);
 }
@@ -418,11 +435,11 @@ body {
 .btn-start-frame::after { right: 7px; }
 
 .btn-start-frame:hover {
-  transform: translateY(-3px) scale(1.025);
+  transform: translateY(-2px) scale(1.015);
   box-shadow:
-    0 0 40px rgba(42, 226, 255, 0.72),
-    0 0 26px rgba(240, 184, 64, 0.55),
-    inset 0 0 26px rgba(255, 226, 138, 0.28),
+    0 0 40px rgba(42, 226, 255, 0.78),
+    0 0 24px rgba(240, 184, 64, 0.5),
+    inset 0 0 26px rgba(255, 226, 138, 0.3),
     inset 0 -3px 0 #ffe28a;
 }
 
@@ -431,29 +448,107 @@ body {
 }
 
 .btn-start-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   font-family: var(--font-display);
-  font-size: clamp(1.35rem, 2.2vw, 1.9rem);
+  font-size: clamp(1.25rem, 1.9vw, 1.68rem);
   font-weight: 900;
   letter-spacing: 0.22em;
   color: #ffe28a;
-  text-shadow: 0 0 18px rgba(240, 184, 64, 0.72), 0 2px 6px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 0 18px rgba(240, 184, 64, 0.75), 0 2px 6px rgba(0, 0, 0, 0.92);
   line-height: 1.08;
+}
+
+.btn-start-arrow {
+  color: #6ef6ff;
+  font-size: 0.92em;
 }
 
 .btn-start-sub {
   font-family: var(--font-ui);
-  font-size: clamp(0.74rem, 0.95vw, 0.92rem);
+  font-size: clamp(0.68rem, 0.85vw, 0.82rem);
   font-weight: 600;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.14em;
   color: #d8f2ff;
+}
+
+.title-menu-secondary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.title-menu-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 9px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 20, 38, 0.86);
+  border: 1px solid rgba(94, 210, 255, 0.44);
+  backdrop-filter: blur(8px);
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  color: #def3ff;
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.title-menu-btn:hover {
+  border-color: #5ee4ff;
+  color: #ffffff;
+  background: rgba(14, 42, 72, 0.92);
+  box-shadow: 0 0 16px rgba(42, 226, 255, 0.35);
+  transform: translateY(-1px);
+}
+
+/* Title Bottom Bar: Slim Telemetry Footer */
+.title-bottom-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding-top: 4px;
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  letter-spacing: 0.14em;
+  color: rgba(190, 218, 240, 0.82);
+}
+
+.title-bottom-left-tag {
+  text-align: left;
+  color: rgba(158, 216, 245, 0.86);
+}
+
+.title-bottom-center-hint {
+  text-align: center;
+  color: #8eeeff;
+  letter-spacing: 0.2em;
 }
 
 .title-bottom-right {
   text-align: right;
-  font-size: 0.78rem;
-  letter-spacing: 0.14em;
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
   color: rgba(190, 218, 240, 0.78);
-  line-height: 1.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-layer,
+  .btn-start-frame,
+  .title-menu-btn,
+  .corner-action-btn,
+  .boss-warning-banner.visible {
+    transition: none !important;
+    animation: none !important;
+  }
 }
 
 /* ==========================================================================
@@ -2692,43 +2787,45 @@ body {
     height: 28px;
   }
 
-  .title-logo-wrapper {
-    margin-top: 0;
+  .title-left-column {
+    width: clamp(208px, 34vw, 270px);
+    gap: 8px;
+    padding-left: 2px;
   }
 
   .title-logo-frame {
-    padding: 2px 18px 6px;
+    padding: 4px 10px 4px;
+  }
+
+  .logo-chevron-crest {
+    font-size: 0.72rem;
+    margin: 1px 0;
   }
 
   .logo-project {
-    font-size: clamp(0.88rem, 2.8vh, 1.2rem);
+    font-size: clamp(0.84rem, 2.6vh, 1.1rem);
     letter-spacing: 0.2em;
   }
 
   .logo-nova {
-    font-size: clamp(1.75rem, 6.8vh, 2.85rem);
+    font-size: clamp(1.65rem, 6.2vh, 2.35rem);
     letter-spacing: 0.12em;
   }
 
   .logo-subtitle {
     margin-top: 3px;
-    font-size: clamp(0.54rem, 1.5vh, 0.7rem);
-    letter-spacing: 0.16em;
+    padding: 1px 8px;
+    font-size: clamp(0.5rem, 1.4vh, 0.62rem);
+    letter-spacing: 0.14em;
   }
 
-  .title-bottom-bar {
-    gap: 8px;
-    padding-bottom: 0;
-    align-items: center;
-  }
-
-  .title-bottom-left {
-    gap: 6px;
+  .title-menu-stack {
+    gap: 5px;
   }
 
   .btn-start-frame {
-    min-width: clamp(178px, 28vw, 240px);
-    padding: 7px 20px 8px;
+    min-width: 0;
+    padding: 7px 14px 7px;
     gap: 1px;
   }
 
@@ -2738,19 +2835,34 @@ body {
   }
 
   .btn-start-label {
-    font-size: clamp(0.98rem, 3.2vh, 1.3rem);
+    font-size: clamp(0.92rem, 3vh, 1.15rem);
     letter-spacing: 0.18em;
   }
 
   .btn-start-sub {
-    font-size: 0.6rem;
+    font-size: 0.56rem;
     white-space: nowrap;
   }
 
-  .title-bottom-right {
-    font-size: 0.6rem;
+  .title-menu-secondary {
+    gap: 5px;
+  }
+
+  .title-menu-btn {
+    padding: 5px 6px;
+    font-size: 0.58rem;
     letter-spacing: 0.08em;
-    line-height: 1.25;
+  }
+
+  .title-bottom-bar {
+    gap: 8px;
+    padding-top: 2px;
+    font-size: 0.56rem;
+  }
+
+  .title-bottom-right {
+    font-size: 0.56rem;
+    letter-spacing: 0.08em;
   }
 
   /* --- 2. HANGAR SCREEN (Zero UI overlap over 3D Ship_Velocity) --- */
@@ -3188,20 +3300,39 @@ body {
 
 /* Ultra-short mobile landscape (e.g. 740x320) */
 @media (max-height: 360px), (max-width: 760px) {
+  .title-left-column {
+    width: 194px;
+    gap: 5px;
+  }
   .logo-project {
-    font-size: 0.8rem;
+    font-size: 0.74rem;
   }
   .logo-nova {
-    font-size: 1.55rem;
+    font-size: 1.5rem;
   }
-  .logo-subtitle {
+  .logo-subtitle,
+  .logo-chevron-crest {
     display: none;
   }
   .btn-start-frame {
-    padding: 5px 18px 6px;
+    padding: 5px 12px;
+  }
+  .btn-start-label {
+    font-size: 0.84rem;
   }
   .btn-start-sub {
     display: none;
+  }
+  .title-menu-secondary {
+    gap: 4px;
+  }
+  .title-menu-btn {
+    padding: 4px 5px;
+    font-size: 0.52rem;
+    letter-spacing: 0.06em;
+  }
+  .title-bottom-bar {
+    font-size: 0.52rem;
   }
   .currency-pill {
     padding: 3px 6px;

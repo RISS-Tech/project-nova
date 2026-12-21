@@ -397,6 +397,8 @@ class ProjectNovaApp {
     this.flyThrough.swappedToHangar = false;
 
     // Charge up the Hexagonal Energy Portal tunnel & trigger Start/Warp audio
+    this.titleScene.setDioramaFlythroughMode(true);
+    this.titleScene.setHeroVisible(true);
     this.titleScene.setPortalEnergy(1);
     this.audio.playStartWarp();
   }
@@ -1273,8 +1275,9 @@ class ProjectNovaApp {
     if (screen === SCREENS.GAMEPLAY || screen === SCREENS.GAME_OVER || screen === SCREENS.STAGE_CLEAR) {
       this.gameplayScene.update(dt, this.totalTime, this.camera);
     } else if (screen === SCREENS.TITLE) {
-      const targetCamX = this.titleCamPos.x + this.titleScene.smoothPointer.x * 0.75;
-      const targetCamY = this.titleCamPos.y - this.titleScene.smoothPointer.y * 0.4;
+      const reduced = this.titleScene.isReducedMotion();
+      const targetCamX = this.titleCamPos.x + (reduced ? 0 : this.titleScene.smoothPointer.x * 0.55);
+      const targetCamY = this.titleCamPos.y - (reduced ? 0 : this.titleScene.smoothPointer.y * 0.28);
       const damp = 1 - Math.exp(-dt * 4);
       this.camera.position.x += (targetCamX - this.camera.position.x) * damp;
       this.camera.position.y += (targetCamY - this.camera.position.y) * damp;

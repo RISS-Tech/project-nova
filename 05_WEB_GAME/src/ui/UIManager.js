@@ -204,83 +204,62 @@ export class UIManager {
       </div>
 
       <!-- =================================================================
-           1. TITLE SCREEN LAYER (Mockup-Faithful)
+           1. TITLE SCREEN LAYER (Parallax Diorama Left-Vignette HUD)
            ================================================================= -->
       <section class="screen-layer active" id="layer-title">
         <header class="title-top-bar">
           <div class="title-corner-tag">
-            <div class="corner-bevel-box">PRESS START TO LAUNCH</div>
+            <div class="corner-bevel-box">SECTOR TRILOGY // READY TO LAUNCH</div>
             <div class="corner-hatch"></div>
           </div>
 
           <div class="title-top-right">
             <div class="title-top-actions">
-              <button class="corner-action-btn" id="btn-title-settings" type="button">
-                <span>[ &#9881; SETTINGS ]</span>
-              </button>
+              <span class="version-pill">V1.5</span>
               <button class="icon-square-btn btn-fullscreen-toggle" id="btn-title-fullscreen" type="button" title="Toggle Fullscreen">
                 <span class="fs-icon">&#x26F6;</span>
               </button>
             </div>
-            <span class="version-pill">V1.0</span>
           </div>
         </header>
 
-        <div class="title-logo-wrapper">
+        <div class="title-left-column">
           <div class="title-logo-frame">
-            <!-- Chamfered Sci-Fi Bracket Wings + Circuit Traces -->
-            <svg class="logo-bracket-svg" viewBox="0 0 760 190" preserveAspectRatio="none" fill="none">
-              <!-- Left chamfered wing -->
-              <path d="M180 28 L120 28 L92 56 L92 126 L124 158 L205 158" stroke="#6cc8eb" stroke-width="2.2" opacity="0.82"/>
-              <path d="M120 28 L108 40 M92 84 L38 84 L22 72 M92 100 L52 100 L38 112" stroke="#2ae2ff" stroke-width="1.4" opacity="0.72"/>
-              <circle cx="20" cy="71" r="2.8" fill="#2ae2ff"/>
-              <circle cx="36" cy="113" r="2.5" fill="#2ae2ff"/>
-              <!-- Right chamfered wing -->
-              <path d="M580 28 L640 28 L668 56 L668 126 L636 158 L555 158" stroke="#6cc8eb" stroke-width="2.2" opacity="0.82"/>
-              <path d="M640 28 L652 40 M668 84 L722 84 L738 72 M668 100 L708 100 L722 112" stroke="#2ae2ff" stroke-width="1.4" opacity="0.72"/>
-              <circle cx="740" cy="71" r="2.8" fill="#2ae2ff"/>
-              <circle cx="724" cy="113" r="2.5" fill="#2ae2ff"/>
-            </svg>
+            <div class="logo-chevron-crest top">&#x2303;</div>
             <div class="logo-lens-flare"></div>
             <div class="logo-project">PROJECT</div>
             <div class="logo-nova">NOVA</div>
-            <div class="logo-subtitle">TACTICAL SPACE ARCADE &bull; V1.0</div>
+            <div class="logo-subtitle">SPACE SHOOTER &bull; V1.5</div>
+            <div class="logo-chevron-crest bottom">&#x2304;</div>
           </div>
+
+          <nav class="title-menu-stack" aria-label="Main Menu">
+            <button class="btn-start-frame" id="btn-start" type="button">
+              <span class="btn-start-label">PLAY <span class="btn-start-arrow">&#x276F;</span></span>
+              <span class="btn-start-sub">LAUNCH HANGAR BAY 01</span>
+            </button>
+
+            <div class="title-menu-secondary">
+              <button class="title-menu-btn" id="btn-title-hangar" type="button">
+                <span>HANGAR</span>
+              </button>
+              <button class="title-menu-btn" id="btn-audio" type="button">
+                <span id="audio-btn-text">&#128266; AUDIO: ON</span>
+              </button>
+              <button class="title-menu-btn" id="btn-title-settings" type="button">
+                <span>OPTIONS</span>
+              </button>
+              <button class="title-menu-btn" id="btn-credits" type="button">
+                <span>CREDITS</span>
+              </button>
+            </div>
+          </nav>
         </div>
 
         <footer class="title-bottom-bar">
-          <div class="title-bottom-left">
-            <button class="corner-action-btn" id="btn-audio" type="button">
-              <span id="audio-btn-text">&#128266; [ AUDIO: ON ]</span>
-            </button>
-            <button class="corner-action-btn" id="btn-credits" type="button">
-              <span>&#128196; [ CREDITS ]</span>
-            </button>
-          </div>
-
-          <div class="start-dock">
-            <svg class="start-circuit-wing" viewBox="0 0 100 44" fill="none">
-              <path d="M98 16 L60 16 L46 6 L16 6 M98 28 L52 28 L38 38 L8 38" stroke="#39d8ff" stroke-width="1.5" opacity="0.8"/>
-              <circle cx="14" cy="6" r="2.6" fill="#39d8ff"/>
-              <circle cx="6" cy="38" r="2.6" fill="#f0b840"/>
-            </svg>
-
-            <button class="btn-start-frame" id="btn-start" type="button">
-              <span class="btn-start-label">START</span>
-              <span class="btn-start-sub">[ TOUCH TO START / แตะเพื่อเริ่มต้น ]</span>
-            </button>
-
-            <svg class="start-circuit-wing" viewBox="0 0 100 44" fill="none">
-              <path d="M2 16 L40 16 L54 6 L84 6 M2 28 L48 28 L62 38 L92 38" stroke="#39d8ff" stroke-width="1.5" opacity="0.8"/>
-              <circle cx="86" cy="6" r="2.6" fill="#39d8ff"/>
-              <circle cx="94" cy="38" r="2.6" fill="#f0b840"/>
-            </svg>
-          </div>
-
-          <div class="title-bottom-right">
-            <div>PILOT ID: NOVA-01</div>
-            <div>&copy; 2026 PROJECT NOVA TEAM</div>
-          </div>
+          <div class="title-bottom-left-tag">v1.5.0</div>
+          <div class="title-bottom-center-hint">TAP TO START / ENTER HANGAR</div>
+          <div class="title-bottom-right">PILOT ID: NOVA-01 &bull; &copy; 2026 PROJECT NOVA</div>
         </footer>
       </section>
 
@@ -774,6 +753,7 @@ export class UIManager {
       btnRetryStage1: this.container.querySelector('#btn-retry-stage1'),
       btnGoHangar: this.container.querySelector('#btn-go-hangar'),
       btnStart: this.container.querySelector('#btn-start'),
+      btnTitleHangar: this.container.querySelector('#btn-title-hangar'),
       btnBack: this.container.querySelector('#btn-back'),
       btnStage1: this.container.querySelector('#btn-stage-1'),
       btnStage2: this.container.querySelector('#btn-stage-2'),
@@ -831,8 +811,8 @@ export class UIManager {
     const enabled = this.gameState.audioEnabled;
     if (this.els.audioBtnText) {
       this.els.audioBtnText.innerHTML = enabled
-        ? '&#128266; [ AUDIO: ON ]'
-        : '&#128263; [ AUDIO: OFF ]';
+        ? '&#128266; AUDIO: ON'
+        : '&#128263; AUDIO: OFF';
     }
     const modalAudioBtn = this.container.querySelector('#btn-modal-audio-toggle');
     if (modalAudioBtn) {
@@ -845,6 +825,7 @@ export class UIManager {
     // Subtle Sci-Fi hover tick across all interactive HUD controls
     const hoverSelectors = [
       '.corner-action-btn',
+      '.title-menu-btn',
       '.btn-start-frame',
       '.btn-back',
       '.icon-square-btn',
@@ -866,6 +847,13 @@ export class UIManager {
     this.els.btnStart.addEventListener('click', () => {
       if (this.callbacks.onStart) this.callbacks.onStart();
     });
+
+    if (this.els.btnTitleHangar) {
+      this.els.btnTitleHangar.addEventListener('click', () => {
+        if (this.audio) this.audio.playClick();
+        if (this.callbacks.onStart) this.callbacks.onStart();
+      });
+    }
 
     this.els.btnBack.addEventListener('click', () => {
       if (this.audio) this.audio.playClick();
