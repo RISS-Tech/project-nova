@@ -116,10 +116,12 @@ export class HangarScene {
     this.stage2TrophyAccent = null;
     this.stage3TrophyCrown = null;
     this.stage4TrophyCryo = null;
+    this.stage5TrophyDyson = null;
     this.stage1TrophyUnlocked = false;
     this.stage2TrophyUnlocked = false;
     this.stage3TrophyUnlocked = false;
     this.stage4TrophyUnlocked = false;
+    this.stage5TrophyUnlocked = false;
     this.upgradePulseTimer = 0;
     this.upgradeRingMesh = null;
     this.upgradeRingMat = null;
@@ -135,12 +137,15 @@ export class HangarScene {
     this.vistaStage4NebulaMat = null;
     this.vistaStage4CryoGroup = null;
     this.vistaCryoShards = [];
+    this.vistaStage5NebulaMat = null;
+    this.vistaStage5DysonGroup = null;
     this.vistaAsteroidGroup = null;
     this.vistaAsteroids = [];
     this.selectedStage = 1;
     this.stageBlend = 0; // 0 = STG 1 ORBIT | 1 = STG 2 ASTEROID
     this.stage3Blend = 0; // 1 = STG 3 NOVA CORE
     this.stage4Blend = 0; // 1 = STG 4 CRYO ORBIT
+    this.stage5Blend = 0; // 1 = STG 5 DYSON REACTOR
 
     // Safe Interior Camera Bounds derived from Hangar_Bay_Stats.txt (24m x 9.5m x 18m)
     // Inner walls ~X=±11.45, Z=±8.45, floor Y=-0.20, overhead girders Y=7.50 -> ~0.95m-1.0m+ margin
@@ -237,6 +242,7 @@ export class HangarScene {
     this._buildStage2TrophyAccent();
     this._buildStage3TrophyCrown();
     this._buildStage4TrophyCryo();
+    this._buildStage5TrophyDyson();
     this._buildUpgradePulseRing();
     this._buildLighting();
   }
@@ -297,7 +303,7 @@ export class HangarScene {
 
   setSelectedStage(stageNum) {
     const n = Number(stageNum);
-    this.selectedStage = n >= 4 ? 4 : n === 3 ? 3 : n === 2 ? 2 : 1;
+    this.selectedStage = n >= 5 ? 5 : n === 4 ? 4 : n === 3 ? 3 : n === 2 ? 2 : 1;
   }
 
   _initHangarPropsGLB() {
@@ -441,6 +447,9 @@ export class HangarScene {
     }
     if (this.stage4TrophyCryo) {
       registerObject('TROPHY_STAND', this.stage4TrophyCryo.group);
+    }
+    if (this.stage5TrophyDyson) {
+      registerObject('TROPHY_STAND', this.stage5TrophyDyson.group);
     }
     registerObject('BANNER_SLOT_01', this.bayTargets.BANNER_SLOT_01);
     registerObject('BANNER_SLOT_02', this.bayTargets.BANNER_SLOT_02);
@@ -726,23 +735,26 @@ export class HangarScene {
   }
 
   /**
-   * Updates the 3D Victory Trophy display on TROPHY_STAND for Stage 1–4 clears.
+   * Updates the 3D Victory Trophy display on TROPHY_STAND for Stage 1–5 clears.
    */
   setTrophyProgress({
     stage1Cleared = false,
     stage2Cleared = false,
     stage3Cleared = false,
     stage4Cleared = false,
+    stage5Cleared = false,
   } = {}) {
     this.stage1TrophyUnlocked = Boolean(stage1Cleared);
     this.stage2TrophyUnlocked = Boolean(stage2Cleared);
     this.stage3TrophyUnlocked = Boolean(stage3Cleared);
     this.stage4TrophyUnlocked = Boolean(stage4Cleared);
+    this.stage5TrophyUnlocked = Boolean(stage5Cleared);
     const anyUnlocked =
       this.stage1TrophyUnlocked ||
       this.stage2TrophyUnlocked ||
       this.stage3TrophyUnlocked ||
-      this.stage4TrophyUnlocked;
+      this.stage4TrophyUnlocked ||
+      this.stage5TrophyUnlocked;
 
     if (this.stage1Trophy) {
       this.stage1Trophy.group.visible = anyUnlocked;
@@ -778,8 +790,31 @@ export class HangarScene {
               : 0.86;
       this.stage4TrophyCryo.cryoGroup.position.y = this.stage4TrophyCryo.baseY;
     }
+    if (this.stage5TrophyDyson) {
+      this.stage5TrophyDyson.group.visible = this.stage5TrophyUnlocked;
+      const tierCountBefore5 =
+        (this.stage1TrophyUnlocked ? 1 : 0) +
+        (this.stage2TrophyUnlocked ? 1 : 0) +
+        (this.stage3TrophyUnlocked ? 1 : 0) +
+        (this.stage4TrophyUnlocked ? 1 : 0);
+      this.stage5TrophyDyson.baseY =
+        tierCountBefore5 === 4
+          ? 3.00
+          : tierCountBefore5 === 3
+            ? 2.52
+            : tierCountBefore5 === 2
+              ? 2.00
+              : tierCountBefore5 === 1
+                ? 1.46
+                : 0.86;
+      this.stage5TrophyDyson.dysonGroup.position.y = this.stage5TrophyDyson.baseY;
+    }
     if (this.trophyLightConeMat) {
-      if (this.stage4TrophyUnlocked) {
+      if (this.stage5TrophyUnlocked) {
+        this.trophyLightConeMat.uniforms.uOpacity.value = 0.48;
+        this.trophyLightConeMat.uniforms.uColorTop.value.setHex(0xfff4c2);
+        this.trophyLightConeMat.uniforms.uColorBot.value.setHex(0xffa818);
+      } else if (this.stage4TrophyUnlocked) {
         this.trophyLightConeMat.uniforms.uOpacity.value = 0.44;
         this.trophyLightConeMat.uniforms.uColorTop.value.setHex(0xe4fcff);
         this.trophyLightConeMat.uniforms.uColorBot.value.setHex(0x00d8ff);
@@ -856,14 +891,16 @@ export class HangarScene {
       }
     }
 
-    // 1b. Smooth Stage-Synced BAY_WINDOW atmosphere transition (STG 1 ORBIT <-> STG 2 ASTEROID <-> STG 3 NOVA CORE <-> STG 4 CRYO ORBIT)
+    // 1b. Smooth Stage-Synced BAY_WINDOW atmosphere transition (STG 1..5)
     const targetStageBlend = this.selectedStage === 2 ? 1.0 : 0.0;
     const targetStage3Blend = this.selectedStage === 3 ? 1.0 : 0.0;
     const targetStage4Blend = this.selectedStage === 4 ? 1.0 : 0.0;
+    const targetStage5Blend = this.selectedStage === 5 ? 1.0 : 0.0;
     const stageRate = 1 - Math.exp(-dt * 2.4);
     this.stageBlend += (targetStageBlend - this.stageBlend) * stageRate;
     this.stage3Blend += (targetStage3Blend - this.stage3Blend) * stageRate;
     this.stage4Blend += (targetStage4Blend - this.stage4Blend) * stageRate;
+    this.stage5Blend += (targetStage5Blend - this.stage5Blend) * stageRate;
 
     if (this.vistaAtmoMat) {
       this._tmpColorA.setHex(0x52dcff);
@@ -873,6 +910,8 @@ export class HangarScene {
       this.vistaAtmoMat.uniforms.uColor.value.lerp(this._tmpColorB, this.stage3Blend);
       this._tmpColorB.setHex(0x66f2ff);
       this.vistaAtmoMat.uniforms.uColor.value.lerp(this._tmpColorB, this.stage4Blend);
+      this._tmpColorB.setHex(0xffb830);
+      this.vistaAtmoMat.uniforms.uColor.value.lerp(this._tmpColorB, this.stage5Blend);
     }
     if (this.windowLight) {
       this._tmpColorA.setHex(0x6ecbff);
@@ -882,6 +921,8 @@ export class HangarScene {
       this.windowLight.color.lerp(this._tmpColorB, this.stage3Blend);
       this._tmpColorB.setHex(0x7ae8ff);
       this.windowLight.color.lerp(this._tmpColorB, this.stage4Blend);
+      this._tmpColorB.setHex(0x4be8b8);
+      this.windowLight.color.lerp(this._tmpColorB, this.stage5Blend);
     }
     if (this.vistaStage2NebulaMat) {
       this.vistaStage2NebulaMat.opacity =
@@ -920,6 +961,23 @@ export class HangarScene {
           if (shard.mesh.position.x < -40) shard.mesh.position.x = 40;
           shard.mesh.rotation.y += shard.ry * dt;
           shard.mesh.material.opacity = this.stage4Blend * shard.baseOpacity;
+        }
+      }
+    }
+    if (this.vistaStage5NebulaMat) {
+      this.vistaStage5NebulaMat.opacity =
+        this.stage5Blend * (0.78 + Math.sin(elapsed * 0.62) * 0.06);
+    }
+    if (this.vistaStage5DysonGroup) {
+      const showDyson = this.stage5Blend > 0.02;
+      this.vistaStage5DysonGroup.visible = showDyson;
+      if (showDyson) {
+        const ud = this.vistaStage5DysonGroup.userData;
+        if (ud.ringA) ud.ringA.rotation.z = elapsed * 0.22;
+        if (ud.ringB) ud.ringB.rotation.z = -elapsed * 0.30;
+        if (ud.star) ud.star.rotation.y = elapsed * 0.55;
+        for (const m of ud.mats || []) {
+          m.opacity = this.stage5Blend * m.userData.baseOpacity;
         }
       }
     }
@@ -1011,6 +1069,19 @@ export class HangarScene {
       t4.frostRing.rotation.x = Math.PI * 0.36 + Math.sin(elapsed * 1.3) * 0.16;
       t4.spiresGroup.rotation.y = elapsed * 0.82;
       t4.light.intensity = 4.0 + Math.sin(elapsed * 4.8) * 0.9;
+    }
+
+    // Animate Tier 5 Dyson Core Miniature Solar Star & Counter-Rotating Bronze-Gold Gyro Rings
+    if (this.stage5TrophyDyson && this.stage5TrophyDyson.group.visible) {
+      const t5 = this.stage5TrophyDyson;
+      const baseY = t5.baseY ?? 3.00;
+      t5.dysonGroup.position.y = baseY + Math.sin(elapsed * 3.3 + 4.0) * 0.05;
+      t5.starMesh.rotation.y = elapsed * 1.4;
+      t5.ringA.rotation.z = elapsed * 1.15;
+      t5.ringA.rotation.x = Math.PI * 0.32 + Math.sin(elapsed * 1.1) * 0.18;
+      t5.ringB.rotation.z = -elapsed * 1.35;
+      t5.ringB.rotation.y = -Math.PI * 0.25 + Math.cos(elapsed * 0.95) * 0.18;
+      t5.light.intensity = 4.5 + Math.sin(elapsed * 5.2) * 0.95;
     }
 
     // Animate Ship_Velocity Upgrade Pulse flash & rising energy ring
@@ -1894,6 +1965,69 @@ export class HangarScene {
     };
   }
 
+  /**
+   * 3D Tier 5 Dyson Trophy on TROPHY_STAND — Miniature Molten Solar Star Core +
+   * Dual Counter-Rotating Bronze-Gold Gyro Rings unlocked when Boss_DysonCore is defeated.
+   */
+  _buildStage5TrophyDyson() {
+    if (!this.stage1Trophy) return;
+
+    const group = new THREE.Group();
+    group.name = 'Stage5_DysonCore_Trophy_Star';
+    group.visible = this.stage5TrophyUnlocked;
+
+    const dysonGroup = new THREE.Group();
+    dysonGroup.position.y = 3.00;
+
+    const starMat = new THREE.MeshStandardMaterial({
+      color: 0xff9a18,
+      emissive: 0xff7800,
+      emissiveIntensity: 1.25,
+      metalness: 0.25,
+      roughness: 0.14,
+      flatShading: true,
+    });
+    const starMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 1), starMat);
+    dysonGroup.add(starMesh);
+
+    const ringAMat = new THREE.MeshStandardMaterial({
+      color: 0xd9a044,
+      emissive: 0xffb830,
+      emissiveIntensity: 0.55,
+      metalness: 0.88,
+      roughness: 0.22,
+    });
+    const ringA = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.032, 8, 28), ringAMat);
+    dysonGroup.add(ringA);
+
+    const ringBMat = new THREE.MeshBasicMaterial({
+      color: 0xffe066,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ringB = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.02, 8, 28), ringBMat);
+    dysonGroup.add(ringB);
+
+    group.add(dysonGroup);
+
+    const light = new THREE.PointLight(0xffa818, 4.5, 7.0, 1.8);
+    light.position.set(0, 3.00, 0);
+    group.add(light);
+
+    this.stage1Trophy.group.add(group);
+    this.stage5TrophyDyson = {
+      group,
+      dysonGroup,
+      starMesh,
+      ringA,
+      ringB,
+      light,
+      baseY: 3.00,
+    };
+  }
+
   _buildUpgradePulseRing() {
     const geo = new THREE.TorusGeometry(3.45, 0.08, 12, 48);
     geo.rotateX(Math.PI / 2);
@@ -2344,6 +2478,82 @@ export class HangarScene {
     }
     this.vistaStage4CryoGroup = cryoGroup;
     vistaGroup.add(cryoGroup);
+
+    // 8. Stage 5 Dyson Reactor Vista (emerald sea-teal + warm solar amber nebula + rotating Dyson rings & miniature star)
+    const stg5Tex = this._createNebulaCloudTexture(
+      [
+        { inner: 'rgba(28, 178, 146, 0.36)', mid: 'rgba(12, 74, 62, 0.16)' },
+        { inner: 'rgba(255, 172, 46, 0.30)', mid: 'rgba(145, 78, 18, 0.12)' },
+      ],
+      41
+    );
+    this.vistaStage5NebulaMat = new THREE.MeshBasicMaterial({
+      map: stg5Tex,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const stg5NebMesh = new THREE.Mesh(new THREE.PlaneGeometry(54, 30), this.vistaStage5NebulaMat);
+    stg5NebMesh.position.set(-0.4, 5.0, -18.8);
+    stg5NebMesh.rotation.z = 0.03;
+    vistaGroup.add(stg5NebMesh);
+
+    const dysonVistaGroup = new THREE.Group();
+    dysonVistaGroup.name = 'Vista_Stage5_Dyson_Reactor';
+    dysonVistaGroup.position.set(0.5, 5.6, -18.5);
+    dysonVistaGroup.visible = false;
+
+    const dStarMat = new THREE.MeshBasicMaterial({
+      color: 0xffa818,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    dStarMat.userData.baseOpacity = 0.85;
+    const dStar = new THREE.Mesh(new THREE.IcosahedronGeometry(1.35, 1), dStarMat);
+    dStar.raycast = () => {};
+    dysonVistaGroup.add(dStar);
+
+    const dRingAMat = new THREE.MeshBasicMaterial({
+      color: 0xd9a044,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    dRingAMat.userData.baseOpacity = 0.72;
+    const dRingA = new THREE.Mesh(new THREE.TorusGeometry(4.1, 0.18, 8, 40), dRingAMat);
+    dRingA.rotation.set(Math.PI * 0.34, Math.PI * 0.18, 0);
+    dRingA.raycast = () => {};
+    dysonVistaGroup.add(dRingA);
+
+    const dRingBMat = new THREE.MeshBasicMaterial({
+      color: 0x2ee8a5,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    dRingBMat.userData.baseOpacity = 0.62;
+    const dRingB = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.11, 8, 36), dRingBMat);
+    dRingB.rotation.set(-Math.PI * 0.38, -Math.PI * 0.22, 0.4);
+    dRingB.raycast = () => {};
+    dysonVistaGroup.add(dRingB);
+
+    dysonVistaGroup.userData = {
+      star: dStar,
+      ringA: dRingA,
+      ringB: dRingB,
+      mats: [dStarMat, dRingAMat, dRingBMat],
+    };
+    this.vistaStage5DysonGroup = dysonVistaGroup;
+    vistaGroup.add(dysonVistaGroup);
 
     this.group.add(vistaGroup);
   }

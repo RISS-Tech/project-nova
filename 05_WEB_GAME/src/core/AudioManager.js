@@ -2219,6 +2219,270 @@ export class AudioManager {
     }
   }
 
+  /**
+   * Heavy solar railgun discharge for Boss_DysonCore (debounced 90ms).
+   */
+  playDysonRailgunShot() {
+    if (!this._canPlay()) return;
+    const nowMs = performance.now();
+    if (nowMs - (this._lastDysonRailTime || 0) < 90) return;
+    this._lastDysonRailTime = nowMs;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const jitter = 0.95 + Math.random() * 0.1;
+
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(150 * jitter, t);
+    sub.frequency.exponentialRampToValueAtTime(42, t + 0.15);
+    subGain.gain.setValueAtTime(0.0001, t);
+    subGain.gain.linearRampToValueAtTime(0.125, t + 0.006);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 0.19);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 2.4;
+    lp.frequency.setValueAtTime(2600 * jitter, t);
+    lp.frequency.exponentialRampToValueAtTime(420, t + 0.15);
+    lp.connect(this.sfxGain);
+
+    const body = ctx.createOscillator();
+    const bg = ctx.createGain();
+    body.type = 'sawtooth';
+    body.frequency.setValueAtTime(1240 * jitter, t);
+    body.frequency.exponentialRampToValueAtTime(210 * jitter, t + 0.14);
+    bg.gain.setValueAtTime(0.0001, t);
+    bg.gain.linearRampToValueAtTime(0.09, t + 0.005);
+    bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    body.connect(bg);
+    bg.connect(lp);
+    body.start(t);
+    body.stop(t + 0.18);
+
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1550, t);
+      bp.Q.value = 1.4;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.09, t + 0.005);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      noise.start(t, Math.random() * 1.2, 0.16);
+    }
+  }
+
+  /**
+   * Resonant Dyson megastructure sub-hum + golden triad pulse for Dyson Ring Barrage (debounced 120ms).
+   */
+  playDysonRingPulse() {
+    if (!this._canPlay()) return;
+    const nowMs = performance.now();
+    if (nowMs - (this._lastDysonRingTime || 0) < 120) return;
+    this._lastDysonRingTime = nowMs;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(110, t);
+    sub.frequency.exponentialRampToValueAtTime(40, t + 0.36);
+    subGain.gain.setValueAtTime(0.0001, t);
+    subGain.gain.linearRampToValueAtTime(0.18, t + 0.018);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.40);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 0.42);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(3000, t);
+    filter.connect(this.sfxGain);
+
+    [329.63, 493.88, 659.25].forEach((freq, idx) => {
+      const st = t + idx * 0.036;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, st);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, st + 0.28);
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.linearRampToValueAtTime(0.06 - idx * 0.01, st + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.32);
+      osc.connect(g);
+      g.connect(filter);
+      osc.start(st);
+      osc.stop(st + 0.35);
+    });
+  }
+
+  /**
+   * Scorching solar flare corona eruption for Boss_DysonCore (debounced 120ms).
+   */
+  playSolarCoronaBurst() {
+    if (!this._canPlay()) return;
+    const nowMs = performance.now();
+    if (nowMs - (this._lastSolarBurstTime || 0) < 120) return;
+    this._lastSolarBurstTime = nowMs;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(165, t);
+    sub.frequency.exponentialRampToValueAtTime(38, t + 0.30);
+    subGain.gain.setValueAtTime(0.0001, t);
+    subGain.gain.linearRampToValueAtTime(0.17, t + 0.012);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 0.36);
+
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(740, t);
+    osc.frequency.exponentialRampToValueAtTime(1180, t + 0.22);
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.linearRampToValueAtTime(0.055, t + 0.014);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+    osc.connect(og);
+    og.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.28);
+
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.2;
+      bp.frequency.setValueAtTime(2400, t);
+      bp.frequency.exponentialRampToValueAtTime(420, t + 0.28);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.125, t + 0.01);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.30);
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      noise.start(t, Math.random() * 1.1, 0.33);
+    }
+  }
+
+  /**
+   * Monumental rising solar fusion charge (1.00s) for Boss_DysonCore Solar Beam telegraph.
+   */
+  playSolarBeamCharge() {
+    if (!this._canPlay()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 3.4;
+    lp.frequency.setValueAtTime(540, t);
+    lp.frequency.exponentialRampToValueAtTime(3200, t + 0.96);
+    lp.connect(this.sfxGain);
+
+    const osc1 = ctx.createOscillator();
+    const g1 = ctx.createGain();
+    osc1.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(180, t);
+    osc1.frequency.exponentialRampToValueAtTime(1420, t + 0.96);
+    g1.gain.setValueAtTime(0.0001, t);
+    g1.gain.linearRampToValueAtTime(0.105, t + 0.82);
+    g1.gain.exponentialRampToValueAtTime(0.0001, t + 1.00);
+    osc1.connect(g1);
+    g1.connect(lp);
+    osc1.start(t);
+    osc1.stop(t + 1.02);
+
+    const osc2 = ctx.createOscillator();
+    const g2 = ctx.createGain();
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(360, t);
+    osc2.frequency.exponentialRampToValueAtTime(2140, t + 0.96);
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.linearRampToValueAtTime(0.072, t + 0.82);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + 1.00);
+    osc2.connect(g2);
+    g2.connect(lp);
+    osc2.start(t);
+    osc2.stop(t + 1.02);
+  }
+
+  /**
+   * Molten solar fusion beam roar (1.15s) for Boss_DysonCore Solar Beam fire.
+   */
+  playSolarBeamFire() {
+    if (!this._canPlay()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(120, t);
+    sub.frequency.exponentialRampToValueAtTime(48, t + 1.12);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1280, t);
+    lp.frequency.exponentialRampToValueAtTime(290, t + 1.12);
+
+    subGain.gain.setValueAtTime(0.0001, t);
+    subGain.gain.linearRampToValueAtTime(0.19, t + 0.035);
+    subGain.gain.setValueAtTime(0.16, t + 0.86);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 1.15);
+
+    sub.connect(lp);
+    lp.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 1.18);
+
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      noise.loop = true;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.3;
+      bp.frequency.setValueAtTime(1180, t);
+      bp.frequency.exponentialRampToValueAtTime(420, t + 1.12);
+
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.15, t + 0.04);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 1.14);
+
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      noise.start(t);
+      noise.stop(t + 1.16);
+    }
+  }
+
   stopBGM(fadeSeconds = 1.0) {
     this._clearBossSequenceTimer();
     this.desiredBgmKey = null;

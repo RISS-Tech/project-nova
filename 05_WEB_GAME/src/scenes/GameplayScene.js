@@ -228,8 +228,14 @@ export class GameplayScene {
       intermissionTimer: 1.35,
     };
 
-    // Bosses (Stage 1: Boss_VoidHarbinger | Stage 2: Boss_AsteroidCore | Stage 3: Boss_NovaSovereign | Stage 4: Boss_CryoLeviathan) & Telegraph Beam
-    this.bossModels = { void_harbinger: null, asteroid_core: null, nova_sovereign: null, cryo_leviathan: null };
+    // Bosses (Stage 1..5: VoidHarbinger | AsteroidCore | NovaSovereign | CryoLeviathan | DysonCore) & Telegraph Beam
+    this.bossModels = {
+      void_harbinger: null,
+      asteroid_core: null,
+      nova_sovereign: null,
+      cryo_leviathan: null,
+      dyson_core: null,
+    };
     this.boss = {
       id: 'void_harbinger',
       spec: BOSS_SPEC,
@@ -241,8 +247,11 @@ export class GameplayScene {
       coreAuraMesh: null,
       coreAuraMat: null,
       coreFrostRing: null,
+      coreSolarRingA: null,
+      coreSolarRingB: null,
       novaRingWave: 0,
       cryoRingWave: 0,
+      dysonRingWave: 0,
       state: 'inactive', // 'inactive' | 'warning' | 'entering' | 'fighting' | 'dying' | 'defeated'
       stateTimer: 0,
       hp: BOSS_SPEC.maxHp,
@@ -288,6 +297,7 @@ export class GameplayScene {
     this.mineSpawnTimer = 2.5;
     this.stage3Fx = null;
     this.stage4Fx = null;
+    this.stage5Fx = null;
 
     // Parallax scrolling space layers & lights
     this.starLayers = [];
@@ -317,6 +327,7 @@ export class GameplayScene {
     this._buildMinePool();
     this._buildStage3Fx();
     this._buildStage4Fx();
+    this._buildStage5Fx();
     this._buildBossBeamVisuals();
   }
 
@@ -422,18 +433,24 @@ export class GameplayScene {
     this.bossModels.cryo_leviathan.visible = false;
     this.group.add(this.bossModels.cryo_leviathan);
 
+    this.bossModels.dyson_core = this.assetLoader.createBossModel('dyson_core');
+    this.bossModels.dyson_core.visible = false;
+    this.group.add(this.bossModels.dyson_core);
+
     this._selectActiveBossModel('void_harbinger');
   }
 
   _selectActiveBossModel(bossId = 'void_harbinger') {
     const key =
-      bossId === 'cryo_leviathan'
-        ? 'cryo_leviathan'
-        : bossId === 'nova_sovereign'
-          ? 'nova_sovereign'
-          : bossId === 'asteroid_core'
-            ? 'asteroid_core'
-            : 'void_harbinger';
+      bossId === 'dyson_core'
+        ? 'dyson_core'
+        : bossId === 'cryo_leviathan'
+          ? 'cryo_leviathan'
+          : bossId === 'nova_sovereign'
+            ? 'nova_sovereign'
+            : bossId === 'asteroid_core'
+              ? 'asteroid_core'
+              : 'void_harbinger';
     for (const [id, mdl] of Object.entries(this.bossModels)) {
       if (mdl) mdl.visible = false;
       void id;
@@ -450,32 +467,67 @@ export class GameplayScene {
     this.boss.coreAuraMesh = root?.userData?.coreAuraMesh || null;
     this.boss.coreAuraMat = root?.userData?.coreAuraMat || null;
     this.boss.coreFrostRing = root?.userData?.coreFrostRing || null;
+    this.boss.coreSolarRingA = root?.userData?.coreSolarRingA || null;
+    this.boss.coreSolarRingB = root?.userData?.coreSolarRingB || null;
     this._applyBossBeamTheme(key);
   }
 
   _applyBossBeamTheme(bossId = 'void_harbinger') {
     const b = this.boss;
+    const isDysonCore = bossId === 'dyson_core';
     const isCryoLeviathan = bossId === 'cryo_leviathan';
     const isNovaSovereign = bossId === 'nova_sovereign';
     const isAsteroidCore = bossId === 'asteroid_core';
     if (b.telegraphMat) {
       b.telegraphMat.color.setHex(
-        isCryoLeviathan ? 0x4de8ff : isNovaSovereign ? 0xff2e4d : isAsteroidCore ? 0xc84bff : 0xff3b3b
+        isDysonCore
+          ? 0xffd166
+          : isCryoLeviathan
+            ? 0x4de8ff
+            : isNovaSovereign
+              ? 0xff2e4d
+              : isAsteroidCore
+                ? 0xc84bff
+                : 0xff3b3b
       );
     }
     if (b.chargeMat) {
       b.chargeMat.color.setHex(
-        isCryoLeviathan ? 0x9ef6ff : isNovaSovereign ? 0xffd166 : isAsteroidCore ? 0xff7a1a : 0xff9a3c
+        isDysonCore
+          ? 0xfff2be
+          : isCryoLeviathan
+            ? 0x9ef6ff
+            : isNovaSovereign
+              ? 0xffd166
+              : isAsteroidCore
+                ? 0xff7a1a
+                : 0xff9a3c
       );
     }
     if (b.beamCoreMat) {
       b.beamCoreMat.color.setHex(
-        isCryoLeviathan ? 0xf0fdff : isNovaSovereign ? 0xfff4d2 : isAsteroidCore ? 0xffe3ff : 0xfff5dc
+        isDysonCore
+          ? 0xfffbe6
+          : isCryoLeviathan
+            ? 0xf0fdff
+            : isNovaSovereign
+              ? 0xfff4d2
+              : isAsteroidCore
+                ? 0xffe3ff
+                : 0xfff5dc
       );
     }
     if (b.beamOuterMat) {
       b.beamOuterMat.color.setHex(
-        isCryoLeviathan ? 0x00b8ff : isNovaSovereign ? 0xff2e4d : isAsteroidCore ? 0xc84bff : 0xff3b1f
+        isDysonCore
+          ? 0xff8c1a
+          : isCryoLeviathan
+            ? 0x00b8ff
+            : isNovaSovereign
+              ? 0xff2e4d
+              : isAsteroidCore
+                ? 0xc84bff
+                : 0xff3b1f
       );
     }
   }
@@ -559,7 +611,7 @@ export class GameplayScene {
   enter(camera, autoFire = false, effectiveStats = null, stageNumber = 1) {
     this.group.visible = true;
     const nStage = Number(stageNumber);
-    this.currentStage = nStage >= 4 ? 4 : nStage === 3 ? 3 : nStage === 2 ? 2 : 1;
+    this.currentStage = nStage >= 5 ? 5 : nStage === 4 ? 4 : nStage === 3 ? 3 : nStage === 2 ? 2 : 1;
     this.stage2Complete = false;
     this.asteroidSpawnTimer = 0.8;
     this.mineSpawnTimer = 2.5;
@@ -1462,6 +1514,39 @@ export class GameplayScene {
     const midY = (minY + maxY) * 0.5;
     const spanY = maxY - minY;
     const spawns = [];
+
+    if (this.currentStage === 5) {
+      // Stage 5: Dyson Reactor — Grand Finale gauntlet with Dyson-Elite gunships, turrets & fast scouts
+      if (ws.waveIndex === 1) {
+        const laneY = midY + (Math.random() - 0.5) * spanY * 0.22;
+        for (let i = 0; i < 6; i++) {
+          spawns.push({ type: 'SCOUT_DRONE', delay: i * 0.2, baseY: laneY, phase: i * 0.48, amp: 3.1, speed: 18.2 });
+        }
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.45, baseY: midY + spanY * 0.2, holdX: this.bounds.maxX * 0.52, phase: 0.2, elite: 'dyson' });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.95, baseY: midY - spanY * 0.2, holdX: this.bounds.maxX * 0.62, phase: 2.4, elite: 'dyson' });
+        spawns.push({ type: 'MOUNTED_TURRET', mountSide: 'bottom', delay: 1.25, elite: 'dyson' });
+      } else if (ws.waveIndex === 2) {
+        spawns.push({ type: 'MOUNTED_TURRET', mountSide: 'bottom', delay: 0.1, elite: 'dyson' });
+        spawns.push({ type: 'MOUNTED_TURRET', mountSide: 'top', delay: 0.55, elite: 'dyson' });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.45, baseY: midY + spanY * 0.24, holdX: this.bounds.maxX * 0.5, phase: 0.7, elite: 'dyson' });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.95, baseY: midY - spanY * 0.24, holdX: this.bounds.maxX * 0.6, phase: 2.9, elite: 'dyson' });
+        for (let i = 0; i < 6; i++) {
+          spawns.push({ type: 'SCOUT_DRONE', delay: 1.25 + i * 0.22, baseY: midY, phase: i * 0.6, amp: 3.2, speed: 18.4 });
+        }
+      } else {
+        spawns.push({ type: 'MOUNTED_TURRET', mountSide: 'bottom', delay: 0.1, elite: 'dyson' });
+        spawns.push({ type: 'MOUNTED_TURRET', mountSide: 'top', delay: 0.5, elite: 'dyson' });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.4, baseY: midY + spanY * 0.26, holdX: this.bounds.maxX * 0.48, phase: 0.3, elite: 'dyson' });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.85, baseY: midY, holdX: this.bounds.maxX * 0.6, phase: 1.6, elite: 'dyson' });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 1.35, baseY: midY - spanY * 0.26, holdX: this.bounds.maxX * 0.54, phase: 3.0, elite: 'dyson' });
+        for (let i = 0; i < 7; i++) {
+          spawns.push({ type: 'SCOUT_DRONE', delay: 1.55 + i * 0.2, baseY: i % 2 === 0 ? midY + spanY * 0.14 : midY - spanY * 0.14, phase: i * 0.5, amp: 3.0, speed: 18.8 });
+        }
+      }
+      ws.pendingSpawns = spawns;
+      ws.intermissionTimer = 1.1;
+      return;
+    }
 
     if (this.currentStage === 4) {
       // Stage 4: Cryo Orbit — agile glacial gauntlet with Cryo-Elite gunships, turrets & fast scouts
@@ -2488,19 +2573,22 @@ export class GameplayScene {
 
   _startBossWarning() {
     const bossId =
-      this.currentStage === 4
-        ? 'cryo_leviathan'
-        : this.currentStage === 3
-          ? 'nova_sovereign'
-          : this.currentStage === 2
-            ? 'asteroid_core'
-            : 'void_harbinger';
+      this.currentStage === 5
+        ? 'dyson_core'
+        : this.currentStage === 4
+          ? 'cryo_leviathan'
+          : this.currentStage === 3
+            ? 'nova_sovereign'
+            : this.currentStage === 2
+              ? 'asteroid_core'
+              : 'void_harbinger';
     this._selectActiveBossModel(bossId);
     const b = this.boss;
     b.state = 'warning';
     b.stateTimer = BOSS_WARNING_DURATION;
     b.novaRingWave = 0;
     b.cryoRingWave = 0;
+    b.dysonRingWave = 0;
 
     if (this.callbacks.onBossWarning) {
       this.callbacks.onBossWarning(true);
@@ -2561,7 +2649,8 @@ export class GameplayScene {
 
     if (!b.root) return;
 
-    // Animate dreadnought thruster flicker (+ FX_Core aura pulse for Nova Sovereign & Cryo Leviathan)
+    // Animate dreadnought thruster flicker (+ FX_Core aura pulse for Nova Sovereign, Cryo Leviathan & Dyson Core)
+    const isDysonCore = b.id === 'dyson_core';
     const isCryoLeviathan = b.id === 'cryo_leviathan';
     const isNovaSovereign = b.id === 'nova_sovereign';
     const isAsteroidCore = b.id === 'asteroid_core';
@@ -2569,10 +2658,22 @@ export class GameplayScene {
     const p2Alt = Math.sin(elapsed * 18) > 0 ? 0xc84bff : 0xff4500;
     const sovAlt = Math.sin(elapsed * 22) > 0 ? 0xff2e4d : 0xffd166;
     const cryoAlt = Math.sin(elapsed * 20) > 0 ? 0x00c8ff : 0x8cf4ff;
-    const phaseThrusterLen = b.phase >= 3 ? (isCryoLeviathan ? 1.45 : 1.42) : b.phase === 2 ? 1.25 : 1.0;
+    const dysonAlt = Math.sin(elapsed * 22) > 0 ? 0xff7800 : 0xffe066;
+    const phaseThrusterLen =
+      b.phase >= 3
+        ? isDysonCore
+          ? 1.48
+          : isCryoLeviathan
+            ? 1.45
+            : 1.42
+        : b.phase === 2
+          ? 1.25
+          : 1.0;
     for (const th of b.thrusterMeshes) {
       th.mesh.scale.set(1, 1, thrusterFlicker * phaseThrusterLen);
-      if (isCryoLeviathan) {
+      if (isDysonCore) {
+        th.mat.color.setHex(b.phase >= 2 ? dysonAlt : 0xff8818);
+      } else if (isCryoLeviathan) {
         th.mat.color.setHex(b.phase >= 2 ? cryoAlt : 0x00c8ff);
       } else if (isNovaSovereign) {
         th.mat.color.setHex(b.phase >= 2 ? sovAlt : 0xff5a1f);
@@ -2588,7 +2689,9 @@ export class GameplayScene {
       const auraPulse = 1.0 + Math.sin(elapsed * auraSpeed) * 0.16;
       b.coreAuraMesh.scale.setScalar(auraPulse * (b.phase >= 3 ? 1.24 : b.phase === 2 ? 1.12 : 1.0));
       b.coreAuraMat.opacity = (b.phase >= 3 ? 0.42 : b.phase === 2 ? 0.32 : 0.22) + Math.sin(elapsed * auraSpeed) * 0.08;
-      if (isCryoLeviathan) {
+      if (isDysonCore) {
+        b.coreAuraMat.color.setHex(b.phase >= 3 && Math.sin(elapsed * 20) > 0 ? 0xffe066 : 0xff8c1a);
+      } else if (isCryoLeviathan) {
         b.coreAuraMat.color.setHex(b.phase >= 3 && Math.sin(elapsed * 20) > 0 ? 0xc8f8ff : 0x00d8ff);
       } else {
         b.coreAuraMat.color.setHex(b.phase >= 3 && Math.sin(elapsed * 20) > 0 ? 0xffd166 : 0xff2e4d);
@@ -2598,6 +2701,16 @@ export class GameplayScene {
       const ringSpeed = b.phase >= 3 ? 2.8 : b.phase === 2 ? 1.7 : 0.9;
       b.coreFrostRing.rotation.z = elapsed * ringSpeed;
       b.coreFrostRing.rotation.x = Math.PI * 0.35 + Math.sin(elapsed * (ringSpeed * 0.6)) * 0.22;
+    }
+    if (b.coreSolarRingA) {
+      const sSpeed = b.phase >= 3 ? 2.9 : b.phase === 2 ? 1.8 : 0.95;
+      b.coreSolarRingA.rotation.z = elapsed * sSpeed;
+      b.coreSolarRingA.rotation.x = Math.PI * 0.34 + Math.sin(elapsed * (sSpeed * 0.5)) * 0.20;
+    }
+    if (b.coreSolarRingB) {
+      const sSpeedB = b.phase >= 3 ? -2.4 : b.phase === 2 ? -1.45 : -0.78;
+      b.coreSolarRingB.rotation.z = elapsed * sSpeedB;
+      b.coreSolarRingB.rotation.y = -Math.PI * 0.22 + Math.cos(elapsed * 1.1) * 0.22;
     }
 
     // 2. Smooth Boss Entrance Glide (invulnerable while entering)
@@ -2658,11 +2771,19 @@ export class GameplayScene {
         this._updateBossBeam(dt, elapsed);
       }
 
-      // Update active multi-shot burst (Cryo Railguns/Frost Ring | Sovereign Railguns/Nova Ring | Flak | Aimed)
+      // Update active multi-shot burst (Dyson Railguns/Solar Ring | Cryo Railguns/Frost Ring | Sovereign Railguns/Nova Ring | Flak | Aimed)
       if (b.burstRemaining > 0 && this.playerAlive) {
         b.burstTimer -= dt;
         if (b.burstTimer <= 0) {
-          if (b.burstMode === 'cryo_rail') {
+          if (b.burstMode === 'dyson_rail') {
+            this._fireBossDysonRailguns();
+            b.burstTimer = b.phase >= 3 ? 0.17 : 0.21;
+          } else if (b.burstMode === 'dyson_ring') {
+            const offset = b.dysonRingWave % 2 === 1 ? Math.PI / 8 : 0;
+            this._fireBossDysonRing(8, 18.8, offset);
+            b.dysonRingWave += 1;
+            b.burstTimer = 0.38;
+          } else if (b.burstMode === 'cryo_rail') {
             this._fireBossCryoRailguns();
             b.burstTimer = b.phase >= 3 ? 0.17 : 0.21;
           } else if (b.burstMode === 'cryo_ring') {
@@ -2709,7 +2830,8 @@ export class GameplayScene {
       b.root.position.y -= dt * 0.45;
       b.root.rotation.z = Math.sin(elapsed * 24) * 0.06 - b.stateTimer * 0.08;
 
-      const maxDeathBursts = b.id === 'nova_sovereign' || b.id === 'cryo_leviathan' ? 7 : 6;
+      const maxDeathBursts =
+        b.id === 'dyson_core' ? 8 : b.id === 'nova_sovereign' || b.id === 'cryo_leviathan' ? 7 : 6;
       if (b.deathBurstTimer <= 0 && b.deathBurstCount < maxDeathBursts) {
         const ox = (Math.random() - 0.5) * 7.2;
         const oy = (Math.random() - 0.5) * 4.0;
@@ -2748,6 +2870,64 @@ export class GameplayScene {
     const b = this.boss;
     const idx = b.attackIndex;
     b.attackIndex += 1;
+
+    if (b.id === 'dyson_core') {
+      if (b.phase === 1) {
+        // Phase 1 (100%-66% HP): 5-Way Solar Corona Spread -> 3-Round Twin Solar Railguns -> Side Solar Emitters
+        const cycle = idx % 3;
+        if (cycle === 0) {
+          this._fireBossSpread(5, 0.56, 20.8, 0xff8c1a, 0xffe066);
+          if (this.audio) this.audio.playSolarCoronaBurst();
+          b.attackCooldown = 1.75;
+        } else if (cycle === 1) {
+          b.burstMode = 'dyson_rail';
+          b.burstRemaining = 3;
+          b.burstTimer = 0;
+          b.attackCooldown = 1.85;
+        } else {
+          this._fireBossDysonSideEmitters(false);
+          b.attackCooldown = 1.95;
+        }
+      } else if (b.phase === 2) {
+        // Phase 2 (66%-33% HP): Solar Fusion Beam -> 10-Way Dyson Ring Pulse (FX_Core) -> Twin Solar Railguns -> Enraged Side Emitters
+        const cycle = idx % 4;
+        if (cycle === 0) {
+          this._startBossTelegraphBeam();
+          b.attackCooldown = 1.35;
+        } else if (cycle === 1) {
+          this._fireBossDysonRing(10, 17.8, 0);
+          b.attackCooldown = 1.45;
+        } else if (cycle === 2) {
+          b.burstMode = 'dyson_rail';
+          b.burstRemaining = 3;
+          b.burstTimer = 0;
+          b.attackCooldown = 1.45;
+        } else {
+          this._fireBossDysonSideEmitters(true);
+          b.attackCooldown = 1.50;
+        }
+      } else {
+        // Phase 3 (<33% HP): Solar Fusion Beam -> Dual Staggered Supernova Rings (FX_Core) -> Rapid 4-Round Spread Solar Railguns + Enraged Side Emitters
+        const cycle = idx % 3;
+        if (cycle === 0) {
+          this._startBossTelegraphBeam();
+          b.attackCooldown = 1.25;
+        } else if (cycle === 1) {
+          b.burstMode = 'dyson_ring';
+          b.burstRemaining = 2;
+          b.burstTimer = 0;
+          b.dysonRingWave = 0;
+          b.attackCooldown = 1.35;
+        } else {
+          b.burstMode = 'dyson_rail';
+          b.burstRemaining = 4;
+          b.burstTimer = 0;
+          this._fireBossDysonSideEmitters(true);
+          b.attackCooldown = 1.40;
+        }
+      }
+      return;
+    }
 
     if (b.id === 'cryo_leviathan') {
       if (b.phase === 1) {
@@ -3232,12 +3412,109 @@ export class GameplayScene {
     if (this.audio) this.audio.playCryoFrostRing();
   }
 
+  _fireBossDysonRailguns() {
+    const isP3 = this.boss.phase >= 3;
+    const speed = isP3 ? 28.0 : this.boss.phase === 2 ? 25.5 : 23.0;
+    const muzzleKeys = ['railgunL', 'railgunR'];
+    for (let k = 0; k < muzzleKeys.length; k++) {
+      const pos = this._getBossMuzzlePos(
+        muzzleKeys[k],
+        new THREE.Vector3(-6.0, k === 0 ? 3.5 : -3.5, 0.5)
+      );
+      const ox = pos.x;
+      const oy = pos.y;
+      const dx = this.shipPos.x - ox;
+      const dy = this.shipPos.y - oy;
+      const len = Math.hypot(dx, dy) || 1;
+      const dirX = Math.min(-0.42, dx / len);
+      const dirY = dy / len;
+      const norm = Math.hypot(dirX, dirY) || 1;
+      const baseAng = Math.atan2(dirY / norm, dirX / norm);
+
+      this._spawnEnemyBullet(
+        ox,
+        oy,
+        Math.cos(baseAng) * speed,
+        Math.sin(baseAng) * speed,
+        16,
+        0xff8c1a
+      );
+      if (isP3) {
+        const sOff = THREE.MathUtils.degToRad(9);
+        this._spawnEnemyBullet(
+          ox,
+          oy,
+          Math.cos(baseAng + (k === 0 ? sOff : -sOff)) * (speed * 0.92),
+          Math.sin(baseAng + (k === 0 ? sOff : -sOff)) * (speed * 0.92),
+          13,
+          0xffe066
+        );
+      }
+      this._spawnHitSpark(ox, oy, 0xffe066);
+    }
+    if (this.audio) this.audio.playDysonRailgunShot();
+  }
+
+  _fireBossDysonSideEmitters(enraged = false) {
+    const muzzleKeys = ['sideL', 'sideR'];
+    const mineSpeed = enraged ? 13.8 : 11.2;
+
+    for (let k = 0; k < muzzleKeys.length; k++) {
+      const pos = this._getBossMuzzlePos(
+        muzzleKeys[k],
+        new THREE.Vector3(-0.8, k === 0 ? 5.9 : -5.9, 0.1)
+      );
+      const ox = pos.x;
+      const oy = pos.y;
+      const dx = this.shipPos.x - ox;
+      const dy = this.shipPos.y - oy + (k === 0 ? 1.4 : -1.4);
+      const len = Math.hypot(dx, dy) || 1;
+      const dirX = Math.min(-0.55, dx / len);
+      const dirY = THREE.MathUtils.clamp(dy / len, -0.55, 0.55);
+      const norm = Math.hypot(dirX, dirY) || 1;
+
+      this._spawnBossMine(ox, oy, (dirX / norm) * mineSpeed, (dirY / norm) * mineSpeed);
+      this._spawnHitSpark(ox, oy, 0xffd166);
+
+      if (enraged) {
+        this._spawnEnemyBullet(
+          ox - 0.3,
+          oy,
+          (dirX / norm) * 23.0,
+          (dirY / norm) * 23.0 + (k === 0 ? -2.0 : 2.0),
+          14,
+          0x2ee8a5
+        );
+      }
+    }
+    if (this.audio) this.audio.playSolarCoronaBurst();
+  }
+
+  _fireBossDysonRing(count = 10, speed = 17.8, phaseOffset = 0) {
+    const corePos = this._getBossMuzzlePos('core', new THREE.Vector3(0, 0, 0));
+    const cx = corePos.x;
+    const cy = corePos.y;
+
+    for (let i = 0; i < count; i++) {
+      const ang = phaseOffset + (i / count) * Math.PI * 2;
+      const col = i % 2 === 0 ? 0xff8c1a : 0xffe066;
+      this._spawnEnemyBullet(cx, cy, Math.cos(ang) * speed, Math.sin(ang) * speed, 15, col);
+    }
+
+    if (this.boss.coreAuraMesh) {
+      this.boss.coreAuraMesh.scale.setScalar(1.75);
+    }
+    this._spawnHitSpark(cx, cy, 0xffe066);
+    if (this.audio) this.audio.playDysonRingPulse();
+  }
+
   _startBossTelegraphBeam() {
     const b = this.boss;
+    const isDysonCore = b.id === 'dyson_core';
     const isCryoLeviathan = b.id === 'cryo_leviathan';
     const isNovaSovereign = b.id === 'nova_sovereign';
     const isAsteroidCore = b.id === 'asteroid_core';
-    const teleDur = isCryoLeviathan ? 0.98 : isNovaSovereign ? 0.95 : isAsteroidCore ? 0.90 : 0.82;
+    const teleDur = isDysonCore ? 1.00 : isCryoLeviathan ? 0.98 : isNovaSovereign ? 0.95 : isAsteroidCore ? 0.90 : 0.82;
     b.beamState = 'telegraph';
     b.beamTimer = teleDur;
     this._applyBossBeamTheme(b.id);
@@ -3251,7 +3528,8 @@ export class GameplayScene {
       b.beamOuterMesh.visible = false;
     }
     if (this.audio) {
-      if (isCryoLeviathan) this.audio.playCryoBeamCharge();
+      if (isDysonCore) this.audio.playSolarBeamCharge();
+      else if (isCryoLeviathan) this.audio.playCryoBeamCharge();
       else this.audio.playBossBeamCharge();
     }
   }
@@ -3260,11 +3538,12 @@ export class GameplayScene {
     const b = this.boss;
     if (!b.beamGroup) return;
 
+    const isDysonCore = b.id === 'dyson_core';
     const isCryoLeviathan = b.id === 'cryo_leviathan';
     const isNovaSovereign = b.id === 'nova_sovereign';
     const isAsteroidCore = b.id === 'asteroid_core';
-    const teleDur = isCryoLeviathan ? 0.98 : isNovaSovereign ? 0.95 : isAsteroidCore ? 0.90 : 0.82;
-    const fireDur = isCryoLeviathan ? 1.10 : isNovaSovereign ? 1.10 : isAsteroidCore ? 1.05 : 0.95;
+    const teleDur = isDysonCore ? 1.00 : isCryoLeviathan ? 0.98 : isNovaSovereign ? 0.95 : isAsteroidCore ? 0.90 : 0.82;
+    const fireDur = isDysonCore ? 1.15 : isCryoLeviathan ? 1.10 : isNovaSovereign ? 1.10 : isAsteroidCore ? 1.05 : 0.95;
 
     const origin = this._getBossMuzzlePos('main', new THREE.Vector3(-4.8, 0, 0));
     b.beamGroup.position.set(origin.x, origin.y, 0);
@@ -3277,12 +3556,12 @@ export class GameplayScene {
       b.telegraphMat.opacity = (0.35 + progress * 0.55) * pulse;
       b.telegraphMesh.scale.y = 0.7 + progress * 1.4;
       b.chargeSphere.scale.setScalar(
-        0.35 + progress * (isCryoLeviathan ? 2.0 : isNovaSovereign ? 1.95 : isAsteroidCore ? 1.8 : 1.55)
+        0.35 + progress * (isDysonCore ? 2.15 : isCryoLeviathan ? 2.0 : isNovaSovereign ? 1.95 : isAsteroidCore ? 1.8 : 1.55)
       );
       b.chargeMat.opacity = 0.45 + progress * 0.5;
 
       if (b.beamTimer <= 0) {
-        // Snap into full Heavy Core / Singularity / Absolute Zero Beam!
+        // Snap into full Heavy Core / Singularity / Absolute Zero / Solar Fusion Beam!
         b.beamState = 'firing';
         b.beamTimer = fireDur;
         b.telegraphMesh.visible = false;
@@ -3290,21 +3569,25 @@ export class GameplayScene {
         b.beamCoreMesh.visible = true;
         b.beamOuterMesh.visible = true;
         if (this.audio) {
-          if (isCryoLeviathan) this.audio.playCryoBeamFire();
+          if (isDysonCore) this.audio.playSolarBeamFire();
+          else if (isCryoLeviathan) this.audio.playCryoBeamFire();
           else this.audio.playBossBeamFire();
         }
         this.screenShake = Math.max(
           this.screenShake,
-          isCryoLeviathan ? 0.64 : isNovaSovereign ? 0.62 : isAsteroidCore ? 0.56 : 0.45
+          isDysonCore ? 0.68 : isCryoLeviathan ? 0.64 : isNovaSovereign ? 0.62 : isAsteroidCore ? 0.56 : 0.45
         );
       }
     } else if (b.beamState === 'firing') {
       const flicker = 0.88 + Math.sin(elapsed * 65) * 0.14;
       const tailFade = Math.min(1, b.beamTimer / 0.16);
-      const widthBoost = isCryoLeviathan ? 1.26 : isNovaSovereign ? 1.24 : isAsteroidCore ? 1.18 : 1.0;
+      const widthBoost = isDysonCore ? 1.30 : isCryoLeviathan ? 1.26 : isNovaSovereign ? 1.24 : isAsteroidCore ? 1.18 : 1.0;
       b.beamCoreMesh.scale.y = flicker * tailFade * widthBoost;
       b.beamOuterMesh.scale.y = (1.0 + Math.cos(elapsed * 48) * 0.12) * tailFade * widthBoost;
-      if (isCryoLeviathan && b.beamOuterMat) {
+      if (isDysonCore && b.beamOuterMat) {
+        const mixT = 0.5 + 0.5 * Math.sin(elapsed * 30);
+        b.beamOuterMat.color.setHex(mixT > 0.45 ? 0xff8c1a : 0xffe066);
+      } else if (isCryoLeviathan && b.beamOuterMat) {
         const mixT = 0.5 + 0.5 * Math.sin(elapsed * 28);
         b.beamOuterMat.color.setHex(mixT > 0.45 ? 0x00b8ff : 0x8cf4ff);
       } else if (isNovaSovereign && b.beamOuterMat) {
@@ -3316,7 +3599,7 @@ export class GameplayScene {
       }
       b.beamOuterMat.opacity = 0.82 * tailFade;
       b.chargeSphere.scale.setScalar(
-        (isCryoLeviathan ? 2.30 : isNovaSovereign ? 2.25 : isAsteroidCore ? 2.15 : 1.85) * flicker * tailFade
+        (isDysonCore ? 2.40 : isCryoLeviathan ? 2.30 : isNovaSovereign ? 2.25 : isAsteroidCore ? 2.15 : 1.85) * flicker * tailFade
       );
       this.screenShake = Math.max(this.screenShake, 0.22 * tailFade);
 
@@ -3333,22 +3616,31 @@ export class GameplayScene {
 
     b.hp = Math.max(0, b.hp - dmg);
     const sparkCol =
-      b.id === 'cryo_leviathan' ? 0xc8f8ff : b.phase >= 2 ? 0xffb300 : 0x7ef6ff;
+      b.id === 'dyson_core'
+        ? 0xffe066
+        : b.id === 'cryo_leviathan'
+          ? 0xc8f8ff
+          : b.phase >= 2
+            ? 0xffb300
+            : 0x7ef6ff;
     this._spawnHitSpark(hitX, hitY, sparkCol);
 
     // Hit Flash white-gold / icy cyan briefly
     b.hitFlashTimer = 0.065;
     for (const m of b.materials) {
       if (m.emissive) {
-        m.emissive.setHex(b.id === 'cryo_leviathan' ? 0xd8faff : 0xffdf99);
+        m.emissive.setHex(
+          b.id === 'dyson_core' ? 0xfff4c2 : b.id === 'cryo_leviathan' ? 0xd8faff : 0xffdf99
+        );
         m.emissiveIntensity = 2.2;
       }
     }
     if (this.audio) this.audio.playEnemyHit();
 
     // Phase transitions
-    if (b.id === 'nova_sovereign' || b.id === 'cryo_leviathan') {
+    if (b.id === 'nova_sovereign' || b.id === 'cryo_leviathan' || b.id === 'dyson_core') {
       const hpRatio = this.currentHp / Math.max(1, this.playerStats.maxHp);
+      const isDyson = b.id === 'dyson_core';
       const isCryo = b.id === 'cryo_leviathan';
       if (b.phase === 1 && b.hp > 0 && b.hp <= b.maxHp * 0.66) {
         b.phase = 2;
@@ -3358,10 +3650,15 @@ export class GameplayScene {
         this.screenShake = Math.max(this.screenShake, 0.72);
         if (b.root) {
           this._spawnExplosion(b.root.position.x, b.root.position.y, 0.6, 1.55);
-          this._spawnPowerUp(hpRatio < (isCryo ? 0.75 : 0.72) ? 'HEAL' : 'SPREAD', b.root.position.x - 2.6, b.root.position.y);
+          this._spawnPowerUp(
+            hpRatio < (isDyson ? 0.76 : isCryo ? 0.75 : 0.72) ? 'HEAL' : 'SPREAD',
+            b.root.position.x - 2.6,
+            b.root.position.y
+          );
         }
         if (this.audio) {
-          if (isCryo) this.audio.playCryoBeamCharge();
+          if (isDyson) this.audio.playSolarBeamCharge();
+          else if (isCryo) this.audio.playCryoBeamCharge();
           else this.audio.playBossBeamCharge();
         }
       } else if (b.phase === 2 && b.hp > 0 && b.hp <= b.maxHp * 0.33) {
@@ -3374,10 +3671,15 @@ export class GameplayScene {
         this.screenShake = Math.max(this.screenShake, 0.88);
         if (b.root) {
           this._spawnExplosion(b.root.position.x, b.root.position.y, 0.6, 1.85);
-          this._spawnPowerUp(hpRatio < (isCryo ? 0.78 : 0.75) ? 'HEAL' : 'SHIELD', b.root.position.x - 2.6, b.root.position.y);
+          this._spawnPowerUp(
+            hpRatio < (isDyson ? 0.80 : isCryo ? 0.78 : 0.75) ? 'HEAL' : 'SHIELD',
+            b.root.position.x - 2.6,
+            b.root.position.y
+          );
         }
         if (this.audio) {
-          if (isCryo) this.audio.playCryoBeamCharge();
+          if (isDyson) this.audio.playSolarBeamCharge();
+          else if (isCryo) this.audio.playCryoBeamCharge();
           else this.audio.playBossBeamCharge();
         }
       }
@@ -3437,19 +3739,22 @@ export class GameplayScene {
 
   _restoreBossMaterials(elapsed) {
     const b = this.boss;
+    const isDysonCore = b.id === 'dyson_core';
     const isCryoLeviathan = b.id === 'cryo_leviathan';
     const isNovaSovereign = b.id === 'nova_sovereign';
     const isAsteroidCore = b.id === 'asteroid_core';
     const enraged = b.phase >= 2;
     const pulseRate = b.phase >= 3 ? 20 : 12;
     const pulse = enraged ? (b.phase >= 3 ? 2.4 : 2.0) + Math.sin(elapsed * pulseRate) * 0.65 : 1.0;
-    const enragedHex = isCryoLeviathan
-      ? Math.sin(elapsed * pulseRate) > 0 ? 0x00d4ff : 0x9ef8ff
-      : isNovaSovereign
-        ? Math.sin(elapsed * pulseRate) > 0 ? 0xff2e4d : 0xffd166
-        : isAsteroidCore
-          ? Math.sin(elapsed * 12) > 0 ? 0xc84bff : 0xff6a00
-          : 0xff2b14;
+    const enragedHex = isDysonCore
+      ? Math.sin(elapsed * pulseRate) > 0 ? 0xff9a18 : 0xffe066
+      : isCryoLeviathan
+        ? Math.sin(elapsed * pulseRate) > 0 ? 0x00d4ff : 0x9ef8ff
+        : isNovaSovereign
+          ? Math.sin(elapsed * pulseRate) > 0 ? 0xff2e4d : 0xffd166
+          : isAsteroidCore
+            ? Math.sin(elapsed * 12) > 0 ? 0xc84bff : 0xff6a00
+            : 0xff2b14;
 
     for (const m of b.materials) {
       if (!m.emissive) continue;
@@ -4303,6 +4608,12 @@ export class GameplayScene {
         ['rgba(170, 240, 255, 0.28)', 'rgba(32, 142, 210, 0.12)'],
       ][(n.seed - 1) % 3];
       const texStage4 = this._createNebulaTexture(s4[0], s4[1], n.seed + 37);
+      const s5 = [
+        ['rgba(24, 152, 128, 0.36)', 'rgba(10, 66, 58, 0.16)'],
+        ['rgba(255, 168, 48, 0.30)', 'rgba(128, 68, 16, 0.14)'],
+        ['rgba(54, 232, 168, 0.24)', 'rgba(14, 96, 78, 0.10)'],
+      ][(n.seed - 1) % 3];
+      const texStage5 = this._createNebulaTexture(s5[0], s5[1], n.seed + 53);
       const mat = new THREE.MeshBasicMaterial({
         map: texStage1,
         transparent: true,
@@ -4314,7 +4625,7 @@ export class GameplayScene {
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(n.w, n.h), mat);
       mesh.position.set(n.x, n.y, n.z);
       bgGroup.add(mesh);
-      this.nebulaLayers.push({ mesh, speed: n.speed, wrapHalf: 78, texStage1, texStage2, texStage3, texStage4 });
+      this.nebulaLayers.push({ mesh, speed: n.speed, wrapHalf: 78, texStage1, texStage2, texStage3, texStage4, texStage5 });
     }
 
     const pGeo = new THREE.SphereGeometry(38, 48, 32);
@@ -4363,18 +4674,28 @@ export class GameplayScene {
   }
 
   // ===========================================================================
-  // Stage 3 // NOVA CORE & Stage 4 // CRYO ORBIT — Elite Tint, Plasma Mines, FX
+  // Stage 3 // NOVA CORE, Stage 4 // CRYO ORBIT & Stage 5 // DYSON REACTOR
   // ===========================================================================
 
   _applyEliteTint(enemy, eliteMode) {
-    const mode = eliteMode === 'cryo' ? 'cryo' : eliteMode ? 'crimson' : null;
+    const mode =
+      eliteMode === 'dyson'
+        ? 'dyson'
+        : eliteMode === 'cryo'
+          ? 'cryo'
+          : eliteMode
+            ? 'crimson'
+            : null;
     for (const m of enemy.materials) {
       if (!m.emissive) continue;
       if (m.userData.origEmissiveHex === undefined) {
         m.userData.origEmissiveHex = m.userData.baseEmissiveHex ?? 0x000000;
         m.userData.origEmissiveInt = m.userData.baseEmissiveIntensity ?? 0;
       }
-      if (mode === 'cryo') {
+      if (mode === 'dyson') {
+        m.userData.baseEmissiveHex = 0xffb830;
+        m.userData.baseEmissiveIntensity = 0.68;
+      } else if (mode === 'cryo') {
         m.userData.baseEmissiveHex = 0x28d8ff;
         m.userData.baseEmissiveIntensity = 0.62;
       } else if (mode === 'crimson') {
@@ -4557,11 +4878,13 @@ export class GameplayScene {
   }
 
   _updateMines(dt, elapsed) {
-    if (this.currentStage === 3 && this.playerAlive && !this.stage2Complete && this.boss.state === 'inactive') {
+    const isStage5 = this.currentStage === 5;
+    const maxStageMines = isStage5 ? 3 : MINE_MAX_ACTIVE;
+    if ((this.currentStage === 3 || isStage5) && this.playerAlive && !this.stage2Complete && this.boss.state === 'inactive') {
       this.mineSpawnTimer -= dt;
-      if (this.mineSpawnTimer <= 0 && this.activeMines.length < MINE_MAX_ACTIVE) {
+      if (this.mineSpawnTimer <= 0 && this.activeMines.length < maxStageMines) {
         this._spawnMine();
-        this.mineSpawnTimer = 2.4 + Math.random() * 1.6;
+        this.mineSpawnTimer = (isStage5 ? 3.2 : 2.4) + Math.random() * 1.6;
       }
     }
 
@@ -4778,6 +5101,127 @@ export class GameplayScene {
     fx.motes.geometry.attributes.position.needsUpdate = true;
   }
 
+  _buildStage5Fx() {
+    const group = new THREE.Group();
+    group.name = 'Stage5_DysonReactor_FX';
+    group.visible = false;
+    this.group.add(group);
+
+    // Colossal Bronze-Gold Dyson Megastructure Rings + Emerald-Teal Reactor Conduits
+    const bronzeMat = new THREE.MeshStandardMaterial({
+      color: 0xb88438,
+      metalness: 0.78,
+      roughness: 0.34,
+      emissive: 0x3a2408,
+      emissiveIntensity: 0.35,
+      fog: false,
+    });
+    const tealMat = new THREE.MeshBasicMaterial({
+      color: 0x2ee8a5,
+      transparent: true,
+      opacity: 0.38,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const amberMat = new THREE.MeshBasicMaterial({
+      color: 0xffb830,
+      transparent: true,
+      opacity: 0.32,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+
+    const ringOuter = new THREE.Mesh(new THREE.TorusGeometry(28, 1.4, 8, 56), bronzeMat);
+    ringOuter.position.set(8, 0, -40);
+    ringOuter.rotation.set(0.32, -0.45, 0);
+    group.add(ringOuter);
+
+    const ringInner = new THREE.Mesh(new THREE.TorusGeometry(21, 1.0, 8, 48), bronzeMat);
+    ringInner.position.set(8, 0, -37);
+    ringInner.rotation.set(-0.38, 0.52, 0.25);
+    group.add(ringInner);
+
+    const conduitOuter = new THREE.Mesh(new THREE.TorusGeometry(27.2, 0.35, 6, 48), tealMat);
+    conduitOuter.position.copy(ringOuter.position);
+    conduitOuter.rotation.copy(ringOuter.rotation);
+    group.add(conduitOuter);
+
+    const beamGeo = new THREE.PlaneGeometry(140, 0.38);
+    const beams = [];
+    for (let i = 0; i < 2; i++) {
+      const b = new THREE.Mesh(beamGeo, tealMat);
+      b.position.set(0, i === 0 ? 7.5 : -7.5, -28 - i * 4);
+      group.add(b);
+      beams.push(b);
+    }
+
+    const pylonGeo = new THREE.BoxGeometry(1.1, 44, 1.1);
+    const pylons = [];
+    for (let i = 0; i < 6; i++) {
+      const p = new THREE.Mesh(pylonGeo, bronzeMat);
+      p.position.set(-55 + i * 22, 0, -24 - (i % 3) * 4);
+      group.add(p);
+      pylons.push(p);
+    }
+
+    const moteCount = 180;
+    const motePos = new Float32Array(moteCount * 3);
+    const moteCols = new Float32Array(moteCount * 3);
+    const cGold = new THREE.Color(0xffb830);
+    const cTeal = new THREE.Color(0x2ee8a5);
+    for (let i = 0; i < moteCount; i++) {
+      motePos[i * 3] = (Math.random() - 0.5) * 120;
+      motePos[i * 3 + 1] = (Math.random() - 0.5) * 50;
+      motePos[i * 3 + 2] = -14 + Math.random() * 10;
+      const c = i % 3 === 0 ? cTeal : cGold;
+      moteCols[i * 3] = c.r;
+      moteCols[i * 3 + 1] = c.g;
+      moteCols[i * 3 + 2] = c.b;
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+    moteGeo.setAttribute('color', new THREE.BufferAttribute(moteCols, 3));
+    const motes = new THREE.Points(
+      moteGeo,
+      new THREE.PointsMaterial({
+        size: 0.34,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.84,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    group.add(motes);
+
+    void amberMat;
+    this.stage5Fx = { group, ringOuter, ringInner, conduitOuter, beams, pylons, motes, motePos };
+  }
+
+  _updateStage5Fx(dt, elapsed) {
+    const fx = this.stage5Fx;
+    if (!fx || !fx.group.visible) return;
+    fx.ringOuter.rotation.z = elapsed * 0.055;
+    fx.conduitOuter.rotation.z = fx.ringOuter.rotation.z;
+    fx.ringInner.rotation.z = -elapsed * 0.075;
+    for (const p of fx.pylons) {
+      p.position.x -= 7.2 * dt;
+      if (p.position.x < -66) p.position.x += 132;
+    }
+    fx.beams.forEach((b, i) => {
+      b.position.y = (i === 0 ? 7.5 : -7.5) + Math.sin(elapsed * 0.8 + i * 2.0) * 0.9;
+    });
+    const arr = fx.motePos;
+    for (let i = 0; i < arr.length; i += 3) {
+      arr[i] -= 16.5 * dt;
+      if (arr[i] < -60) arr[i] += 120;
+    }
+    fx.motes.geometry.attributes.position.needsUpdate = true;
+  }
+
   _buildAsteroidPool() {
     const colors = [0x4c4744, 0x5d4f43, 0x3e3c45, 0x6a5848];
 
@@ -4844,11 +5288,41 @@ export class GameplayScene {
   }
 
   _applyStageTheme(stageNumber) {
+    const isStage5 = Number(stageNumber) === 5;
     const isStage4 = Number(stageNumber) === 4;
     const isStage3 = Number(stageNumber) === 3;
     const isStage2 = Number(stageNumber) === 2;
     if (this.stage3Fx) this.stage3Fx.group.visible = isStage3;
     if (this.stage4Fx) this.stage4Fx.group.visible = isStage4;
+    if (this.stage5Fx) this.stage5Fx.group.visible = isStage5;
+
+    if (isStage5) {
+      // Dyson Reactor / Solar Megastructure: abyssal sea-teal + bronze-gold + solar amber (#FFB830)
+      if (this.world.background) this.world.background.setHex(0x041013);
+      if (this.world.fog) this.world.fog.color.setHex(0x071d22);
+      if (this.hemiLight) {
+        this.hemiLight.color.setHex(0x8de8d8);
+        this.hemiLight.groundColor.setHex(0x24180c);
+        this.hemiLight.intensity = 0.95;
+      }
+      if (this.keyLight) {
+        this.keyLight.color.setHex(0xfff0d0);
+        this.keyLight.intensity = 1.85;
+      }
+      if (this.rimLight) {
+        this.rimLight.color.setHex(0xffa828);
+        this.rimLight.intensity = 1.60;
+      }
+      if (this.horizonPlanet) this.horizonPlanet.visible = false;
+      if (this.horizonAtmoMesh) this.horizonAtmoMesh.visible = false;
+      for (const neb of this.nebulaLayers) {
+        if (neb.mesh.material.map !== neb.texStage5) {
+          neb.mesh.material.map = neb.texStage5;
+          neb.mesh.material.needsUpdate = true;
+        }
+      }
+      return;
+    }
 
     if (isStage4) {
       // Cryo Orbit / Glacial Dreadnought: arctic midnight blue + luminous glacial cyan (#66F2FF)
@@ -4991,6 +5465,39 @@ export class GameplayScene {
     ast.hitFlashTimer = 0;
     ast.knocked = false;
     ast.isBossMeteor = false;
+    if (this.currentStage === 5) {
+      // Stage 5: Dyson Reactor — Grand Finale gauntlet with Dyson-Elite gunships, turrets & fast scouts
+      if (ws.waveIndex === 1) {
+        const laneY = midY + (Math.random() - 0.5) * spanY * 0.22;
+        for (let i = 0; i < 6; i++) {
+          spawns.push({ type: 'SCOUT_DRONE', delay: i * 0.2, baseY: laneY, phase: i * 0.48, amp: 3.1, speed: 18.2 });
+        }
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.45, baseY: midY + spanY * 0.2, holdX: this.bounds.maxX * 0.52, phase: 0.2, elite: 'dyson' });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.95, baseY: midY - spanY * 0.2, holdX: this.bounds.maxX * 0.62, phase: 2.4, elite: 'dyson' });
+        spawns.push({ type: 'MOUNTED_TURRET', mountSide: 'bottom', delay: 1.25, elite: 'dyson' });
+      } else if (ws.waveIndex === 2) {
+        spawns.push({ type: 'MOUNTED_TURRET', mountSide: 'bottom', delay: 0.1, elite: 'dyson' });
+        spawns.push({ type: 'MOUNTED_TURRET', mountSide: 'top', delay: 0.55, elite: 'dyson' });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.45, baseY: midY + spanY * 0.24, holdX: this.bounds.maxX * 0.5, phase: 0.7, elite: 'dyson' });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.95, baseY: midY - spanY * 0.24, holdX: this.bounds.maxX * 0.6, phase: 2.9, elite: 'dyson' });
+        for (let i = 0; i < 6; i++) {
+          spawns.push({ type: 'SCOUT_DRONE', delay: 1.25 + i * 0.22, baseY: midY, phase: i * 0.6, amp: 3.2, speed: 18.4 });
+        }
+      } else {
+        spawns.push({ type: 'MOUNTED_TURRET', mountSide: 'bottom', delay: 0.1, elite: 'dyson' });
+        spawns.push({ type: 'MOUNTED_TURRET', mountSide: 'top', delay: 0.5, elite: 'dyson' });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.4, baseY: midY + spanY * 0.26, holdX: this.bounds.maxX * 0.48, phase: 0.3, elite: 'dyson' });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 0.85, baseY: midY, holdX: this.bounds.maxX * 0.6, phase: 1.6, elite: 'dyson' });
+        spawns.push({ type: 'STRIKER_GUNSHIP', delay: 1.35, baseY: midY - spanY * 0.26, holdX: this.bounds.maxX * 0.54, phase: 3.0, elite: 'dyson' });
+        for (let i = 0; i < 7; i++) {
+          spawns.push({ type: 'SCOUT_DRONE', delay: 1.55 + i * 0.2, baseY: i % 2 === 0 ? midY + spanY * 0.14 : midY - spanY * 0.14, phase: i * 0.5, amp: 3.0, speed: 18.8 });
+        }
+      }
+      ws.pendingSpawns = spawns;
+      ws.intermissionTimer = 1.1;
+      return;
+    }
+
     if (this.currentStage === 4) {
       ast.isCryoIce = true;
       ast.mat.color.setHex(0x7ad8f8);
@@ -5260,6 +5767,7 @@ export class GameplayScene {
 
     this._updateStage3Fx(dt, elapsed);
     this._updateStage4Fx(dt, elapsed);
+    this._updateStage5Fx(dt, elapsed);
 
     if (this.horizonPlanet) {
       this.horizonPlanet.rotation.y = elapsed * 0.015;
