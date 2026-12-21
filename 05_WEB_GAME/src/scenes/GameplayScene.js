@@ -228,8 +228,8 @@ export class GameplayScene {
       intermissionTimer: 1.35,
     };
 
-    // Bosses (Stage 1: Boss_VoidHarbinger | Stage 2: Boss_AsteroidCore) & Telegraph Beam
-    this.bossModels = { void_harbinger: null, asteroid_core: null };
+    // Bosses (Stage 1: Boss_VoidHarbinger | Stage 2: Boss_AsteroidCore | Stage 3: Boss_NovaSovereign) & Telegraph Beam
+    this.bossModels = { void_harbinger: null, asteroid_core: null, nova_sovereign: null };
     this.boss = {
       id: 'void_harbinger',
       spec: BOSS_SPEC,
@@ -238,6 +238,9 @@ export class GameplayScene {
       coreMaterials: [],
       muzzles: {},
       thrusterMeshes: [],
+      coreAuraMesh: null,
+      coreAuraMat: null,
+      novaRingWave: 0,
       state: 'inactive', // 'inactive' | 'warning' | 'entering' | 'fighting' | 'dying' | 'defeated'
       stateTimer: 0,
       hp: BOSS_SPEC.maxHp,
@@ -398,7 +401,7 @@ export class GameplayScene {
       mountSide: 'top',
     });
 
-    // 3. Stage 1 & Stage 2 Boss Models (Boss_VoidHarbinger & Boss_AsteroidCore)
+    // 3. Stage 1, Stage 2 & Stage 3 Boss Models
     this.bossModels.void_harbinger = this.assetLoader.createBossModel('void_harbinger');
     this.bossModels.void_harbinger.visible = false;
     this.group.add(this.bossModels.void_harbinger);
@@ -407,11 +410,20 @@ export class GameplayScene {
     this.bossModels.asteroid_core.visible = false;
     this.group.add(this.bossModels.asteroid_core);
 
+    this.bossModels.nova_sovereign = this.assetLoader.createBossModel('nova_sovereign');
+    this.bossModels.nova_sovereign.visible = false;
+    this.group.add(this.bossModels.nova_sovereign);
+
     this._selectActiveBossModel('void_harbinger');
   }
 
   _selectActiveBossModel(bossId = 'void_harbinger') {
-    const key = bossId === 'asteroid_core' ? 'asteroid_core' : 'void_harbinger';
+    const key =
+      bossId === 'nova_sovereign'
+        ? 'nova_sovereign'
+        : bossId === 'asteroid_core'
+          ? 'asteroid_core'
+          : 'void_harbinger';
     for (const [id, mdl] of Object.entries(this.bossModels)) {
       if (mdl) mdl.visible = false;
       void id;
@@ -425,16 +437,27 @@ export class GameplayScene {
     this.boss.coreMaterials = root?.userData?.coreMaterials || [];
     this.boss.muzzles = root?.userData?.muzzles || {};
     this.boss.thrusterMeshes = root?.userData?.thrusterMeshes || [];
+    this.boss.coreAuraMesh = root?.userData?.coreAuraMesh || null;
+    this.boss.coreAuraMat = root?.userData?.coreAuraMat || null;
     this._applyBossBeamTheme(key);
   }
 
   _applyBossBeamTheme(bossId = 'void_harbinger') {
     const b = this.boss;
+    const isNovaSovereign = bossId === 'nova_sovereign';
     const isAsteroidCore = bossId === 'asteroid_core';
-    if (b.telegraphMat) b.telegraphMat.color.setHex(isAsteroidCore ? 0xc84bff : 0xff3b3b);
-    if (b.chargeMat) b.chargeMat.color.setHex(isAsteroidCore ? 0xff7a1a : 0xff9a3c);
-    if (b.beamCoreMat) b.beamCoreMat.color.setHex(isAsteroidCore ? 0xffe3ff : 0xfff5dc);
-    if (b.beamOuterMat) b.beamOuterMat.color.setHex(isAsteroidCore ? 0xc84bff : 0xff3b1f);
+    if (b.telegraphMat) {
+      b.telegraphMat.color.setHex(isNovaSovereign ? 0xff2e4d : isAsteroidCore ? 0xc84bff : 0xff3b3b);
+    }
+    if (b.chargeMat) {
+      b.chargeMat.color.setHex(isNovaSovereign ? 0xffd166 : isAsteroidCore ? 0xff7a1a : 0xff9a3c);
+    }
+    if (b.beamCoreMat) {
+      b.beamCoreMat.color.setHex(isNovaSovereign ? 0xfff4d2 : isAsteroidCore ? 0xffe3ff : 0xfff5dc);
+    }
+    if (b.beamOuterMat) {
+      b.beamOuterMat.color.setHex(isNovaSovereign ? 0xff2e4d : isAsteroidCore ? 0xc84bff : 0xff3b1f);
+    }
   }
 
   _prewarmEnemyPool(poolKey, enemyType, count, options = {}) {
@@ -506,7 +529,7 @@ export class GameplayScene {
     if (this.shieldDome && this.shieldDome.group) {
       this.shieldDome.group.scale.setScalar(isTitan ? 1.24 : isPhantom ? 1.08 : 1.0);
     }
-    this.playerHitRadius = isTitan ? 1.32 : isPhantom ? 1.02 : PLAYER_HIT_RADIUS;
+    this.playerHitRadius = isTitan ? 1.24 : isPhantom ? 1.02 : PLAYER_HIT_RADIUS;
   }
 
   /**
@@ -1392,13 +1415,12 @@ export class GameplayScene {
       return;
     }
 
-    // 2. When arena clears, trigger Boss Warning (Stage 1: VoidHarbinger | Stage 2: AsteroidCore) or next wave
+    // 2. When arena clears, trigger Boss Warning (Stage 1: VoidHarbinger | Stage 2: AsteroidCore | Stage 3: NovaSovereign) or next wave
     if (this.activeEnemies.length === 0) {
       ws.intermissionTimer -= dt;
       if (ws.intermissionTimer <= 0) {
         if (ws.waveIndex >= BOSS_TRIGGER_AFTER_WAVE) {
-          if (this.currentStage === 3) this._completeStage3();
-          else this._startBossWarning();
+          this._startBossWarning();
         } else {
           this._queueNextWave();
         }
@@ -2411,11 +2433,17 @@ export class GameplayScene {
   }
 
   _startBossWarning() {
-    const bossId = this.currentStage === 2 ? 'asteroid_core' : 'void_harbinger';
+    const bossId =
+      this.currentStage === 3
+        ? 'nova_sovereign'
+        : this.currentStage === 2
+          ? 'asteroid_core'
+          : 'void_harbinger';
     this._selectActiveBossModel(bossId);
     const b = this.boss;
     b.state = 'warning';
     b.stateTimer = BOSS_WARNING_DURATION;
+    b.novaRingWave = 0;
 
     if (this.callbacks.onBossWarning) {
       this.callbacks.onBossWarning(true);
@@ -2476,17 +2504,30 @@ export class GameplayScene {
 
     if (!b.root) return;
 
-    // Animate dreadnought thruster flicker
+    // Animate dreadnought thruster flicker (+ FX_Core Singularity aura pulse for Nova Sovereign)
+    const isNovaSovereign = b.id === 'nova_sovereign';
     const isAsteroidCore = b.id === 'asteroid_core';
     const thrusterFlicker = 0.86 + Math.sin(elapsed * 38) * 0.14;
     const p2Alt = Math.sin(elapsed * 18) > 0 ? 0xc84bff : 0xff4500;
+    const sovAlt = Math.sin(elapsed * 22) > 0 ? 0xff2e4d : 0xffd166;
+    const phaseThrusterLen = b.phase >= 3 ? 1.42 : b.phase === 2 ? 1.25 : 1.0;
     for (const th of b.thrusterMeshes) {
-      th.mesh.scale.set(1, 1, thrusterFlicker * (b.phase === 2 ? 1.25 : 1.0));
-      if (isAsteroidCore) {
+      th.mesh.scale.set(1, 1, thrusterFlicker * phaseThrusterLen);
+      if (isNovaSovereign) {
+        th.mat.color.setHex(b.phase >= 2 ? sovAlt : 0xff5a1f);
+      } else if (isAsteroidCore) {
         th.mat.color.setHex(b.phase === 2 ? p2Alt : 0xff6a00);
       } else {
         th.mat.color.setHex(b.phase === 2 ? 0xff2a1a : 0xff6b24);
       }
+    }
+
+    if (b.coreAuraMesh && b.coreAuraMat) {
+      const auraSpeed = b.phase >= 3 ? 14 : b.phase === 2 ? 8 : 4;
+      const auraPulse = 1.0 + Math.sin(elapsed * auraSpeed) * 0.16;
+      b.coreAuraMesh.scale.setScalar(auraPulse * (b.phase >= 3 ? 1.24 : b.phase === 2 ? 1.12 : 1.0));
+      b.coreAuraMat.opacity = (b.phase >= 3 ? 0.42 : b.phase === 2 ? 0.32 : 0.22) + Math.sin(elapsed * auraSpeed) * 0.08;
+      b.coreAuraMat.color.setHex(b.phase >= 3 && Math.sin(elapsed * 20) > 0 ? 0xffd166 : 0xff2e4d);
     }
 
     // 2. Smooth Boss Entrance Glide (invulnerable while entering)
@@ -2528,30 +2569,38 @@ export class GameplayScene {
         this._restoreBossMaterials(elapsed);
       }
 
-      // Movement: slows gently during Phase 2 Heavy Beam telegraph/fire so player can dodge fairly
+      // Movement: slows gently during Heavy Beam telegraph/fire so player can dodge fairly
       const moveScale = b.beamState !== 'none' ? 0.18 : 1.0;
-      const speedMult = b.phase === 2 ? 1.52 : 1.0;
-      const verticalSpan = (this.bounds.maxY - this.bounds.minY) * (b.phase === 2 ? 0.34 : 0.28);
+      const speedMult = b.phase >= 3 ? 1.72 : b.phase === 2 ? 1.52 : 1.0;
+      const verticalSpan = (this.bounds.maxY - this.bounds.minY) * (b.phase >= 2 ? 0.34 : 0.28);
       const targetY = Math.sin(b.age * 1.15 * speedMult) * verticalSpan;
-      const targetX = b.holdX + Math.cos(b.age * 0.72 * speedMult) * (b.phase === 2 ? 1.55 : 1.0);
+      const targetX = b.holdX + Math.cos(b.age * 0.72 * speedMult) * (b.phase >= 2 ? 1.55 : 1.0);
 
       const prevY = b.root.position.y;
-      const posDamp = 1 - Math.exp(-dt * (b.phase === 2 ? 4.8 : 3.2) * moveScale);
+      const posDamp = 1 - Math.exp(-dt * (b.phase >= 2 ? 4.8 : 3.2) * moveScale);
       b.root.position.x += (targetX - b.root.position.x) * posDamp;
       b.root.position.y += (targetY - b.root.position.y) * posDamp;
       const dyRate = (b.root.position.y - prevY) / Math.max(dt, 0.001);
       b.root.rotation.x = THREE.MathUtils.clamp(-dyRate * 0.032, -0.28, 0.28);
 
-      // Update active Phase 2 Telegraph / Heavy Beam
+      // Update active Telegraph / Heavy Beam
       if (b.beamState !== 'none') {
         this._updateBossBeam(dt, elapsed);
       }
 
-      // Update active multi-shot burst (Twin Flak for AsteroidCore | Aimed Railguns for VoidHarbinger)
+      // Update active multi-shot burst (Sovereign Railguns/Nova Ring | Flak | Aimed)
       if (b.burstRemaining > 0 && this.playerAlive) {
         b.burstTimer -= dt;
         if (b.burstTimer <= 0) {
-          if (b.burstMode === 'flak') {
+          if (b.burstMode === 'sovereign_rail') {
+            this._fireBossSovereignRailguns();
+            b.burstTimer = b.phase >= 3 ? 0.16 : 0.21;
+          } else if (b.burstMode === 'nova_ring') {
+            const offset = b.novaRingWave % 2 === 1 ? Math.PI / 8 : 0;
+            this._fireBossNovaRing(8, 19.0, offset);
+            b.novaRingWave += 1;
+            b.burstTimer = 0.38;
+          } else if (b.burstMode === 'flak') {
             this._fireBossFlakSalvo();
             b.burstTimer = b.phase === 2 ? 0.18 : 0.24;
           } else {
@@ -2582,7 +2631,8 @@ export class GameplayScene {
       b.root.position.y -= dt * 0.45;
       b.root.rotation.z = Math.sin(elapsed * 24) * 0.06 - b.stateTimer * 0.08;
 
-      if (b.deathBurstTimer <= 0 && b.deathBurstCount < 6) {
+      const maxDeathBursts = b.id === 'nova_sovereign' ? 7 : 6;
+      if (b.deathBurstTimer <= 0 && b.deathBurstCount < maxDeathBursts) {
         const ox = (Math.random() - 0.5) * 7.2;
         const oy = (Math.random() - 0.5) * 4.0;
         const oz = (Math.random() - 0.5) * 2.5;
@@ -2620,6 +2670,63 @@ export class GameplayScene {
     const b = this.boss;
     const idx = b.attackIndex;
     b.attackIndex += 1;
+
+    if (b.id === 'nova_sovereign') {
+      if (b.phase === 1) {
+        // Phase 1 (100%-66% HP): 5-Way Crown Spread -> 3-Round Twin Imperial Railguns -> Side Plasma Mines
+        const cycle = idx % 3;
+        if (cycle === 0) {
+          this._fireBossSpread(5, 0.56, 20.5, 0xff2e4d);
+          b.attackCooldown = 1.75;
+        } else if (cycle === 1) {
+          b.burstMode = 'sovereign_rail';
+          b.burstRemaining = 3;
+          b.burstTimer = 0;
+          b.attackCooldown = 1.85;
+        } else {
+          this._fireBossSideMines(false);
+          b.attackCooldown = 1.95;
+        }
+      } else if (b.phase === 2) {
+        // Phase 2 (66%-33% HP): Singularity Beam -> 10-Way Nova Ring (FX_Core) -> Twin Railguns -> Mines + Escort Bolts
+        const cycle = idx % 4;
+        if (cycle === 0) {
+          this._startBossTelegraphBeam();
+          b.attackCooldown = 1.35;
+        } else if (cycle === 1) {
+          this._fireBossNovaRing(10, 17.5, 0);
+          b.attackCooldown = 1.45;
+        } else if (cycle === 2) {
+          b.burstMode = 'sovereign_rail';
+          b.burstRemaining = 3;
+          b.burstTimer = 0;
+          b.attackCooldown = 1.45;
+        } else {
+          this._fireBossSideMines(true);
+          b.attackCooldown = 1.50;
+        }
+      } else {
+        // Phase 3 (<33% HP): Singularity Beam -> Dual-Wave Staggered Nova Ring -> Rapid 4-Round Railguns + Side Mines
+        const cycle = idx % 3;
+        if (cycle === 0) {
+          this._startBossTelegraphBeam();
+          b.attackCooldown = 1.20;
+        } else if (cycle === 1) {
+          b.burstMode = 'nova_ring';
+          b.burstRemaining = 2;
+          b.burstTimer = 0;
+          b.novaRingWave = 0;
+          b.attackCooldown = 1.30;
+        } else {
+          b.burstMode = 'sovereign_rail';
+          b.burstRemaining = 4;
+          b.burstTimer = 0;
+          this._fireBossSideMines(true);
+          b.attackCooldown = 1.35;
+        }
+      }
+      return;
+    }
 
     if (b.id === 'asteroid_core') {
       if (b.phase === 1) {
@@ -2797,10 +2904,107 @@ export class GameplayScene {
     if (this.audio) this.audio.playMissileLaunch();
   }
 
+  _fireBossSovereignRailguns() {
+    const isP3 = this.boss.phase >= 3;
+    const speed = isP3 ? 27.0 : this.boss.phase === 2 ? 25.0 : 22.5;
+    const muzzleKeys = ['railgunL', 'railgunR'];
+    for (let k = 0; k < muzzleKeys.length; k++) {
+      const pos = this._getBossMuzzlePos(
+        muzzleKeys[k],
+        new THREE.Vector3(-4.5, k === 0 ? 3.2 : -3.2, 0)
+      );
+      const ox = pos.x;
+      const oy = pos.y;
+      const dx = this.shipPos.x - ox;
+      const dy = this.shipPos.y - oy;
+      const len = Math.hypot(dx, dy) || 1;
+      const dirX = Math.min(-0.42, dx / len);
+      const dirY = dy / len;
+      const norm = Math.hypot(dirX, dirY) || 1;
+      const baseAng = Math.atan2(dirY / norm, dirX / norm);
+
+      this._spawnEnemyBullet(
+        ox,
+        oy,
+        Math.cos(baseAng) * speed,
+        Math.sin(baseAng) * speed,
+        16,
+        0xff2e4d
+      );
+      if (isP3) {
+        const sOff = THREE.MathUtils.degToRad(9);
+        this._spawnEnemyBullet(
+          ox,
+          oy,
+          Math.cos(baseAng + (k === 0 ? sOff : -sOff)) * (speed * 0.92),
+          Math.sin(baseAng + (k === 0 ? sOff : -sOff)) * (speed * 0.92),
+          13,
+          0xffd166
+        );
+      }
+      this._spawnHitSpark(ox, oy, 0xffd166);
+    }
+    if (this.audio) this.audio.playBossFlakShot();
+  }
+
+  _fireBossSideMines(enraged = false) {
+    const muzzleKeys = ['sideL', 'sideR'];
+    const speed = enraged ? 13.5 : 10.8;
+
+    for (let k = 0; k < muzzleKeys.length; k++) {
+      const pos = this._getBossMuzzlePos(
+        muzzleKeys[k],
+        new THREE.Vector3(-2.8, k === 0 ? 4.9 : -4.9, 0)
+      );
+      const ox = pos.x;
+      const oy = pos.y;
+      const dx = this.shipPos.x - ox;
+      const dy = this.shipPos.y - oy + (k === 0 ? 1.5 : -1.5);
+      const len = Math.hypot(dx, dy) || 1;
+      const dirX = Math.min(-0.55, dx / len);
+      const dirY = THREE.MathUtils.clamp(dy / len, -0.55, 0.55);
+      const norm = Math.hypot(dirX, dirY) || 1;
+
+      this._spawnBossMine(ox, oy, (dirX / norm) * speed, (dirY / norm) * speed);
+      this._spawnHitSpark(ox, oy, 0xff2e4d);
+
+      if (enraged) {
+        this._spawnEnemyBullet(
+          ox - 0.3,
+          oy,
+          (dirX / norm) * 22.5,
+          (dirY / norm) * 22.5 + (k === 0 ? -2.0 : 2.0),
+          14,
+          0xffd166
+        );
+      }
+    }
+    if (this.audio) this.audio.playMissileLaunch();
+  }
+
+  _fireBossNovaRing(count = 10, speed = 17.5, phaseOffset = 0) {
+    const corePos = this._getBossMuzzlePos('core', new THREE.Vector3(-0.5, 1.1, 0));
+    const cx = corePos.x;
+    const cy = corePos.y;
+
+    for (let i = 0; i < count; i++) {
+      const ang = phaseOffset + (i / count) * Math.PI * 2;
+      const col = i % 2 === 0 ? 0xff2e4d : 0xffd166;
+      this._spawnEnemyBullet(cx, cy, Math.cos(ang) * speed, Math.sin(ang) * speed, 15, col);
+    }
+
+    if (this.boss.coreAuraMesh) {
+      this.boss.coreAuraMesh.scale.setScalar(1.65);
+    }
+    this._spawnHitSpark(cx, cy, 0xffd166);
+    if (this.audio) this.audio.playNovaRingPulse();
+  }
+
   _startBossTelegraphBeam() {
     const b = this.boss;
+    const isNovaSovereign = b.id === 'nova_sovereign';
     const isAsteroidCore = b.id === 'asteroid_core';
-    const teleDur = isAsteroidCore ? 0.90 : 0.82;
+    const teleDur = isNovaSovereign ? 0.95 : isAsteroidCore ? 0.90 : 0.82;
     b.beamState = 'telegraph';
     b.beamTimer = teleDur;
     this._applyBossBeamTheme(b.id);
@@ -2820,9 +3024,10 @@ export class GameplayScene {
     const b = this.boss;
     if (!b.beamGroup) return;
 
+    const isNovaSovereign = b.id === 'nova_sovereign';
     const isAsteroidCore = b.id === 'asteroid_core';
-    const teleDur = isAsteroidCore ? 0.90 : 0.82;
-    const fireDur = isAsteroidCore ? 1.05 : 0.95;
+    const teleDur = isNovaSovereign ? 0.95 : isAsteroidCore ? 0.90 : 0.82;
+    const fireDur = isNovaSovereign ? 1.10 : isAsteroidCore ? 1.05 : 0.95;
 
     const origin = this._getBossMuzzlePos('main', new THREE.Vector3(-4.8, 0, 0));
     b.beamGroup.position.set(origin.x, origin.y, 0);
@@ -2834,11 +3039,11 @@ export class GameplayScene {
       const pulse = 0.45 + 0.55 * Math.abs(Math.sin(elapsed * 32));
       b.telegraphMat.opacity = (0.35 + progress * 0.55) * pulse;
       b.telegraphMesh.scale.y = 0.7 + progress * 1.4;
-      b.chargeSphere.scale.setScalar(0.35 + progress * (isAsteroidCore ? 1.8 : 1.55));
+      b.chargeSphere.scale.setScalar(0.35 + progress * (isNovaSovereign ? 1.95 : isAsteroidCore ? 1.8 : 1.55));
       b.chargeMat.opacity = 0.45 + progress * 0.5;
 
       if (b.beamTimer <= 0) {
-        // Snap into full Heavy Core / Void Laser Beam!
+        // Snap into full Heavy Core / Singularity Laser Beam!
         b.beamState = 'firing';
         b.beamTimer = fireDur;
         b.telegraphMesh.visible = false;
@@ -2846,20 +3051,23 @@ export class GameplayScene {
         b.beamCoreMesh.visible = true;
         b.beamOuterMesh.visible = true;
         if (this.audio) this.audio.playBossBeamFire();
-        this.screenShake = Math.max(this.screenShake, isAsteroidCore ? 0.56 : 0.45);
+        this.screenShake = Math.max(this.screenShake, isNovaSovereign ? 0.62 : isAsteroidCore ? 0.56 : 0.45);
       }
     } else if (b.beamState === 'firing') {
       const flicker = 0.88 + Math.sin(elapsed * 65) * 0.14;
       const tailFade = Math.min(1, b.beamTimer / 0.16);
-      const widthBoost = isAsteroidCore ? 1.18 : 1.0;
+      const widthBoost = isNovaSovereign ? 1.24 : isAsteroidCore ? 1.18 : 1.0;
       b.beamCoreMesh.scale.y = flicker * tailFade * widthBoost;
       b.beamOuterMesh.scale.y = (1.0 + Math.cos(elapsed * 48) * 0.12) * tailFade * widthBoost;
-      if (isAsteroidCore && b.beamOuterMat) {
+      if (isNovaSovereign && b.beamOuterMat) {
+        const mixT = 0.5 + 0.5 * Math.sin(elapsed * 28);
+        b.beamOuterMat.color.setHex(mixT > 0.42 ? 0xff2e4d : 0xffd166);
+      } else if (isAsteroidCore && b.beamOuterMat) {
         const mixT = 0.5 + 0.5 * Math.sin(elapsed * 26);
         b.beamOuterMat.color.setHex(mixT > 0.45 ? 0xc84bff : 0xff6a00);
       }
       b.beamOuterMat.opacity = 0.82 * tailFade;
-      b.chargeSphere.scale.setScalar((isAsteroidCore ? 2.15 : 1.85) * flicker * tailFade);
+      b.chargeSphere.scale.setScalar((isNovaSovereign ? 2.25 : isAsteroidCore ? 2.15 : 1.85) * flicker * tailFade);
       this.screenShake = Math.max(this.screenShake, 0.22 * tailFade);
 
       if (b.beamTimer <= 0) {
@@ -2886,8 +3094,35 @@ export class GameplayScene {
     }
     if (this.audio) this.audio.playEnemyHit();
 
-    // Check Phase 2 Enraged Transition (< 50% HP = <= 1,400 HP)
-    if (b.phase === 1 && b.hp > 0 && b.hp <= b.maxHp * 0.5) {
+    // Phase transitions
+    if (b.id === 'nova_sovereign') {
+      const hpRatio = this.currentHp / Math.max(1, this.playerStats.maxHp);
+      if (b.phase === 1 && b.hp > 0 && b.hp <= b.maxHp * 0.66) {
+        b.phase = 2;
+        b.attackIndex = 0;
+        b.attackCooldown = 0.85;
+        b.burstRemaining = 0;
+        this.screenShake = Math.max(this.screenShake, 0.72);
+        if (b.root) {
+          this._spawnExplosion(b.root.position.x, b.root.position.y, 0.6, 1.55);
+          this._spawnPowerUp(hpRatio < 0.72 ? 'HEAL' : 'SPREAD', b.root.position.x - 2.6, b.root.position.y);
+        }
+        if (this.audio) this.audio.playBossBeamCharge();
+      } else if (b.phase === 2 && b.hp > 0 && b.hp <= b.maxHp * 0.33) {
+        b.phase = 3;
+        b.attackIndex = 0;
+        b.attackCooldown = 0.75;
+        b.burstRemaining = 0;
+        b.beamState = 'none';
+        if (b.beamGroup) b.beamGroup.visible = false;
+        this.screenShake = Math.max(this.screenShake, 0.88);
+        if (b.root) {
+          this._spawnExplosion(b.root.position.x, b.root.position.y, 0.6, 1.85);
+          this._spawnPowerUp(hpRatio < 0.75 ? 'HEAL' : 'SHIELD', b.root.position.x - 2.6, b.root.position.y);
+        }
+        if (this.audio) this.audio.playBossBeamCharge();
+      }
+    } else if (b.phase === 1 && b.hp > 0 && b.hp <= b.maxHp * 0.5) {
       b.phase = 2;
       b.attackIndex = 0; // Immediately showcase Heavy Void Beam on first Phase 2 attack!
       b.attackCooldown = 0.85;
@@ -2922,7 +3157,7 @@ export class GameplayScene {
       b.burstRemaining = 0;
       if (b.beamGroup) b.beamGroup.visible = false;
 
-      // Clear remaining enemy bullets & boss meteors cleanly so player celebrates safely
+      // Clear remaining enemy bullets, boss meteors & plasma mines so player celebrates safely
       for (let i = this.activeEnemyBullets.length - 1; i >= 0; i--) {
         this._recycleEnemyBullet(i);
       }
@@ -2933,17 +3168,26 @@ export class GameplayScene {
           this._recycleAsteroid(i);
         }
       }
+      for (let i = this.activeMines.length - 1; i >= 0; i--) {
+        const p = this.activeMines[i].group.position;
+        this._spawnExplosion(p.x, p.y, 0, 0.85);
+        this._recycleMine(i);
+      }
     }
   }
 
   _restoreBossMaterials(elapsed) {
     const b = this.boss;
+    const isNovaSovereign = b.id === 'nova_sovereign';
     const isAsteroidCore = b.id === 'asteroid_core';
-    const enraged = b.phase === 2;
-    const pulse = enraged ? 2.0 + Math.sin(elapsed * 12) * 0.65 : 1.0;
-    const enragedHex = isAsteroidCore
-      ? Math.sin(elapsed * 12) > 0 ? 0xc84bff : 0xff6a00
-      : 0xff2b14;
+    const enraged = b.phase >= 2;
+    const pulseRate = b.phase >= 3 ? 20 : 12;
+    const pulse = enraged ? (b.phase >= 3 ? 2.4 : 2.0) + Math.sin(elapsed * pulseRate) * 0.65 : 1.0;
+    const enragedHex = isNovaSovereign
+      ? Math.sin(elapsed * pulseRate) > 0 ? 0xff2e4d : 0xffd166
+      : isAsteroidCore
+        ? Math.sin(elapsed * 12) > 0 ? 0xc84bff : 0xff6a00
+        : 0xff2b14;
 
     for (const m of b.materials) {
       if (!m.emissive) continue;
@@ -3943,6 +4187,24 @@ export class GameplayScene {
     this.activeMines.push(m);
   }
 
+  _spawnBossMine(x, y, vx, vy) {
+    if (this.minePool.length === 0) {
+      if (this.activeMines.length > 0) this._recycleMine(0);
+      else return;
+    }
+    const m = this.minePool.pop();
+    m.hp = 32;
+    m.maxHp = 32;
+    m.vx = vx;
+    m.vy = vy;
+    m.age = 0;
+    m.hitFlashTimer = 0;
+    m.group.position.set(x, y, 0);
+    m.group.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+    m.group.visible = true;
+    this.activeMines.push(m);
+  }
+
   _recycleMine(activeIdx) {
     const m = this.activeMines[activeIdx];
     m.group.visible = false;
@@ -3992,6 +4254,14 @@ export class GameplayScene {
         this._damageAsteroid(ai, 40, a.mesh.position.x, a.mesh.position.y);
       }
     }
+    if (this.boss.root && this.boss.state === 'fighting') {
+      const bSpec = this.boss.spec || BOSS_SPEC;
+      const bx = this.boss.root.position.x;
+      const by = this.boss.root.position.y;
+      if (Math.hypot(bx - x, by - y) <= MINE_AOE_RADIUS + bSpec.hitRadiusX) {
+        this._damageBoss(90, x, y);
+      }
+    }
 
     if (this.callbacks.onScore) this.callbacks.onScore(MINE_SCORE, 1);
     this._tryRockDrop(x, y);
@@ -4015,7 +4285,7 @@ export class GameplayScene {
   }
 
   _updateMines(dt, elapsed) {
-    if (this.currentStage === 3 && this.playerAlive && !this.stage2Complete) {
+    if (this.currentStage === 3 && this.playerAlive && !this.stage2Complete && this.boss.state === 'inactive') {
       this.mineSpawnTimer -= dt;
       if (this.mineSpawnTimer <= 0 && this.activeMines.length < MINE_MAX_ACTIVE) {
         this._spawnMine();

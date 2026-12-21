@@ -44,13 +44,13 @@ export const STAGES = Object.freeze({
     id: 3,
     hudLabel: 'STAGE 3 // NOVA CORE',
     shortName: 'NOVA CORE',
-    clearEyebrow: 'STAGE 3 WAVE CLEAR // NOVA SOVEREIGN INCOMING SOON',
-    clearTitle: 'NOVA CORE BREACHED',
-    bonusLabel: 'WAVE CLEAR BONUS',
-    bonusScore: 3000,
-    clearCreditsBonus: 300,
+    clearEyebrow: 'TRILOGY COMPLETE // ALL SECTORS LIBERATED',
+    clearTitle: 'NOVA SOVEREIGN VANQUISHED',
+    bonusLabel: 'SOVEREIGN BONUS',
+    bonusScore: 6000,
+    clearCreditsBonus: 600,
     bossWarningTitle: '⚠ WARNING // NOVA SOVEREIGN DETECTED ⚠',
-    bossWarningSub: 'SINGULARITY CITADEL CORE ACTIVE • PREPARE FOR ENGAGEMENT',
+    bossWarningSub: 'SINGULARITY CITADEL DREADNOUGHT ENTERING SECTOR • FINAL ENGAGEMENT',
   },
 });
 
@@ -73,7 +73,7 @@ export const SHIP_CLASSES = Object.freeze({
     accentInt: 0x00d2ff,
     secondaryHex: '#f5b942',
     baseStats: Object.freeze({
-      baseHp: 100,
+      baseHp: 105,
       baseDamage: 15,
       fireInterval: 0.14,
       moveSpeedMult: 1.0,
@@ -111,7 +111,7 @@ export const SHIP_CLASSES = Object.freeze({
       baseHp: 160,
       baseDamage: 24,
       fireInterval: 0.24,
-      moveSpeedMult: 0.78,
+      moveSpeedMult: 0.84,
       hasMissiles: true,
       missileDamage: 35,
       missileInterval: 1.8,
@@ -143,19 +143,19 @@ export const SHIP_CLASSES = Object.freeze({
     accentInt: 0xc84bff,
     secondaryHex: '#e080ff',
     baseStats: Object.freeze({
-      baseHp: 80,
-      baseDamage: 14,
-      fireInterval: 0.19,
+      baseHp: 85,
+      baseDamage: 16,
+      fireInterval: 0.18,
       moveSpeedMult: 1.18,
       hasMissiles: false,
       missileDamage: 0,
       missileInterval: 0,
       hasRailgun: true,
-      railgunDamage: 55,
-      railgunInterval: 1.6,
+      railgunDamage: 68,
+      railgunInterval: 1.5,
       hasPhaseShift: true,
-      phaseDuration: 1.1,
-      phaseCooldown: 6.0,
+      phaseDuration: 1.15,
+      phaseCooldown: 5.4,
       phaseSpeedMult: 1.35,
     }),
     stats: {
@@ -208,6 +208,7 @@ function loadSavedProgression() {
     highScore: 0,
     stage1Cleared: false,
     stage2Cleared: false,
+    stage3Cleared: false,
     stage2Unlocked: false,
     stage3Unlocked: false,
     upgrades: { hull: 1, weapon: 1, thruster: 1 },
@@ -223,13 +224,15 @@ function loadSavedProgression() {
     };
     const stage1Cleared = Boolean(parsed.stage1Cleared);
     const stage2Cleared = Boolean(parsed.stage2Cleared);
+    const stage3Cleared = Boolean(parsed.stage3Cleared);
     return {
       credits: Math.max(0, Math.floor(Number(parsed.credits) || 0)),
       highScore: Math.max(0, Math.floor(Number(parsed.highScore) || 0)),
       stage1Cleared,
       stage2Cleared,
-      stage2Unlocked: Boolean(parsed.stage2Unlocked || stage1Cleared || stage2Cleared),
-      stage3Unlocked: Boolean(parsed.stage3Unlocked || stage2Cleared),
+      stage3Cleared,
+      stage2Unlocked: Boolean(parsed.stage2Unlocked || stage1Cleared || stage2Cleared || stage3Cleared),
+      stage3Unlocked: Boolean(parsed.stage3Unlocked || stage2Cleared || stage3Cleared),
       upgrades: {
         hull: clampLv(parsed.upgrades?.hull),
         weapon: clampLv(parsed.upgrades?.weapon),
@@ -279,6 +282,7 @@ export class GameState {
     this.highScore = prog.highScore;
     this.stage1Cleared = prog.stage1Cleared;
     this.stage2Cleared = prog.stage2Cleared;
+    this.stage3Cleared = prog.stage3Cleared;
     this.stage2Unlocked = prog.stage2Unlocked;
     this.stage3Unlocked = prog.stage3Unlocked;
     this.selectedStage = 1;
@@ -524,7 +528,7 @@ export class GameState {
     const resolvedBonus =
       typeof bonusScore === 'number' ? bonusScore : stageMeta.bonusScore;
     this.score = Math.max(0, this.score + Math.floor(resolvedBonus));
-    if (this.currentStage === 1 || this.currentStage === 2) {
+    if (this.currentStage >= 1 && this.currentStage <= 3) {
       this.enemiesDestroyed += 1;
     }
     this.bossWarning = false;
@@ -669,6 +673,11 @@ export class GameState {
       this.stage2Unlocked = true;
       this.stage3Unlocked = true;
     }
+    if (isStageClear && this.currentStage === 3) {
+      this.stage3Cleared = true;
+      this.stage3Unlocked = true;
+      this.stage2Unlocked = true;
+    }
 
     this.lastRunRewards = {
       creditsEarned,
@@ -693,6 +702,7 @@ export class GameState {
           highScore: this.highScore,
           stage1Cleared: this.stage1Cleared,
           stage2Cleared: this.stage2Cleared,
+          stage3Cleared: this.stage3Cleared,
           stage2Unlocked: this.stage2Unlocked,
           stage3Unlocked: this.stage3Unlocked,
           upgrades: this.upgrades,
@@ -709,6 +719,7 @@ export class GameState {
       highScore: this.highScore,
       stage1Cleared: this.stage1Cleared,
       stage2Cleared: this.stage2Cleared,
+      stage3Cleared: this.stage3Cleared,
       stage2Unlocked: this.stage2Unlocked,
       stage3Unlocked: this.stage3Unlocked,
       upgrades: { ...this.upgrades },

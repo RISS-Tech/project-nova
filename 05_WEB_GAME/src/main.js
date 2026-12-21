@@ -248,8 +248,8 @@ class ProjectNovaApp {
       this.audio.setFxVolume(fxVolume);
     });
 
-    this.gameState.on('progressionChange', ({ stage1Cleared, stage2Cleared }) => {
-      this.hangarScene.setTrophyProgress({ stage1Cleared, stage2Cleared });
+    this.gameState.on('progressionChange', ({ stage1Cleared, stage2Cleared, stage3Cleared }) => {
+      this.hangarScene.setTrophyProgress({ stage1Cleared, stage2Cleared, stage3Cleared });
     });
 
     this.gameState.on('screenChange', ({ prevScreen, screen }) => {
@@ -316,6 +316,7 @@ class ProjectNovaApp {
       this.hangarScene.setTrophyProgress({
         stage1Cleared: this.gameState.stage1Cleared,
         stage2Cleared: this.gameState.stage2Cleared,
+        stage3Cleared: this.gameState.stage3Cleared,
       });
       this.hangarScene.setSelectedStage(this.gameState.selectedStage);
       this.hangarScene.hideAll();
@@ -415,7 +416,7 @@ class ProjectNovaApp {
       this.audio.playClick();
     } else {
       this.audio.playLockedBeep();
-      this.ui.showStageLockedHint();
+      this.ui.showStageLockedHint(stageNum);
     }
   }
 
@@ -433,7 +434,13 @@ class ProjectNovaApp {
     if (!this.world.fog) return;
     if (this._isInHangar()) {
       this.world.fog.density = 0.0095;
-      this.world.fog.color.setHex(this.gameState.selectedStage === 2 ? 0x10091c : 0x040d1d);
+      this.world.fog.color.setHex(
+        this.gameState.selectedStage === 3
+          ? 0x180610
+          : this.gameState.selectedStage === 2
+            ? 0x10091c
+            : 0x040d1d
+      );
     } else {
       this.world.fog.density = 0.0028;
       this.world.fog.color.setHex(0x040d1d);
@@ -869,9 +876,11 @@ class ProjectNovaApp {
 
       case 'BAY_WINDOW': {
         const targetText =
-          this.gameState.selectedStage === 2
-            ? 'STAGE 2 — ASTEROID CORE'
-            : 'STAGE 1 — VOID HARBINGER';
+          this.gameState.selectedStage === 3
+            ? 'STAGE 3 — NOVA SOVEREIGN'
+            : this.gameState.selectedStage === 2
+              ? 'STAGE 2 — ASTEROID CORE'
+              : 'STAGE 1 — VOID HARBINGER';
         this.ui.openInfoModal(
           'BAY_WINDOW // ORBITAL VIEWPORT',
           `
@@ -887,28 +896,34 @@ class ProjectNovaApp {
       case 'TROPHY_STAND': {
         const s1 = this.gameState.stage1Cleared;
         const s2 = this.gameState.stage2Cleared;
+        const s3 = this.gameState.stage3Cleared;
         const bestStr = String(this.gameState.highScore || 0).padStart(6, '0');
         const title =
-          s1 && s2
-            ? 'TROPHY_STAND // DUAL SECTOR CHAMPION'
-            : s2
-              ? 'TROPHY_STAND // STAGE 2 VICTORY'
-              : s1
-                ? 'TROPHY_STAND // STAGE 1 VICTORY'
-                : 'TROPHY_STAND // PILOT HONORS';
+          s1 && s2 && s3
+            ? 'TROPHY_STAND // TRILOGY SOVEREIGN CHAMPION'
+            : s3
+              ? 'TROPHY_STAND // STAGE 3 SOVEREIGN VICTORY'
+              : s1 && s2
+                ? 'TROPHY_STAND // DUAL SECTOR CHAMPION'
+                : s2
+                  ? 'TROPHY_STAND // STAGE 2 VICTORY'
+                  : s1
+                    ? 'TROPHY_STAND // STAGE 1 VICTORY'
+                    : 'TROPHY_STAND // PILOT HONORS';
+        const unlockedParts = [];
+        if (s1) unlockedParts.push('VOID CREST');
+        if (s2) unlockedParts.push('ASTEROID CRYSTAL');
+        if (s3) unlockedParts.push('SOVEREIGN CROWN');
         const trophyDesc =
-          s1 && s2
-            ? 'VOID HARBINGER CREST + ASTEROID CORE CRYSTAL'
-            : s2
-              ? 'ASTEROID CORE CRYSTAL (3D UNLOCKED)'
-              : s1
-                ? 'VOID HARBINGER VANQUISHER CREST (3D UNLOCKED)'
-                : 'CLEAR STAGE 1 OR STAGE 2 TO UNLOCK 3D TROPHY';
+          unlockedParts.length > 0
+            ? `${unlockedParts.join(' + ')} (TIER ${unlockedParts.length} 3D UNLOCKED)`
+            : 'CLEAR STAGES 1–3 TO UNLOCK 3D TROPHY TIERS';
         this.ui.openInfoModal(
           title,
           `
             <div class="modal-row"><span>STAGE 1 // ORBIT</span><strong style="color:${s1 ? '#00ff88' : '#ff8a7a'};">${s1 ? 'CLEARED // VOID HARBINGER VANQUISHED' : 'LOCKED'}</strong></div>
             <div class="modal-row"><span>STAGE 2 // ASTEROID BELT</span><strong style="color:${s2 ? '#d47cff' : '#ff8a7a'};">${s2 ? 'CLEARED // ASTEROID CORE VANQUISHED' : 'LOCKED'}</strong></div>
+            <div class="modal-row"><span>STAGE 3 // NOVA CORE</span><strong style="color:${s3 ? '#ffd166' : '#ff8a7a'};">${s3 ? 'CLEARED // NOVA SOVEREIGN VANQUISHED' : 'LOCKED'}</strong></div>
             <div class="modal-row"><span>DISPLAY TROPHY</span><strong style="color:#ffb300;">${trophyDesc}</strong></div>
             <div class="modal-row"><span>HIGH SCORE</span><strong style="color:#00e5ff;">${bestStr}</strong></div>
             <div class="modal-row"><span>PILOT CREDITS</span><strong style="color:#ffe28a;">${this.gameState.credits.toLocaleString()} CR</strong></div>
@@ -935,11 +950,13 @@ class ProjectNovaApp {
         const st = this.gameState.getEffectiveStats();
         const s1 = this.gameState.stage1Cleared;
         const s2 = this.gameState.stage2Cleared;
+        const s3 = this.gameState.stage3Cleared;
         this.ui.openInfoModal(
           'BANNER_SLOT_02 // COMBAT RECORD',
           `
             <div class="modal-row"><span>STAGE 1 // ORBIT</span><strong style="color:${s1 ? '#00ff88' : '#ffb300'};">${s1 ? 'CLEARED // BOSS VANQUISHED' : 'ACTIVE SORTIE'}</strong></div>
             <div class="modal-row"><span>STAGE 2 // ASTEROID BELT</span><strong style="color:${s2 ? '#d47cff' : this.gameState.stage2Unlocked ? '#ffb300' : '#ff8a7a'};">${s2 ? 'CLEARED // DREADNOUGHT VANQUISHED' : this.gameState.stage2Unlocked ? 'UNLOCKED // READY' : 'LOCKED'}</strong></div>
+            <div class="modal-row"><span>STAGE 3 // NOVA CORE</span><strong style="color:${s3 ? '#ffd166' : this.gameState.stage3Unlocked ? '#ff6b81' : '#ff8a7a'};">${s3 ? 'CLEARED // SOVEREIGN VANQUISHED' : this.gameState.stage3Unlocked ? 'UNLOCKED // FINAL CITADEL' : 'LOCKED'}</strong></div>
             <div class="modal-row"><span>HIGH SCORE</span><strong style="color:#00e5ff;">${bestStr}</strong></div>
             <div class="modal-row"><span>PILOT CREDITS</span><strong style="color:#ffe28a;">${this.gameState.credits.toLocaleString()} CR</strong></div>
             <div class="modal-row"><span>${st.shipId} UPGRADES</span><span>HULL LV.${st.hullLevel} &bull; WEAPON LV.${st.weaponLevel} &bull; THRUST LV.${st.thrusterLevel}</span></div>

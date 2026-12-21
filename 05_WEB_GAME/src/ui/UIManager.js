@@ -465,6 +465,11 @@ export class UIManager {
                 <span class="stage-pill-code">STG 2</span>
                 <span class="stage-pill-name">ASTEROID</span>
               </button>
+              <button class="stage-pill-btn locked" id="btn-stage-3" data-stage="3" type="button">
+                <span class="stage-pill-lock" id="stage-3-lock">&#128274;</span>
+                <span class="stage-pill-code">STG 3</span>
+                <span class="stage-pill-name">NOVA</span>
+              </button>
             </div>
             <button class="btn-confirm-launch" id="btn-launch" type="button" disabled>
               CONFIRM &amp; LAUNCH &bull; ยืนยันยาน
@@ -649,6 +654,7 @@ export class UIManager {
         <div class="stageclear-card">
           <div class="stageclear-eyebrow" id="sc-eyebrow">MISSION ACCOMPLISHED // STAGE 1 CLEARED</div>
           <h2 class="stageclear-title" id="sc-title">VOID HARBINGER DESTROYED</h2>
+          <div class="trilogy-crest-badge" id="sc-trilogy-badge">&#9733; PROJECT NOVA TRILOGY COMPLETE &bull; TIER 3 TROPHY UNLOCKED &#9733;</div>
 
           <div class="run-rewards-ribbon">
             <span class="reward-cr-badge" id="sc-credits-earned">+200 CR EARNED</span>
@@ -731,6 +737,7 @@ export class UIManager {
       stageClearCard: this.container.querySelector('.stageclear-card'),
       scEyebrow: this.container.querySelector('#sc-eyebrow'),
       scTitle: this.container.querySelector('#sc-title'),
+      scTrilogyBadge: this.container.querySelector('#sc-trilogy-badge'),
       scBonusLabel: this.container.querySelector('#sc-bonus-label'),
       scBonusVal: this.container.querySelector('#sc-bonus-val'),
       scActions: this.container.querySelector('#sc-actions'),
@@ -770,7 +777,9 @@ export class UIManager {
       btnBack: this.container.querySelector('#btn-back'),
       btnStage1: this.container.querySelector('#btn-stage-1'),
       btnStage2: this.container.querySelector('#btn-stage-2'),
+      btnStage3: this.container.querySelector('#btn-stage-3'),
       stage2Lock: this.container.querySelector('#stage-2-lock'),
+      stage3Lock: this.container.querySelector('#stage-3-lock'),
       camPresetBtns: Array.from(this.container.querySelectorAll('.cam-preset-btn')),
       btnLaunch: this.container.querySelector('#btn-launch'),
       btnTitleSettings: this.container.querySelector('#btn-title-settings'),
@@ -867,10 +876,10 @@ export class UIManager {
       this.gameState.confirmLaunch();
     });
 
-    for (const stBtn of [this.els.btnStage1, this.els.btnStage2]) {
+    for (const stBtn of [this.els.btnStage1, this.els.btnStage2, this.els.btnStage3]) {
       if (!stBtn) continue;
       stBtn.addEventListener('click', () => {
-        const targetStage = Number(stBtn.dataset.stage) === 2 ? 2 : 1;
+        const targetStage = Number(stBtn.dataset.stage) || 1;
         if (this.callbacks.onSelectStage) {
           this.callbacks.onSelectStage(targetStage);
         }
@@ -1518,38 +1527,56 @@ export class UIManager {
     } = this.gameState;
     const inStage = screen === SCREENS.GAMEPLAY;
     const isStage2 = currentStage === 2;
+    const isStage3 = currentStage === 3;
+    const stageMeta = STAGES[isStage3 ? 3 : isStage2 ? 2 : 1];
 
     if (this.els.bossWarningBanner) {
       this.els.bossWarningBanner.classList.toggle('visible', inStage && bossWarning);
       this.els.bossWarningBanner.classList.toggle('stage2-boss', isStage2);
+      this.els.bossWarningBanner.classList.toggle('stage3-boss', isStage3);
     }
     if (this.els.bossWarningTitle) {
-      const stageMeta = STAGES[isStage2 ? 2 : 1];
       this.els.bossWarningTitle.textContent = bossWarningTitle || stageMeta.bossWarningTitle;
     }
     if (this.els.bossWarningSub) {
-      const stageMeta = STAGES[isStage2 ? 2 : 1];
       this.els.bossWarningSub.textContent = bossWarningSub || stageMeta.bossWarningSub;
     }
 
     if (this.els.bossHpHud) {
       this.els.bossHpHud.classList.toggle('visible', inStage && bossActive);
       this.els.bossHpHud.classList.toggle('stage2-boss', isStage2);
+      this.els.bossHpHud.classList.toggle('stage3-boss', isStage3);
       this.els.bossHpHud.classList.toggle('phase2', bossPhase >= 2);
+      this.els.bossHpHud.classList.toggle('phase3', isStage3 && bossPhase >= 3);
     }
 
     if (bossActive) {
       const pct = Math.max(0, Math.min(100, Math.round((bossHp / Math.max(1, bossMaxHp)) * 100)));
       if (this.els.bossHpName) {
-        this.els.bossHpName.textContent = bossName || (isStage2 ? 'ASTEROID CORE // DREADNOUGHT' : 'VOID HARBINGER');
+        this.els.bossHpName.textContent =
+          bossName ||
+          (isStage3
+            ? 'NOVA SOVEREIGN // SINGULARITY CITADEL'
+            : isStage2
+              ? 'ASTEROID CORE // DREADNOUGHT'
+              : 'VOID HARBINGER');
       }
       if (this.els.bossPhaseBadge) {
-        this.els.bossPhaseBadge.textContent =
-          bossPhase >= 2
-            ? isStage2
-              ? 'PHASE 2 // CORE OVERDRIVE'
-              : 'PHASE 2 // ENRAGED'
-            : 'PHASE 1';
+        if (isStage3) {
+          this.els.bossPhaseBadge.textContent =
+            bossPhase >= 3
+              ? 'PHASE 3 // NOVA OVERDRIVE'
+              : bossPhase === 2
+                ? 'PHASE 2 // SINGULARITY HALO'
+                : 'PHASE 1 // IMPERIAL CROWN';
+        } else {
+          this.els.bossPhaseBadge.textContent =
+            bossPhase >= 2
+              ? isStage2
+                ? 'PHASE 2 // CORE OVERDRIVE'
+                : 'PHASE 2 // ENRAGED'
+              : 'PHASE 1';
+        }
       }
       if (this.els.bossHpPct) this.els.bossHpPct.textContent = `${pct}%`;
       if (this.els.bossHpFill) this.els.bossHpFill.style.width = `${pct}%`;
@@ -1565,6 +1592,9 @@ export class UIManager {
     if (this.els.stageClearCard) {
       this.els.stageClearCard.classList.toggle('stage2-clear', stageNum === 2);
       this.els.stageClearCard.classList.toggle('stage3-clear', stageNum === 3);
+    }
+    if (this.els.scTrilogyBadge) {
+      this.els.scTrilogyBadge.classList.toggle('visible', stageNum === 3);
     }
     if (this.els.btnNextStage) {
       this.els.btnNextStage.textContent =
@@ -1672,11 +1702,19 @@ export class UIManager {
   }
 
   _syncStageSelectorUI() {
-    const { selectedStage, stage1Cleared, stage2Cleared, stage2Unlocked } = this.gameState;
-    const stg2Unlocked = Boolean(stage1Cleared || stage2Unlocked || stage2Cleared);
+    const {
+      selectedStage,
+      stage1Cleared,
+      stage2Cleared,
+      stage3Cleared,
+      stage2Unlocked,
+      stage3Unlocked,
+    } = this.gameState;
+    const stg2Unlocked = Boolean(stage1Cleared || stage2Unlocked || stage2Cleared || stage3Cleared);
+    const stg3Unlocked = Boolean(stage2Cleared || stage3Unlocked || stage3Cleared);
 
     if (this.els.btnStage1) {
-      this.els.btnStage1.classList.toggle('active', selectedStage !== 2);
+      this.els.btnStage1.classList.toggle('active', selectedStage === 1);
       this.els.btnStage1.classList.toggle('cleared', Boolean(stage1Cleared));
     }
     if (this.els.btnStage2) {
@@ -1690,6 +1728,17 @@ export class UIManager {
     if (this.els.stage2Lock) {
       this.els.stage2Lock.style.display = stg2Unlocked ? 'none' : '';
     }
+    if (this.els.btnStage3) {
+      this.els.btnStage3.classList.toggle('locked', !stg3Unlocked);
+      this.els.btnStage3.classList.toggle('active', stg3Unlocked && selectedStage === 3);
+      this.els.btnStage3.classList.toggle('cleared', Boolean(stage3Cleared));
+      this.els.btnStage3.title = stg3Unlocked
+        ? 'Select Stage 3: Nova Core'
+        : 'Clear Stage 2 (Asteroid Core) to unlock Stage 3';
+    }
+    if (this.els.stage3Lock) {
+      this.els.stage3Lock.style.display = stg3Unlocked ? 'none' : '';
+    }
   }
 
   setActiveCameraPreset(presetId) {
@@ -1698,9 +1747,12 @@ export class UIManager {
     }
   }
 
-  showStageLockedHint() {
+  showStageLockedHint(stageNum = 2) {
     if (!this.els.segCaption) return;
-    this.els.segCaption.textContent = 'LOCKED • CLEAR STAGE 1 (VOID HARBINGER) TO UNLOCK STAGE 2: ASTEROID BELT';
+    this.els.segCaption.textContent =
+      Number(stageNum) >= 3
+        ? 'LOCKED • CLEAR STAGE 2 (ASTEROID CORE) TO UNLOCK STAGE 3: NOVA CORE'
+        : 'LOCKED • CLEAR STAGE 1 (VOID HARBINGER) TO UNLOCK STAGE 2: ASTEROID BELT';
     if (this._stageHintTimer) clearTimeout(this._stageHintTimer);
     this._stageHintTimer = setTimeout(() => {
       if (this.gameState.screen === SCREENS.ASSEMBLING || this.gameState.screen === SCREENS.READY) {
@@ -1809,7 +1861,7 @@ export class UIManager {
   _showLaunchToast() {
     const shipId = this.gameState.selectedShip || 'VELOCITY';
     const meta = SHIP_CLASSES[shipId] || SHIP_CLASSES.VELOCITY;
-    const stageNum = this.gameState.selectedStage === 2 ? 2 : 1;
+    const stageNum = Math.max(1, Math.min(3, this.gameState.selectedStage || 1));
     const stageMeta = STAGES[stageNum] || STAGES[1];
     if (this.els.launchToastTitle) {
       this.els.launchToastTitle.textContent = `${meta.name} CONFIRMED // LAUNCHING ${stageMeta.hudLabel}`;

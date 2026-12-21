@@ -1,8 +1,8 @@
 # PROJECT NOVA — Project Handoff & Milestone Summary
 
-**Milestone Checkpoint:** Full 3-Ship Roster (`VELOCITY` + `TITAN` + `PHANTOM`), Smart Turntable Camera & Living Hangar, Full Stage 1 & Stage 2 (`Asteroid Belt / Deep Space`), 2 Bosses (`Boss_VoidHarbinger` + `Boss_AsteroidCore`), Hangar Stage Selector & Dual 3D Trophies, Mobile Landscape Responsive PWA & Cloudflare Pages Production Deploy  
-**Build Verification:** `npm run build` PASS (Vite 6, 29 modules, 0 errors)  
-**Deployment Status:** Live Online on **Cloudflare Pages** (auto-deployed from GitHub `main`)  
+**Milestone Checkpoint:** Full 3-Ship Roster (`VELOCITY` + `TITAN` + `PHANTOM`), Full 3-Stage Trilogy (`Stage 1: Orbit` + `Stage 2: Asteroid Belt` + `Stage 3: Nova Core`), 3 Bosses (`Boss_VoidHarbinger` + `Boss_AsteroidCore` + `Boss_NovaSovereign`), Hangar `STG 1–3` Selector & Tier 3 Trophy Monument, Trilogy Finale Victory Screen, Smart Turntable Camera & Living Hangar, Rebalanced Ships (`3C`), Mobile Landscape Responsive PWA (`844×390` / `740×320`)  
+**Build Verification:** `npm run build` PASS (Vite 6, 29 modules, 0 errors; + Node ESM `GameState` progression & balance check PASS)  
+**Deployment Status:** Live Online on **Cloudflare Pages** (local commits `e27695c` + `3B-2/3C` ready to push after live playtest)  
 **Workspace Root:** `D:\workflow\PROJECT_NOVA`
 
 ---
@@ -10,7 +10,7 @@
 ## 1. Completed Core Game Loop (`05_WEB_GAME/` — Three.js + Vite)
 
 **End-to-End Playable Loop:**  
-`TITLE (Hexagonal Energy Portal)` → `3D Interactive Hangar Bay 01 (VELOCITY / TITAN / PHANTOM + Upgrades + Stage Selector + Camera Presets)` → `CONFIRM & LAUNCH` → `STAGE 1: ORBIT (Waves 1–3 → Void Harbinger)` / `STAGE 2: ASTEROID BELT (Asteroids + Waves 1–3 → Boss_AsteroidCore)` → `STAGE CLEAR (+Credits + 3D Trophy Unlock)` / `GAME OVER` → `NEXT STAGE / PLAY AGAIN / RETRY` or `RETURN TO HANGAR`
+`TITLE (Hexagonal Energy Portal)` → `3D Interactive Hangar Bay 01 (VELOCITY / TITAN / PHANTOM + Upgrades + STG 1/2/3 Selector + Camera Presets)` → `CONFIRM & LAUNCH` → `STAGE 1: ORBIT (Waves 1–3 → Void Harbinger)` → `STAGE 2: ASTEROID BELT (Asteroids + Waves 1–3 → Asteroid Core)` → `STAGE 3: NOVA CORE (Plasma Mines + Elite Waves 1–3 → 3-Phase Boss_NovaSovereign)` → `TRILOGY VICTORY / STAGE CLEAR (+Credits + Tier 3 3D Trophy Unlock)` / `GAME OVER` → `NEXT STAGE / PLAY AGAIN / RETRY` or `RETURN TO HANGAR`
 
 ### A. Title Screen & 3D Interactive Hangar (`TitleScene.js`, `HangarScene.js`, `main.js`)
 - **Title Screen:** Deep-space parallax starfield, Fresnel planet horizon, asteroids, `Ship_Velocity` hologram (`Landing_Gear` hidden), and pure 8-ring **Hexagonal Energy Portal** fly-through transition with smooth warp flash into the Hangar.
@@ -19,7 +19,7 @@
 - **Smart Turntable + Clamped Interior Camera:** Horizontal drag anywhere on the canvas rotates the docked ship/turntable **360° with smooth inertia** so the camera never collides with or clips through the back wall. Vertical drag pitches safely, mouse wheel / 2-finger pinch zooms (`minDistance: 6.0`, `maxDistance: 14.0`), and right-pan is strictly clamped inside a **Safe Interior Box** derived dynamically from `Hangar_Bay.glb`'s `Box3` (`X: [-10.45, +10.45]`, `Y: [1.05, 6.35]`, `Z: [-7.40, +7.45]`, ~0.95–1.0m wall clearance).
 - **Dynamic FOV & Camera Preset Pills:** Dynamic Hangar FOV adapts per viewport (`53°` Desktop / `61°` Mobile Landscape `<= 960px` or `<= 540px H` / `64°` Ultra-short `<= 380px H`, with `+0.22m` mobile target lift). Compact top-left **`[ WIDE ]` `[ HERO ]` `[ REAR ]` `[ TROPHY ]`** pills (re-tuned for the `0.74x` ships; `WIDE` pulls back to `(-9.85, 5.20, 7.25)`) trigger smooth cubic easing and cancel immediately on manual drag/zoom.
 - **8-Target Raycaster:** `SHIP_VELOCITY`, `SHIP_TITAN`, `SHIP_PHANTOM`, `LANDING_PAD`, `BAY_WINDOW`, `TROPHY_STAND`, `BANNER_SLOT_01`, `BANNER_SLOT_02` (all decorative FX disable `raycast`).
-- **Living Hangar Atmosphere:** `ACESFilmicToneMapping`, calibrated `UnrealBloomPass`, `RoomEnvironment` PMREM, GLSL **Volumetric Spotlight Cone** over `TROPHY_STAND`, **Ship-Reactive Rim Light & Rotating Holographic `LANDING_PAD` Ring** (`#00E5FF` / `#FF6B10` / `#C84BFF`), **`140` Ambient Dust Motes** (single draw call), periodic idle `MAINT_DRONE` scan & `WELDING_ARM_RIG` sparks, interior `FogExp2` (`0.0095`), and **Stage-Synced `BAY_WINDOW` Vista** (`STG 1 ORBIT` cyan-teal vs `STG 2 ASTEROID` violet-orange with `14` low-poly drifting asteroids).
+- **Living Hangar Atmosphere:** `ACESFilmicToneMapping`, calibrated `UnrealBloomPass`, `RoomEnvironment` PMREM, GLSL **Volumetric Spotlight Cone** over `TROPHY_STAND`, **Ship-Reactive Rim Light & Rotating Holographic `LANDING_PAD` Ring** (`#00E5FF` / `#FF6B10` / `#C84BFF`), **`140` Ambient Dust Motes** (single draw call), periodic idle `MAINT_DRONE` scan & `WELDING_ARM_RIG` sparks, interior `FogExp2` (`0.0095`), and **Stage-Synced `BAY_WINDOW` Vista** (`STG 1 ORBIT` cyan-teal / `STG 2 ASTEROID` violet-orange with `14` low-poly drifting asteroids / **`STG 3 NOVA CORE` crimson-gold nebula + distant rotating Singularity Halo Citadel silhouette**).
 - **Hangar Story Props (`_buildHangarStoryProps()`, Slate/Gunmetal PBR + cyan/amber LEDs, `raycast`/`castShadow` disabled):** Tool cabinets & diagnostic consoles (`3`), parts racks with spare nozzles/armor/missile crates (`2`), energy crate clusters (`3`), and **`InstancedMesh` pad safety bollards** (`8` at `r = 5.35m`).
 - **SHIP UPGRADES Panel Fix:** The old bug was a CSS specificity clash (`.ship-upgrades-panel.visible` beat the mobile hide rule, so the panel stayed open). Now controlled by a single **`.is-open`** class (starts closed on mobile landscape, open on desktop), with a visible **`[ ⚡ UPGRADES ]`** toggle and a **`×` close button (`36×36px`)** using `stopPropagation()` on `pointerdown`/`touchstart`/`click`; also closes with **`Esc`** or by tapping empty canvas on mobile.
 
@@ -29,23 +29,24 @@
 | Attribute | CLASS 01: `VELOCITY` (Interceptor) | CLASS 02: `TITAN` (Heavy Gunship) | CLASS 03: `PHANTOM` (Stealth / Sniper) |
 | :--- | :---: | :---: | :---: |
 | **3D Model & Polycount** | `Ship_Velocity.glb` (`2,988 tris`, `148.85 KB`) | `Ship_Titan.glb` (`3,148 tris`, `173.77 KB`) | **`Ship_Phantom.glb` (`2,564 tris`, `143.61 KB`, `2.725m H`)** |
-| **Hull Armor (LV.1 / LV.2 / LV.3)** | `100` / `125` / `150 HP` | `160` / `200` / `240 HP` | **`80` / `100` / `120 HP`** (Glass Cannon) |
-| **Primary Weapon (LV.1 / LV.2 / LV.3)** | Twin Nova Cyan Lasers (`15` / `19` / `24 DMG`, `0.14s`) | Twin Heavy Plasma Cannons (`24` / `30` / `38 DMG`, `0.24s`) | **Twin High-Velocity Needles** (`14` / `18` / `22 DMG`, `0.19s`, `112 m/s`) |
-| **Secondary Weapon** | — | Twin Soft-Homing Micro-Missiles (`35` / `40` / `46 DMG` every `1.8s`, Pool 24) | **Piercing Railgun Lance** (`55` / `63` / `72 DMG` every `1.6s`, Pool 10, pierces enemies/asteroids/boss) |
-| **Active Ability** | — | — | **Phase Shift** (`1.1s` invulnerable + `1.35x` speed + translucent violet cloak, `6.0s` CD) |
-| **Move Speed (LV.1 / LV.2 / LV.3)** | `1.00x` / `1.15x` / `1.30x` | `0.78x` / `0.90x` / `1.01x` | **`1.18x` / `1.36x` / `1.53x`** |
+| **Hull Armor (LV.1 / LV.2 / LV.3)** | `105` / `131` / `158 HP` | `160` / `200` / `240 HP` | **`85` / `106` / `128 HP`** (Glass Cannon) |
+| **Primary Weapon (LV.1 / LV.2 / LV.3)** | Twin Nova Cyan Lasers (`15` / `19` / `24 DMG`, `0.14s`) | Twin Heavy Plasma Cannons (`24` / `30` / `38 DMG`, `0.24s`) | **Twin High-Velocity Needles** (`16` / `20` / `26 DMG`, `0.18s`, `112 m/s`) |
+| **Secondary Weapon** | — | Twin Soft-Homing Micro-Missiles (`35` / `40` / `46 DMG` every `1.8s`, Pool 24) | **Piercing Railgun Lance** (`68` / `78` / `88 DMG` every `1.5s`, Pool 10, pierces enemies/asteroids/mines/boss) |
+| **Active Ability** | — | — | **Phase Shift** (`1.15s` invulnerable + `1.35x` speed + translucent violet cloak, `5.4s` CD) |
+| **Move Speed (LV.1 / LV.2 / LV.3)** | `1.00x` / `1.15x` / `1.30x` | `0.84x` / `0.97x` / `1.09x` | **`1.18x` / `1.36x` / `1.53x`** |
 | **Thrusters & Empties** | 2x Cyan Plumes (`#00E5FF`) | 3x Amber-Orange Siege Plumes (`#FF6B10` / `#FFB300`) | **2x Flat 2D Vector-Thrust Plumes** (`#C84BFF` / `#E080FF`, 6 Empties + `Landing_Gear`) |
-| **Shield Dome / Spread Buff** | `1.00x` Dome / 5-Way Amber Spread | `1.24x` Heavy Dome / 5-Way Heavy Molten Spread | **`1.08x` Dome / 5-Way High-Velocity Violet Spread** |
+| **Shield Dome / Hitbox** | `1.00x` Dome / `r = 1.15` | `1.24x` Dome / `r = 1.24` | **`1.08x` Dome / `r = 1.02`** |
 
 - **Responsive Dual Controls:** Keyboard (`WASD` / Arrow Keys) + Mouse/Touch drag-follow (`touch-action: none` mobile-ready) + Auto-Fire toggle (`[F]` key / HUD button) + **PHANTOM Phase Shift** (`[Shift]` / `[E]` on keyboard or Safe-Area bottom-right **`[ PHASE ]`** thumb button on mobile).
 
-### C. Hangar Progression, Stage Selector & Dual 3D Trophies (`GameState.js`, `HangarScene.js`, `UIManager.js`)
-- **Persistent Progression (`localStorage`):** Automatically saves Pilot **Credits (`CR`)**, **High Score**, **`stage1Cleared`**, **`stage2Unlocked`**, **`stage2Cleared`** victory flags, and **LV.1–3 Upgrades** (`HULL ARMOR`, `WEAPON OUTPUT`, `THRUSTER DRIVE` — `300 CR` for LV.2, `700 CR` for LV.3).
-- **Hangar Stage Selector:** Compact **`[ STG 1: ORBIT ]`** / **`[ STG 2: ASTEROID ]`** selector mounted directly above `CONFIRM & LAUNCH`. `STG 2` displays a lock state until `stage1Cleared === true` (`stage2Unlocked`), then lets players launch directly into either stage (also updates `BAY_WINDOW` target telemetry).
-- **Dynamic Per-Ship Scaling:** Upgrade multipliers apply live on top of the selected ship's Base Stats (`VELOCITY` or `TITAN`) and trigger a 3D glowing pulse ring + `playUpgradeSuccess()` on upgrade.
-- **Dual 3D Victory Trophies on `TROPHY_STAND`:**
-  - **Stage 1 Trophy:** Clearing Stage 1 (`Boss_VoidHarbinger` defeated) awards `+200 CR` Clear Bonus + Score Credits and permanently unlocks the rotating gold-cyan **3D Stage 1 Victory Crest**.
-  - **Stage 2 Trophy Upgrade (`Stage2_AsteroidCore_Trophy_Accent`):** Clearing Stage 2 (`Boss_AsteroidCore` defeated) awards **`+400 CR`** Clear Bonus + Score Credits and permanently unlocks the elevated **Neon Violet Core Crystal + Industrial Orange Wireframe Cage** with dual orbiting violet-orange rings and basalt ore shards on `TROPHY_STAND` (clicking `TROPHY_STAND` or `BANNER_SLOT_02` displays records for both stages).
+### C. Hangar Progression, Stage Selector & Tier 3 Trophy Monument (`GameState.js`, `HangarScene.js`, `UIManager.js`)
+- **Persistent Progression (`localStorage`):** Automatically saves Pilot **Credits (`CR`)**, **High Score**, **`stage1Cleared`**, **`stage2Unlocked`**, **`stage2Cleared`**, **`stage3Unlocked`**, **`stage3Cleared`** victory flags, and **LV.1–3 Upgrades** (`HULL ARMOR`, `WEAPON OUTPUT`, `THRUSTER DRIVE` — `300 CR` for LV.2, `700 CR` for LV.3).
+- **Hangar 3-Stage Selector:** Compact **`[ STG 1: ORBIT ]` | `[ STG 2: ASTEROID ]` | `[ STG 3: NOVA ]`** selector mounted directly above `CONFIRM & LAUNCH`. `STG 2` unlocks on Stage 1 clear; `STG 3` unlocks on Stage 2 clear (`BAY_WINDOW` telemetry & Hangar vista sync live).
+- **Dynamic Per-Ship Scaling:** Upgrade multipliers apply live on top of the selected ship's Base Stats (`VELOCITY`, `TITAN`, or `PHANTOM`) and trigger a 3D glowing pulse ring + `playUpgradeSuccess()` on upgrade.
+- **3-Tier Cascading Victory Trophies on `TROPHY_STAND`:**
+  - **Tier 1 (Stage 1):** Clearing Stage 1 awards `+200 CR` Bonus and unlocks the rotating gold-cyan **3D Stage 1 Victory Crest**.
+  - **Tier 2 (Stage 2):** Clearing Stage 2 awards `+400 CR` Bonus and unlocks the elevated **Neon Violet Core Crystal + Industrial Orange Wireframe Cage** (`Stage2_AsteroidCore_Trophy_Accent`).
+  - **Tier 3 (Stage 3 — `Stage3_NovaSovereign_Trophy_Crown`):** Clearing Stage 3 (`Boss_NovaSovereign` defeated) awards **`SOVEREIGN BONUS +6,000`** + **`+600 CR`** Clear Bonus and unlocks the crowning **Crimson Singularity Core + Dual Intersected Solar Gold Halo Rings + Imperial Crown Prongs** on `TROPHY_STAND`, shifts the volumetric spotlight cone to Imperial Crimson-Gold, and displays the **Trilogy Finale Victory Screen** (`TRILOGY COMPLETE // ALL SECTORS LIBERATED`).
 
 ### D. Mobile Landscape Responsive UI & PWA (`main.css`, `UIManager.js`, `index.html`, `manifest.webmanifest`)
 - **Full Mobile Landscape Support (`<= 960px` / `<= 540px` H, tested for `844×390` & `740×320`):**
@@ -53,11 +54,17 @@
   - Compact single-row Hangar bottom dock (3 ship cards + segmented bar + launch button with zero overlap), collapsible mobile **Upgrades Drawer** toggle, and slim edge-anchored Gameplay HUD.
 - **PWA Manifest & Fullscreen Toggle:** Configured `manifest.webmanifest` (`display: fullscreen`, `orientation: landscape`) plus dedicated **Fullscreen Toggle (`⛶`)** buttons across Title, Hangar, and Gameplay HUD (with safe non-blocking fullscreen request on touch `START`).
 
-### E. Stages 1 & 2, Destructible Asteroids, Bosses & Power-Ups (`GameplayScene.js`)
+### E. Stages 1–3, Destructible Asteroids & Plasma Mines, Bosses & Power-Ups (`GameplayScene.js`)
 - **Stage 1 — Orbital Perimeter (`STAGE 1 // ORBIT`):** Blue orbital horizon + planet vista, Waves 1–3, followed by `Boss_VoidHarbinger`.
 - **Stage 2 — Asteroid Belt / Deep Space (`STAGE 2 // ASTEROID BELT`):**
   - Deep violet-navy nebula backdrop with warm amber rim lighting (`#FF8C1A`) and tougher Waves 1–3 formations (extra `StrikerGunship` & `MountedTurret` pressure).
-  - **Destructible 3D Asteroids (Object Pool: `16`):** Low-poly Icosahedron/Dodecahedron PBR basalt rocks (`45–70 HP`) drifting & tumbling right-to-left (`-X`), featuring hit-flash, particle bursts, player impact knockback bounce, and player impact knockback bounce. **Rebalanced asteroid power-up drops:** `ASTEROID_DROP_GRACE_SEC = 10.0s` (no drops at stage start), `ASTEROID_DROP_CHANCE = 0.08` (`8%`), `ASTEROID_DROP_COOLDOWN_SEC = 8.0s`, `MAX_ACTIVE_POWERUPS = 2`; smart weighting by hull — `HP > 80%`: `HEAL 10% / SHIELD 45% / SPREAD 45%`, `HP <= 80%`: `HEAL 38% / SHIELD 31% / SPREAD 31%` (timers reset on every stage start / Play Again). Background spawn rate throttles cleanly during the boss battle.
+  - **Destructible 3D Asteroids (Object Pool: `16`):** Low-poly Icosahedron/Dodecahedron PBR basalt rocks (`45–70 HP`) drifting & tumbling right-to-left (`-X`), featuring hit-flash, particle bursts, player impact knockback bounce, and rebalanced drops (`10.0s` grace period, `8%` chance, `8.0s` cooldown, max `2` active orbs, HP-weighted odds). Background spawn rate throttles cleanly during the boss battle.
+- **Stage 3 — Nova Core / Singularity Citadel (`STAGE 3 // NOVA CORE`):**
+  - Imperial Crimson (`#FF2E4D`) & Solar Gold (`#FFD166`) parallax nebula with scrolling energy pylons (`Stage3_NovaCore_FX`), Elite Gunships & Turrets (`1.25x HP`, crimson emissive tint), and **Destructible Plasma Mines (Object Pool: `12`)** that detonate with `4.0m` AoE shockwaves (`60 DMG` vs enemies / `90 DMG` vs boss) and `playMineBlast()`.
+- **Stage 3 Boss (`Boss_NovaSovereign.glb` — Singularity Citadel, `5,400 HP`, Scale `0.39`, 3 Phases, All 9 Empties Bound):** Triggers after Stage 3 Wave 3 (`⚠ WARNING // NOVA SOVEREIGN DETECTED ⚠`):
+  - **Phase 1 (`100%–66% HP`):** Alternates 5-Way Crimson-Gold Crown Spread (`Muzzle_Main`), 3-Round Twin Imperial Railguns (`Muzzle_Railgun_L/R`), and Twin Side Plasma Mines (`Muzzle_Side_L/R`).
+  - **Phase 2 // SINGULARITY HALO (`66%–33% HP`):** Adds **Sovereign Singularity Beam** from `Muzzle_Main` (`0.95s` crimson telegraph → `1.10s` crimson-gold beam), **10-Way Singularity Nova Ring** from `FX_Core` (`playNovaRingPulse()`), Twin Railguns, and Enraged Side Plasma Mines + Helper orb drop.
+  - **Phase 3 // NOVA OVERDRIVE (`< 33% HP`):** Accelerates movement (`1.72x`), pulses `FX_Core` & `FX_Thruster_Main/L/R` (`1.42x`), and cycles Singularity Beam, **Dual-Wave Staggered Nova Rings** (`FX_Core`), and Rapid 4-Round Spread Railguns + Side Mines + Shield/Heal Helper orb drop → 7 Chain Explosions + **`SOVEREIGN BONUS +6,000`** + **`+600 CR`** Clear Bonus + `stage3Cleared = true`.
 - **3 Active Enemy Classes (Pre-allocated Object Pools, Facing `-X` Left):**
   | Enemy | GLB (`public/assets/models/enemies/`) | Scene Scale | HP | Score | Drop Rate | Behavior |
   | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
@@ -74,7 +81,7 @@
 ### F. Hybrid Procedural Audio & Synthwave Soundtrack (`AudioManager.js`, `SynthBGM.js`)
 - **Procedural 4-Track Synthwave Sequencer (`SynthBGM.js`):** Lookahead scheduler (`bgm_title` 120 BPM, `bgm_hangar` 85 BPM, `bgm_stage1` 130 BPM, `bgm_boss` 150 BPM) with `~1.0s` crossfade and optional `.mp3` override in `public/assets/audio/bgm/`.
 - **Dual Audio Mixer:** Independent **MUSIC** and **FX** sliders + Master Mute (`localStorage` persisted) + `[ TEST BOSS WARNING ]` diagnostic button.
-- **Complete Procedural SFX Suite:** UI Hover/Click/Hologram, Start Portal Warp, Hangar Ambience, Nano-Assembly + Complete Chime, Upgrade Success, Launch Ignition, Velocity Twin Laser (`playLaserShot`), **Titan Heavy Plasma Cannon (`playHeavyCannonShot`)**, **Titan Twin Missile Launch (`playMissileLaunch`)**, **Phantom Needles (`playPhantomNeedleShot`)**, **Phantom Piercing Railgun (`playRailgunShot`)**, **Phantom Phase Shift (`playPhaseShift`)**, Enemy Hit/Explosion, Player Hit, Power-Up Pickups, Shield Break, Boss Warning Siren, **Boss Heavy Flak (`playBossFlakShot`)**, Boss Beam Charge/Fire, and Victory Chime.
+- **Complete Procedural SFX Suite:** UI Hover/Click/Hologram, Start Portal Warp, Hangar Ambience, Nano-Assembly + Complete Chime, Upgrade Success, Launch Ignition, Velocity Twin Laser (`playLaserShot`), **Titan Heavy Plasma Cannon (`playHeavyCannonShot`)**, **Titan Twin Missile Launch (`playMissileLaunch`)**, **Phantom Needles (`playPhantomNeedleShot`)**, **Phantom Piercing Railgun (`playRailgunShot`)**, **Phantom Phase Shift (`playPhaseShift`)**, Enemy Hit/Explosion, Player Hit, Power-Up Pickups, Shield Break, Boss Warning Siren, **Boss Heavy Flak (`playBossFlakShot`)**, **Stage 3 Plasma Mine Blast (`playMineBlast`)**, **Sovereign Singularity Nova Ring (`playNovaRingPulse`)**, Boss Beam Charge/Fire, and Victory Chime.
 
 ---
 
@@ -89,6 +96,7 @@
 | **Enemies** | `ScoutDrone.glb`, `StrikerGunship.glb`, `MountedTurret.glb` | `448` / `638` / `512` | Lightweight | Live in Stage 1–2 Waves |
 | **Boss 01** | `Boss_VoidHarbinger.glb` | `2,280` (`PASS`) | `136 KB` | Live in Stage 1 Boss Fight |
 | **Boss 02** | `Boss_AsteroidCore.glb` (Asteroid Dreadnought, 9 Empties) | `3,344` (`PASS`) | `200.47 KB` | Live in Stage 2 Boss Fight |
+| **Boss 03** | **`Boss_NovaSovereign.glb`** (Singularity Citadel, 7 Meshes, 9 Empties) | **`4,580` (`PASS`)** | **`257.90 KB`** | **Live in Stage 3 Final Boss Fight** |
 
 ---
 
@@ -109,9 +117,9 @@ npm run build
 ---
 
 ## 4. Next Phase Roadmap
-**Current Status:** All 3 playable ships (`VELOCITY` / `TITAN` / `PHANTOM`) + 2 stages + 2 bosses + Smart Turntable, WIDE-view Living Hangar with story props, PWA icons (`public/assets/icons/`: `icon-192`, `icon-512`, `icon-maskable-512`, `apple-touch-icon`, `favicon-32`; generated by `05_WEB_GAME/scripts/generate_pwa_icons.py` and wired into `manifest.webmanifest` [`any` + `maskable`, `#070B14`, `fullscreen`, `landscape`] and `index.html`) complete. Verified in live use, `npm run build` PASS (0 errors), live on Cloudflare Pages.
+**Current Status:** All 3 playable ships (`VELOCITY` / `TITAN` / `PHANTOM`, rebalanced in `3C`) + complete 3-stage trilogy (`Stage 1: Orbit` + `Stage 2: Asteroid Belt` + `Stage 3: Nova Core`) + 3 bosses (`Boss_VoidHarbinger` + `Boss_AsteroidCore` + `Boss_NovaSovereign`) + 3-Tier `TROPHY_STAND` + Trilogy Finale Victory Screen + PWA icons + `844×390` / `740×320` responsive layout complete. Verified via `npm run build` (0 errors) and Node ESM `GameState` verification. Local commits `e27695c` (3B-1) + `3B-2/3C` awaiting live `npm run dev` playtest prior to `git push`.
 
-1. **Real-Device Mobile Landscape Playtest & Camera Polish:**
-   - Test actual phone feel: verify `minDistance: 6.0` clearance with `TITAN` / `PHANTOM` nose tips, `TROPHY` / `REAR` camera framing, and `[ PHASE ]` thumb button ergonomics on notched screens; verify "Add to Home Screen" icon on iOS/Android.
-2. **Future Campaign Expansion & Polish:**
-   - Stage 3 biome / Boss 03, Endless Survival mode, dedicated Stage 2 synthwave track (`bgm_stage2`), and live balance/polish pass.
+1. **Live Local Playtest (`npm run dev`) & Final Push:**
+   - Playtest Stage 3 waves, `Boss_NovaSovereign` 3-phase fight (all 9 Empties), `STG 3` selector & Stage 3 `BAY_WINDOW` vista, Tier 3 Trophy on `TROPHY_STAND`, Trilogy Victory Screen, and `844×390` / `740×320` mobile landscape layout before `git push` to deploy Cloudflare Pages.
+2. **Post-Trilogy Expansion (Optional Future Milestones):**
+   - Endless Survival / Boss Rush mode, dedicated Stage 2 / Stage 3 synthwave tracks, and online leaderboards.

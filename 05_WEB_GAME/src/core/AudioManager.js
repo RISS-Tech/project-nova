@@ -1973,6 +1973,47 @@ export class AudioManager {
     }
   }
 
+  /**
+   * Resonant Singularity Nova Ring pulse for Boss_NovaSovereign's FX_Core radial burst.
+   */
+  playNovaRingPulse() {
+    if (!this._canPlay()) return;
+    const nowMs = performance.now();
+    if (nowMs - (this._lastNovaRingTime || 0) < 120) return;
+    this._lastNovaRingTime = nowMs;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(168, t);
+    sub.frequency.exponentialRampToValueAtTime(46, t + 0.32);
+    subGain.gain.setValueAtTime(0.0001, t);
+    subGain.gain.linearRampToValueAtTime(0.18, t + 0.015);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 0.38);
+
+    [440, 659.25].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.48, t + 0.22);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.058 - idx * 0.015, t + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  }
+
   stopBGM(fadeSeconds = 1.0) {
     this._clearBossSequenceTimer();
     this.desiredBgmKey = null;

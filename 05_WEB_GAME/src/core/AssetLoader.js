@@ -102,6 +102,7 @@ export const ASSET_URLS = Object.freeze({
   ENEMY_MOUNTED_TURRET: '/assets/models/enemies/MountedTurret.glb',
   BOSS_VOID_HARBINGER: '/assets/models/enemies/Boss_VoidHarbinger.glb',
   BOSS_ASTEROID_CORE: '/assets/models/enemies/Boss_AsteroidCore.glb',
+  BOSS_NOVA_SOVEREIGN: '/assets/models/enemies/Boss_NovaSovereign.glb',
 });
 
 export const BOSS_SPECS = Object.freeze({
@@ -128,6 +129,18 @@ export const BOSS_SPECS = Object.freeze({
     hitRadiusX: 5.2,
     hitRadiusY: 3.4,
     contactDamage: 32,
+  }),
+  nova_sovereign: Object.freeze({
+    id: 'nova_sovereign',
+    name: 'NOVA SOVEREIGN // SINGULARITY CITADEL',
+    url: ASSET_URLS.BOSS_NOVA_SOVEREIGN,
+    scale: 0.39,
+    maxHp: 5400,
+    score: 6000,
+    clearCreditsBonus: 600,
+    hitRadiusX: 5.5,
+    hitRadiusY: 3.7,
+    contactDamage: 34,
   }),
 });
 
@@ -195,6 +208,7 @@ export class AssetLoader {
       this.loadGLB(ASSET_URLS.ENEMY_MOUNTED_TURRET),
       this.loadGLB(ASSET_URLS.BOSS_VOID_HARBINGER),
       this.loadGLB(ASSET_URLS.BOSS_ASTEROID_CORE),
+      this.loadGLB(ASSET_URLS.BOSS_NOVA_SOVEREIGN),
     ]);
   }
 
@@ -833,15 +847,19 @@ export class AssetLoader {
   }
 
   /**
-   * Instantiates a boss 3D model ('void_harbinger' | 'asteroid_core') facing Left (-X),
+   * Instantiates a boss 3D model ('void_harbinger' | 'asteroid_core' | 'nova_sovereign') facing Left (-X),
    * with independently cloned PBR materials (supporting Hit Flash on Core_Glow / Hull_Main
-   * & Phase 2 overdrive glow), triple rear thruster cones, and all 9 standard Empties.
+   * & Phase overdrive glow), triple rear thruster cones, and all 9 standard Empties.
    */
   createBossModel(bossId = 'void_harbinger') {
+    const rawKey = String(bossId || 'void_harbinger').toLowerCase();
     const key =
-      String(bossId || 'void_harbinger').toLowerCase() === 'asteroid_core'
-        ? 'asteroid_core'
-        : 'void_harbinger';
+      rawKey === 'nova_sovereign'
+        ? 'nova_sovereign'
+        : rawKey === 'asteroid_core'
+          ? 'asteroid_core'
+          : 'void_harbinger';
+    const isNovaSovereign = key === 'nova_sovereign';
     const isAsteroidCore = key === 'asteroid_core';
     const spec = BOSS_SPECS[key];
     const gltf = this.cache.get(spec.url);
@@ -850,7 +868,11 @@ export class AssetLoader {
     }
 
     const root = new THREE.Group();
-    root.name = isAsteroidCore ? 'Boss_AsteroidCore_Root' : 'Boss_VoidHarbinger_Root';
+    root.name = isNovaSovereign
+      ? 'Boss_NovaSovereign_Root'
+      : isAsteroidCore
+        ? 'Boss_AsteroidCore_Root'
+        : 'Boss_VoidHarbinger_Root';
 
     const modelClone = gltf.scene.clone(true);
     const clonedMaterials = [];
@@ -913,9 +935,11 @@ export class AssetLoader {
         const m = mat.clone();
         m.side = THREE.DoubleSide;
         if (m.emissive && m.emissive.getHex() !== 0x000000) {
-          m.emissiveIntensity = isAsteroidCore
-            ? Math.min(Math.max(m.emissiveIntensity ?? 1.0, 1.0), 1.75)
-            : Math.min(Math.max(m.emissiveIntensity ?? 1.0, 1.0), 1.65);
+          m.emissiveIntensity = isNovaSovereign
+            ? Math.min(Math.max(m.emissiveIntensity ?? 1.1, 1.1), 1.85)
+            : isAsteroidCore
+              ? Math.min(Math.max(m.emissiveIntensity ?? 1.0, 1.0), 1.75)
+              : Math.min(Math.max(m.emissiveIntensity ?? 1.0, 1.0), 1.65);
         }
         m.envMapIntensity = 1.15;
         m.userData.baseEmissiveHex = m.emissive ? m.emissive.getHex() : 0x000000;
@@ -938,10 +962,10 @@ export class AssetLoader {
     // Attach imposing dreadnought thruster exhaust cones pointing +X
     const thrusterMeshes = [];
     if (thrusters.length > 0) {
-      const mainRadius = isAsteroidCore ? 1.35 : 1.15;
-      const mainLen = isAsteroidCore ? 5.8 : 5.4;
-      const sideRadius = isAsteroidCore ? 0.95 : 0.75;
-      const sideLen = isAsteroidCore ? 4.2 : 3.8;
+      const mainRadius = isNovaSovereign ? 1.52 : isAsteroidCore ? 1.35 : 1.15;
+      const mainLen = isNovaSovereign ? 6.4 : isAsteroidCore ? 5.8 : 5.4;
+      const sideRadius = isNovaSovereign ? 1.08 : isAsteroidCore ? 0.95 : 0.75;
+      const sideLen = isNovaSovereign ? 4.7 : isAsteroidCore ? 4.2 : 3.8;
 
       const mainJetGeo = new THREE.ConeGeometry(mainRadius, mainLen, 14, 1, true);
       mainJetGeo.rotateZ(-Math.PI / 2);
@@ -953,9 +977,11 @@ export class AssetLoader {
 
       for (const th of thrusters) {
         const isMain = th.name === 'FX_Thruster_Main';
-        const jetColor = isAsteroidCore
-          ? isMain ? 0xff4d00 : 0xff8a1a
-          : isMain ? 0xff5a1f : 0xff8c24;
+        const jetColor = isNovaSovereign
+          ? isMain ? 0xff3a1a : 0xff9420
+          : isAsteroidCore
+            ? isMain ? 0xff4d00 : 0xff8a1a
+            : isMain ? 0xff5a1f : 0xff8c24;
         const jetMat = new THREE.MeshBasicMaterial({
           color: jetColor,
           transparent: true,
@@ -970,6 +996,21 @@ export class AssetLoader {
       }
     }
 
+    // Optional Singularity Halo aura sphere attached to FX_Core for Boss_NovaSovereign
+    let coreAuraMesh = null;
+    let coreAuraMat = null;
+    if (isNovaSovereign && attachments.fxCore) {
+      coreAuraMat = new THREE.MeshBasicMaterial({
+        color: 0xff2e4d,
+        transparent: true,
+        opacity: 0.24,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      coreAuraMesh = new THREE.Mesh(new THREE.SphereGeometry(1.75, 12, 10), coreAuraMat);
+      attachments.fxCore.add(coreAuraMesh);
+    }
+
     modelClone.scale.setScalar(spec.scale);
     root.add(modelClone);
 
@@ -980,6 +1021,8 @@ export class AssetLoader {
     root.userData.muzzles = muzzles;
     root.userData.attachments = attachments;
     root.userData.thrusterMeshes = thrusterMeshes;
+    root.userData.coreAuraMesh = coreAuraMesh;
+    root.userData.coreAuraMat = coreAuraMat;
     root.userData.modelClone = modelClone;
 
     return root;
