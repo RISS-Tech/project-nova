@@ -115,9 +115,11 @@ export class HangarScene {
     this.stage1Trophy = null;
     this.stage2TrophyAccent = null;
     this.stage3TrophyCrown = null;
+    this.stage4TrophyCryo = null;
     this.stage1TrophyUnlocked = false;
     this.stage2TrophyUnlocked = false;
     this.stage3TrophyUnlocked = false;
+    this.stage4TrophyUnlocked = false;
     this.upgradePulseTimer = 0;
     this.upgradeRingMesh = null;
     this.upgradeRingMat = null;
@@ -130,11 +132,15 @@ export class HangarScene {
     this.vistaStage2NebulaMat = null;
     this.vistaStage3NebulaMat = null;
     this.vistaStage3HaloGroup = null;
+    this.vistaStage4NebulaMat = null;
+    this.vistaStage4CryoGroup = null;
+    this.vistaCryoShards = [];
     this.vistaAsteroidGroup = null;
     this.vistaAsteroids = [];
     this.selectedStage = 1;
     this.stageBlend = 0; // 0 = STG 1 ORBIT | 1 = STG 2 ASTEROID
     this.stage3Blend = 0; // 1 = STG 3 NOVA CORE
+    this.stage4Blend = 0; // 1 = STG 4 CRYO ORBIT
 
     // Safe Interior Camera Bounds derived from Hangar_Bay_Stats.txt (24m x 9.5m x 18m)
     // Inner walls ~X=±11.45, Z=±8.45, floor Y=-0.20, overhead girders Y=7.50 -> ~0.95m-1.0m+ margin
@@ -230,6 +236,7 @@ export class HangarScene {
     this._buildStage1Trophy();
     this._buildStage2TrophyAccent();
     this._buildStage3TrophyCrown();
+    this._buildStage4TrophyCryo();
     this._buildUpgradePulseRing();
     this._buildLighting();
   }
@@ -290,7 +297,7 @@ export class HangarScene {
 
   setSelectedStage(stageNum) {
     const n = Number(stageNum);
-    this.selectedStage = n >= 3 ? 3 : n === 2 ? 2 : 1;
+    this.selectedStage = n >= 4 ? 4 : n === 3 ? 3 : n === 2 ? 2 : 1;
   }
 
   _initHangarPropsGLB() {
@@ -431,6 +438,9 @@ export class HangarScene {
     }
     if (this.stage3TrophyCrown) {
       registerObject('TROPHY_STAND', this.stage3TrophyCrown.group);
+    }
+    if (this.stage4TrophyCryo) {
+      registerObject('TROPHY_STAND', this.stage4TrophyCryo.group);
     }
     registerObject('BANNER_SLOT_01', this.bayTargets.BANNER_SLOT_01);
     registerObject('BANNER_SLOT_02', this.bayTargets.BANNER_SLOT_02);
@@ -716,14 +726,23 @@ export class HangarScene {
   }
 
   /**
-   * Updates the 3D Victory Trophy display on TROPHY_STAND for Stage 1, Stage 2 & Stage 3 clears.
+   * Updates the 3D Victory Trophy display on TROPHY_STAND for Stage 1–4 clears.
    */
-  setTrophyProgress({ stage1Cleared = false, stage2Cleared = false, stage3Cleared = false } = {}) {
+  setTrophyProgress({
+    stage1Cleared = false,
+    stage2Cleared = false,
+    stage3Cleared = false,
+    stage4Cleared = false,
+  } = {}) {
     this.stage1TrophyUnlocked = Boolean(stage1Cleared);
     this.stage2TrophyUnlocked = Boolean(stage2Cleared);
     this.stage3TrophyUnlocked = Boolean(stage3Cleared);
+    this.stage4TrophyUnlocked = Boolean(stage4Cleared);
     const anyUnlocked =
-      this.stage1TrophyUnlocked || this.stage2TrophyUnlocked || this.stage3TrophyUnlocked;
+      this.stage1TrophyUnlocked ||
+      this.stage2TrophyUnlocked ||
+      this.stage3TrophyUnlocked ||
+      this.stage4TrophyUnlocked;
 
     if (this.stage1Trophy) {
       this.stage1Trophy.group.visible = anyUnlocked;
@@ -743,8 +762,28 @@ export class HangarScene {
         tierCountBefore === 2 ? 2.00 : tierCountBefore === 1 ? 1.46 : 0.86;
       this.stage3TrophyCrown.crownGroup.position.y = this.stage3TrophyCrown.baseY;
     }
+    if (this.stage4TrophyCryo) {
+      this.stage4TrophyCryo.group.visible = this.stage4TrophyUnlocked;
+      const tierCountBefore4 =
+        (this.stage1TrophyUnlocked ? 1 : 0) +
+        (this.stage2TrophyUnlocked ? 1 : 0) +
+        (this.stage3TrophyUnlocked ? 1 : 0);
+      this.stage4TrophyCryo.baseY =
+        tierCountBefore4 === 3
+          ? 2.52
+          : tierCountBefore4 === 2
+            ? 2.00
+            : tierCountBefore4 === 1
+              ? 1.46
+              : 0.86;
+      this.stage4TrophyCryo.cryoGroup.position.y = this.stage4TrophyCryo.baseY;
+    }
     if (this.trophyLightConeMat) {
-      if (this.stage3TrophyUnlocked) {
+      if (this.stage4TrophyUnlocked) {
+        this.trophyLightConeMat.uniforms.uOpacity.value = 0.44;
+        this.trophyLightConeMat.uniforms.uColorTop.value.setHex(0xe4fcff);
+        this.trophyLightConeMat.uniforms.uColorBot.value.setHex(0x00d8ff);
+      } else if (this.stage3TrophyUnlocked) {
         this.trophyLightConeMat.uniforms.uOpacity.value = 0.40;
         this.trophyLightConeMat.uniforms.uColorTop.value.setHex(0xffe49e);
         this.trophyLightConeMat.uniforms.uColorBot.value.setHex(0xff2e4d);
@@ -817,12 +856,14 @@ export class HangarScene {
       }
     }
 
-    // 1b. Smooth Stage-Synced BAY_WINDOW atmosphere transition (STG 1 ORBIT <-> STG 2 ASTEROID <-> STG 3 NOVA CORE)
+    // 1b. Smooth Stage-Synced BAY_WINDOW atmosphere transition (STG 1 ORBIT <-> STG 2 ASTEROID <-> STG 3 NOVA CORE <-> STG 4 CRYO ORBIT)
     const targetStageBlend = this.selectedStage === 2 ? 1.0 : 0.0;
     const targetStage3Blend = this.selectedStage === 3 ? 1.0 : 0.0;
+    const targetStage4Blend = this.selectedStage === 4 ? 1.0 : 0.0;
     const stageRate = 1 - Math.exp(-dt * 2.4);
     this.stageBlend += (targetStageBlend - this.stageBlend) * stageRate;
     this.stage3Blend += (targetStage3Blend - this.stage3Blend) * stageRate;
+    this.stage4Blend += (targetStage4Blend - this.stage4Blend) * stageRate;
 
     if (this.vistaAtmoMat) {
       this._tmpColorA.setHex(0x52dcff);
@@ -830,6 +871,8 @@ export class HangarScene {
       this.vistaAtmoMat.uniforms.uColor.value.copy(this._tmpColorA).lerp(this._tmpColorB, this.stageBlend);
       this._tmpColorB.setHex(0xff2e4d);
       this.vistaAtmoMat.uniforms.uColor.value.lerp(this._tmpColorB, this.stage3Blend);
+      this._tmpColorB.setHex(0x66f2ff);
+      this.vistaAtmoMat.uniforms.uColor.value.lerp(this._tmpColorB, this.stage4Blend);
     }
     if (this.windowLight) {
       this._tmpColorA.setHex(0x6ecbff);
@@ -837,6 +880,8 @@ export class HangarScene {
       this.windowLight.color.copy(this._tmpColorA).lerp(this._tmpColorB, this.stageBlend);
       this._tmpColorB.setHex(0xff5566);
       this.windowLight.color.lerp(this._tmpColorB, this.stage3Blend);
+      this._tmpColorB.setHex(0x7ae8ff);
+      this.windowLight.color.lerp(this._tmpColorB, this.stage4Blend);
     }
     if (this.vistaStage2NebulaMat) {
       this.vistaStage2NebulaMat.opacity =
@@ -854,6 +899,27 @@ export class HangarScene {
         this.vistaStage3HaloGroup.scale.setScalar(0.85 + this.stage3Blend * 0.15);
         for (const m of this.vistaStage3HaloGroup.userData.mats || []) {
           m.opacity = this.stage3Blend * m.userData.baseOpacity;
+        }
+      }
+    }
+    if (this.vistaStage4NebulaMat) {
+      this.vistaStage4NebulaMat.opacity =
+        this.stage4Blend * (0.76 + Math.sin(elapsed * 0.6) * 0.06);
+    }
+    if (this.vistaStage4CryoGroup) {
+      const showCryo = this.stage4Blend > 0.02;
+      this.vistaStage4CryoGroup.visible = showCryo;
+      if (showCryo) {
+        if (this.vistaStage4CryoGroup.userData.ring) {
+          this.vistaStage4CryoGroup.userData.ring.rotation.z = elapsed * 0.14;
+          this.vistaStage4CryoGroup.userData.ringMat.opacity = this.stage4Blend * 0.34;
+        }
+        for (const shard of this.vistaCryoShards) {
+          shard.mesh.position.x += shard.vx * dt;
+          if (shard.mesh.position.x > 40) shard.mesh.position.x = -40;
+          if (shard.mesh.position.x < -40) shard.mesh.position.x = 40;
+          shard.mesh.rotation.y += shard.ry * dt;
+          shard.mesh.material.opacity = this.stage4Blend * shard.baseOpacity;
         }
       }
     }
@@ -933,6 +999,18 @@ export class HangarScene {
       t3.ringB.rotation.y = Math.PI * 0.28 + Math.cos(elapsed * 1.0) * 0.18;
       t3.prongsGroup.rotation.y = -elapsed * 0.72;
       t3.light.intensity = 3.8 + Math.sin(elapsed * 4.4) * 0.85;
+    }
+
+    // Animate Tier 4 Glacial Cryo Prism Trophy
+    if (this.stage4TrophyCryo && this.stage4TrophyCryo.group.visible) {
+      const t4 = this.stage4TrophyCryo;
+      const baseY = t4.baseY ?? 2.52;
+      t4.cryoGroup.position.y = baseY + Math.sin(elapsed * 3.1 + 3.0) * 0.05;
+      t4.prismMesh.rotation.y = elapsed * 1.1;
+      t4.frostRing.rotation.z = -elapsed * 1.2;
+      t4.frostRing.rotation.x = Math.PI * 0.36 + Math.sin(elapsed * 1.3) * 0.16;
+      t4.spiresGroup.rotation.y = elapsed * 0.82;
+      t4.light.intensity = 4.0 + Math.sin(elapsed * 4.8) * 0.9;
     }
 
     // Animate Ship_Velocity Upgrade Pulse flash & rising energy ring
@@ -1743,6 +1821,79 @@ export class HangarScene {
     };
   }
 
+  /**
+   * 3D Tier 4 Cryo Trophy on TROPHY_STAND — Glacial Diamond Prism, Counter-Rotating
+   * Frost Ring & Arctic Ice Spires unlocked when Boss_CryoLeviathan is defeated.
+   */
+  _buildStage4TrophyCryo() {
+    if (!this.stage1Trophy) return;
+
+    const group = new THREE.Group();
+    group.name = 'Stage4_CryoLeviathan_Trophy_Prism';
+    group.visible = this.stage4TrophyUnlocked;
+
+    const cryoGroup = new THREE.Group();
+    cryoGroup.position.y = 2.52;
+
+    const prismMat = new THREE.MeshStandardMaterial({
+      color: 0x8ef4ff,
+      emissive: 0x00c8ff,
+      emissiveIntensity: 1.05,
+      metalness: 0.42,
+      roughness: 0.12,
+      flatShading: true,
+    });
+    const prismMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), prismMat);
+    prismMesh.scale.set(0.85, 1.48, 0.85);
+    cryoGroup.add(prismMesh);
+
+    const frostRingMat = new THREE.MeshBasicMaterial({
+      color: 0x70efff,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const frostRing = new THREE.Mesh(new THREE.TorusGeometry(0.50, 0.022, 8, 28), frostRingMat);
+    cryoGroup.add(frostRing);
+
+    const spiresGroup = new THREE.Group();
+    const spireMat = new THREE.MeshStandardMaterial({
+      color: 0xbaf6ff,
+      emissive: 0x20a8ff,
+      emissiveIntensity: 0.72,
+      metalness: 0.55,
+      roughness: 0.18,
+      flatShading: true,
+    });
+    const spireGeo = new THREE.ConeGeometry(0.05, 0.36, 4);
+    for (let i = 0; i < 4; i++) {
+      const ang = (i * Math.PI) / 2 + Math.PI / 4;
+      const sp = new THREE.Mesh(spireGeo, spireMat);
+      sp.position.set(Math.cos(ang) * 0.36, 0.14, Math.sin(ang) * 0.36);
+      sp.rotation.z = -Math.cos(ang) * 0.36;
+      sp.rotation.x = Math.sin(ang) * 0.36;
+      spiresGroup.add(sp);
+    }
+    cryoGroup.add(spiresGroup);
+    group.add(cryoGroup);
+
+    const light = new THREE.PointLight(0x48e8ff, 4.0, 6.5, 1.8);
+    light.position.set(0, 2.52, 0);
+    group.add(light);
+
+    this.stage1Trophy.group.add(group);
+    this.stage4TrophyCryo = {
+      group,
+      cryoGroup,
+      prismMesh,
+      frostRing,
+      spiresGroup,
+      light,
+      baseY: 2.52,
+    };
+  }
+
   _buildUpgradePulseRing() {
     const geo = new THREE.TorusGeometry(3.45, 0.08, 12, 48);
     geo.rotateX(Math.PI / 2);
@@ -2118,6 +2269,81 @@ export class HangarScene {
     haloGroup.userData.mats = [haloCoreMat, haloRing1Mat, haloRing2Mat];
     this.vistaStage3HaloGroup = haloGroup;
     vistaGroup.add(haloGroup);
+
+    // 7. Stage 4 Glacial Cyan Cryo Orbit Vista (ice nebula + tilted glacial ring + 12 faceted crystal shards)
+    const stg4Tex = this._createNebulaCloudTexture(
+      [
+        { inner: 'rgba(56, 212, 255, 0.38)', mid: 'rgba(18, 92, 168, 0.16)' },
+        { inner: 'rgba(184, 244, 255, 0.28)', mid: 'rgba(42, 142, 212, 0.12)' },
+      ],
+      29
+    );
+    this.vistaStage4NebulaMat = new THREE.MeshBasicMaterial({
+      map: stg4Tex,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const stg4NebMesh = new THREE.Mesh(new THREE.PlaneGeometry(54, 30), this.vistaStage4NebulaMat);
+    stg4NebMesh.position.set(0.4, 4.9, -19.0);
+    stg4NebMesh.rotation.z = -0.04;
+    vistaGroup.add(stg4NebMesh);
+
+    const cryoGroup = new THREE.Group();
+    cryoGroup.name = 'Vista_Stage4_Cryo_Orbit';
+    cryoGroup.visible = false;
+    const cryoRingMat = new THREE.MeshBasicMaterial({
+      color: 0x7ce8ff,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+    const cryoRing = new THREE.Mesh(new THREE.TorusGeometry(9.5, 0.42, 8, 48), cryoRingMat);
+    cryoRing.position.set(-1.5, 5.4, -18.0);
+    cryoRing.rotation.set(Math.PI * 0.40, -0.25, 0.2);
+    cryoRing.raycast = () => {};
+    cryoGroup.add(cryoRing);
+    cryoGroup.userData = { ring: cryoRing, ringMat: cryoRingMat };
+
+    this.vistaCryoShards = [];
+    const cryoShardGeo = new THREE.OctahedronGeometry(0.95, 0);
+    for (let i = 0; i < 12; i++) {
+      const sMat = new THREE.MeshStandardMaterial({
+        color: i % 2 === 0 ? 0x62dcff : 0xbaf6ff,
+        emissive: 0x0e6ea8,
+        emissiveIntensity: 0.65,
+        roughness: 0.22,
+        metalness: 0.22,
+        flatShading: true,
+        transparent: true,
+        opacity: 0.0,
+        fog: false,
+      });
+      const sm = new THREE.Mesh(cryoShardGeo, sMat);
+      const sc = 0.65 + (i % 4) * 0.42;
+      sm.scale.set(sc * 0.8, sc * 1.45, sc * 0.72);
+      sm.position.set(
+        (Math.random() - 0.5) * 74,
+        -0.5 + Math.random() * 14,
+        -10 - Math.random() * 14
+      );
+      sm.rotation.set(i * 0.6, i * 1.2, i * 0.5);
+      sm.raycast = () => {};
+      cryoGroup.add(sm);
+      this.vistaCryoShards.push({
+        mesh: sm,
+        vx: (i % 2 === 0 ? 1 : -1) * (0.55 + Math.random() * 1.05),
+        ry: (Math.random() - 0.5) * 0.5,
+        baseOpacity: 0.9,
+      });
+    }
+    this.vistaStage4CryoGroup = cryoGroup;
+    vistaGroup.add(cryoGroup);
 
     this.group.add(vistaGroup);
   }

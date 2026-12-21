@@ -44,19 +44,32 @@ export const STAGES = Object.freeze({
     id: 3,
     hudLabel: 'STAGE 3 // NOVA CORE',
     shortName: 'NOVA CORE',
-    clearEyebrow: 'TRILOGY COMPLETE // ALL SECTORS LIBERATED',
+    clearEyebrow: 'MISSION ACCOMPLISHED // STAGE 3 CLEARED',
     clearTitle: 'NOVA SOVEREIGN VANQUISHED',
     bonusLabel: 'SOVEREIGN BONUS',
     bonusScore: 6000,
     clearCreditsBonus: 600,
     bossWarningTitle: '⚠ WARNING // NOVA SOVEREIGN DETECTED ⚠',
-    bossWarningSub: 'SINGULARITY CITADEL DREADNOUGHT ENTERING SECTOR • FINAL ENGAGEMENT',
+    bossWarningSub: 'SINGULARITY CITADEL DREADNOUGHT ENTERING SECTOR • ENGAGE WITH CAUTION',
+  },
+  4: {
+    id: 4,
+    hudLabel: 'STAGE 4 // CRYO ORBIT',
+    shortName: 'CRYO ORBIT',
+    clearEyebrow: 'SECTOR 04 LIBERATED // CRYO ORBIT SECURED',
+    clearTitle: 'CRYO LEVIATHAN SHATTERED',
+    bonusLabel: 'LEVIATHAN BONUS',
+    bonusScore: 8000,
+    clearCreditsBonus: 800,
+    bossWarningTitle: '⚠ WARNING // CRYO LEVIATHAN DETECTED ⚠',
+    bossWarningSub: 'GLACIAL DREADNOUGHT EMERGING FROM ICE RING • SUB-ZERO ENGAGEMENT',
   },
 });
 
 function clampStage(value) {
   const n = Math.floor(Number(value));
-  if (n >= 3) return 3;
+  if (n >= 4) return 4;
+  if (n === 3) return 3;
   return n === 2 ? 2 : 1;
 }
 
@@ -209,8 +222,10 @@ function loadSavedProgression() {
     stage1Cleared: false,
     stage2Cleared: false,
     stage3Cleared: false,
+    stage4Cleared: false,
     stage2Unlocked: false,
     stage3Unlocked: false,
+    stage4Unlocked: false,
     upgrades: { hull: 1, weapon: 1, thruster: 1 },
   };
   try {
@@ -225,14 +240,17 @@ function loadSavedProgression() {
     const stage1Cleared = Boolean(parsed.stage1Cleared);
     const stage2Cleared = Boolean(parsed.stage2Cleared);
     const stage3Cleared = Boolean(parsed.stage3Cleared);
+    const stage4Cleared = Boolean(parsed.stage4Cleared);
     return {
       credits: Math.max(0, Math.floor(Number(parsed.credits) || 0)),
       highScore: Math.max(0, Math.floor(Number(parsed.highScore) || 0)),
       stage1Cleared,
       stage2Cleared,
       stage3Cleared,
-      stage2Unlocked: Boolean(parsed.stage2Unlocked || stage1Cleared || stage2Cleared || stage3Cleared),
-      stage3Unlocked: Boolean(parsed.stage3Unlocked || stage2Cleared || stage3Cleared),
+      stage4Cleared,
+      stage2Unlocked: Boolean(parsed.stage2Unlocked || stage1Cleared || stage2Cleared || stage3Cleared || stage4Cleared),
+      stage3Unlocked: Boolean(parsed.stage3Unlocked || stage2Cleared || stage3Cleared || stage4Cleared),
+      stage4Unlocked: Boolean(parsed.stage4Unlocked || stage3Cleared || stage4Cleared),
       upgrades: {
         hull: clampLv(parsed.upgrades?.hull),
         weapon: clampLv(parsed.upgrades?.weapon),
@@ -276,15 +294,17 @@ export class GameState {
     this.musicVolume = loadSavedVolume(MUSIC_VOL_STORAGE_KEY, 0.7);
     this.fxVolume = loadSavedVolume(FX_VOL_STORAGE_KEY, 0.8);
 
-    // Persistent Hangar Progression (Credits, High Score, Stage 1 & 2 Trophies, Stage 2 Unlock, Ship Upgrades)
+    // Persistent Hangar Progression (Credits, High Score, Stage 1–4 Trophies & Unlocks, Ship Upgrades)
     const prog = loadSavedProgression();
     this.credits = prog.credits;
     this.highScore = prog.highScore;
     this.stage1Cleared = prog.stage1Cleared;
     this.stage2Cleared = prog.stage2Cleared;
     this.stage3Cleared = prog.stage3Cleared;
+    this.stage4Cleared = prog.stage4Cleared;
     this.stage2Unlocked = prog.stage2Unlocked;
     this.stage3Unlocked = prog.stage3Unlocked;
+    this.stage4Unlocked = prog.stage4Unlocked;
     this.selectedStage = 1;
     this.currentStage = 1;
     this.upgrades = prog.upgrades;
@@ -447,6 +467,9 @@ export class GameState {
     if (target === 3 && !(this.stage2Cleared || this.stage3Unlocked)) {
       return { ok: false, reason: 'LOCKED' };
     }
+    if (target === 4 && !(this.stage3Cleared || this.stage4Unlocked)) {
+      return { ok: false, reason: 'LOCKED' };
+    }
     this.selectedStage = target;
     this.emit('stageSelected', { selectedStage: target });
     return { ok: true, selectedStage: target };
@@ -460,7 +483,7 @@ export class GameState {
   }
 
   nextStage() {
-    const next = Math.min(3, (this.currentStage || 1) + 1);
+    const next = Math.min(4, (this.currentStage || 1) + 1);
     return this.startStage(next, { preserveScore: true });
   }
 
@@ -528,7 +551,7 @@ export class GameState {
     const resolvedBonus =
       typeof bonusScore === 'number' ? bonusScore : stageMeta.bonusScore;
     this.score = Math.max(0, this.score + Math.floor(resolvedBonus));
-    if (this.currentStage >= 1 && this.currentStage <= 3) {
+    if (this.currentStage >= 1 && this.currentStage <= 4) {
       this.enemiesDestroyed += 1;
     }
     this.bossWarning = false;
@@ -675,6 +698,13 @@ export class GameState {
     }
     if (isStageClear && this.currentStage === 3) {
       this.stage3Cleared = true;
+      this.stage4Unlocked = true;
+      this.stage3Unlocked = true;
+      this.stage2Unlocked = true;
+    }
+    if (isStageClear && this.currentStage === 4) {
+      this.stage4Cleared = true;
+      this.stage4Unlocked = true;
       this.stage3Unlocked = true;
       this.stage2Unlocked = true;
     }
@@ -703,8 +733,10 @@ export class GameState {
           stage1Cleared: this.stage1Cleared,
           stage2Cleared: this.stage2Cleared,
           stage3Cleared: this.stage3Cleared,
+          stage4Cleared: this.stage4Cleared,
           stage2Unlocked: this.stage2Unlocked,
           stage3Unlocked: this.stage3Unlocked,
+          stage4Unlocked: this.stage4Unlocked,
           upgrades: this.upgrades,
         })
       );
@@ -720,8 +752,10 @@ export class GameState {
       stage1Cleared: this.stage1Cleared,
       stage2Cleared: this.stage2Cleared,
       stage3Cleared: this.stage3Cleared,
+      stage4Cleared: this.stage4Cleared,
       stage2Unlocked: this.stage2Unlocked,
       stage3Unlocked: this.stage3Unlocked,
+      stage4Unlocked: this.stage4Unlocked,
       upgrades: { ...this.upgrades },
       effectiveStats: this.getEffectiveStats(),
     });

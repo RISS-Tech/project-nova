@@ -1152,13 +1152,13 @@ body {
   align-items: stretch;
   gap: 6px;
   pointer-events: auto;
-  min-width: clamp(230px, 22vw, 310px);
+  min-width: clamp(256px, 25vw, 350px);
 }
 
 .stage-selector-bar {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 5px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
 }
 
 .stage-pill-btn {
@@ -1207,6 +1207,17 @@ body {
 
 .stage-pill-btn[data-stage="3"].active .stage-pill-code {
   color: #ffd166;
+}
+
+.stage-pill-btn[data-stage="4"].active {
+  background: linear-gradient(180deg, rgba(14, 96, 148, 0.95) 0%, rgba(8, 52, 92, 0.96) 100%);
+  border-color: #70efff;
+  color: #e8fcff;
+  box-shadow: 0 0 16px rgba(0, 216, 255, 0.52), 0 0 10px rgba(144, 244, 255, 0.35);
+}
+
+.stage-pill-btn[data-stage="4"].active .stage-pill-code {
+  color: #90f4ff;
 }
 
 .stage-pill-btn.cleared::after {
@@ -1625,6 +1636,18 @@ body {
   box-shadow: 0 0 10px #ff2e4d;
 }
 
+.gp-stage-pill.stage-4 {
+  background: rgba(6, 24, 42, 0.86);
+  border-color: rgba(112, 239, 255, 0.72);
+  color: #e6fbff;
+  box-shadow: 0 0 16px rgba(0, 216, 255, 0.32);
+}
+
+.gp-stage-pill.stage-4 .gp-stage-dot {
+  background: #9ef6ff;
+  box-shadow: 0 0 10px #00d8ff;
+}
+
 .gameplay-top-right {
   justify-self: end;
   display: flex;
@@ -1958,6 +1981,17 @@ body {
 
 .go-btn-next.go-btn-next-nova:hover {
   box-shadow: 0 0 34px rgba(255, 46, 77, 0.78), inset 0 0 16px rgba(255, 209, 102, 0.4);
+}
+
+.go-btn-next.go-btn-next-cryo {
+  color: #ecfcff;
+  background: linear-gradient(180deg, rgba(16, 128, 186, 0.95) 0%, rgba(10, 68, 118, 0.97) 100%);
+  border: 1.5px solid #8cf4ff;
+  box-shadow: 0 0 24px rgba(0, 216, 255, 0.52), inset 0 0 12px rgba(158, 246, 255, 0.3);
+}
+
+.go-btn-next.go-btn-next-cryo:hover {
+  box-shadow: 0 0 34px rgba(0, 216, 255, 0.78), inset 0 0 16px rgba(184, 246, 255, 0.42);
 }
 
 /* ==========================================================================
@@ -2356,6 +2390,91 @@ body {
 
 .trilogy-crest-badge.visible {
   display: inline-flex;
+}
+
+.trilogy-crest-badge.stage4-crest {
+  color: #e8fcff;
+  background: linear-gradient(90deg, rgba(10, 96, 148, 0.90) 0%, rgba(22, 146, 198, 0.90) 100%);
+  border-color: #8cf4ff;
+  box-shadow: 0 0 18px rgba(0, 216, 255, 0.48), 0 0 14px rgba(144, 244, 255, 0.35);
+}
+
+.stageclear-card.stage4-clear {
+  border-color: rgba(112, 239, 255, 0.88);
+  border-top: 3px solid #9ef6ff;
+  box-shadow: 0 20px 58px rgba(0, 0, 0, 0.8), 0 0 38px rgba(0, 216, 255, 0.38), 0 0 18px rgba(158, 246, 255, 0.26);
+}
+
+.stageclear-card.stage4-clear .stageclear-title {
+  text-shadow: 0 0 24px rgba(112, 239, 255, 0.78);
+}
+
+.stageclear-card.stage4-clear .stageclear-eyebrow {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: #a6f6ff;
+}
+
+/* Stage 4 Boss (Boss_CryoLeviathan) Glacial Cyan + Arctic Steel Theme */
+.boss-warning-banner.stage4-boss {
+  background: rgba(6, 24, 44, 0.84);
+  border-color: rgba(112, 239, 255, 0.92);
+  box-shadow: 0 0 36px rgba(0, 216, 255, 0.52), inset 0 0 24px rgba(158, 246, 255, 0.24);
+}
+
+.boss-warning-banner.stage4-boss .boss-warning-stripe {
+  background: linear-gradient(90deg, transparent 0%, #00c8ff 20%, #c8f8ff 50%, #00c8ff 80%, transparent 100%);
+}
+
+.boss-warning-banner.stage4-boss .boss-warning-title {
+  text-shadow: 0 0 18px rgba(0, 216, 255, 0.95);
+}
+
+.boss-warning-banner.stage4-boss .boss-warning-sub {
+  color: #b4f6ff;
+}
+
+.boss-hp-hud.stage4-boss {
+  background: rgba(6, 20, 38, 0.88);
+  border-color: rgba(112, 239, 255, 0.84);
+  box-shadow: 0 4px 26px rgba(0, 0, 0, 0.65), 0 0 24px rgba(0, 216, 255, 0.42);
+}
+
+.boss-hp-hud.stage4-boss .boss-hp-track {
+  background: rgba(8, 26, 48, 0.95);
+  border-color: rgba(144, 244, 255, 0.58);
+}
+
+.boss-hp-hud.stage4-boss .boss-hp-fill {
+  background: linear-gradient(90deg, #0b6ea8 0%, #00c8ff 54%, #baf8ff 100%);
+  box-shadow: 0 0 15px rgba(0, 216, 255, 0.88);
+}
+
+.boss-hp-hud.stage4-boss.phase2 {
+  border-color: #48e8ff;
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.68), 0 0 28px rgba(0, 216, 255, 0.56), 0 0 16px rgba(158, 246, 255, 0.4);
+}
+
+.boss-hp-hud.stage4-boss.phase2 .boss-phase-badge {
+  background: linear-gradient(90deg, rgba(12, 108, 164, 0.92) 0%, rgba(28, 152, 204, 0.92) 100%);
+  border-color: #9ef6ff;
+}
+
+.boss-hp-hud.stage4-boss.phase3 {
+  border-color: #c8f8ff;
+  box-shadow: 0 4px 32px rgba(0, 0, 0, 0.72), 0 0 32px rgba(158, 246, 255, 0.68), 0 0 24px rgba(0, 216, 255, 0.65);
+}
+
+.boss-hp-hud.stage4-boss.phase3 .boss-phase-badge {
+  background: linear-gradient(90deg, rgba(18, 138, 198, 0.96) 0%, rgba(84, 198, 238, 0.96) 100%);
+  border-color: #ffffff;
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(158, 246, 255, 0.9);
+}
+
+.boss-hp-hud.stage4-boss.phase3 .boss-hp-fill {
+  background: linear-gradient(90deg, #0098d8 0%, #9ef6ff 52%, #00d8ff 100%);
+  box-shadow: 0 0 20px rgba(158, 246, 255, 0.95);
 }
 
 /* Stage 1 Clear Victory Screen */
@@ -3054,18 +3173,18 @@ body {
   }
 
   .launch-dock-right {
-    min-width: 176px;
+    min-width: 192px;
     gap: 4px;
   }
 
   .stage-selector-bar {
-    gap: 3px;
+    gap: 2px;
   }
 
   .stage-pill-btn {
-    padding: 3px 3px;
+    padding: 3px 2px;
     gap: 2px;
-    font-size: 0.48rem;
+    font-size: 0.45rem;
     letter-spacing: 0.02em;
     white-space: nowrap;
   }
@@ -3351,11 +3470,11 @@ body {
   }
   .launch-dock-right {
     gap: 3px;
-    min-width: 162px;
+    min-width: 176px;
   }
   .stage-pill-btn {
-    padding: 2px 3px;
-    font-size: 0.45rem;
+    padding: 2px 2px;
+    font-size: 0.42rem;
   }
   .btn-confirm-launch {
     min-width: 156px;
@@ -3374,7 +3493,7 @@ body {
     display: none;
   }
   .boss-hp-hud {
-    width: min(350px, 64vw);
+    width: min(340px, 58vw);
   }
   .stageclear-card {
     padding: 9px 13px;

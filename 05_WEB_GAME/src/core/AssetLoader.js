@@ -103,6 +103,7 @@ export const ASSET_URLS = Object.freeze({
   BOSS_VOID_HARBINGER: '/assets/models/enemies/Boss_VoidHarbinger.glb',
   BOSS_ASTEROID_CORE: '/assets/models/enemies/Boss_AsteroidCore.glb',
   BOSS_NOVA_SOVEREIGN: '/assets/models/enemies/Boss_NovaSovereign.glb',
+  BOSS_CRYO_LEVIATHAN: '/assets/models/enemies/Boss_CryoLeviathan.glb',
 });
 
 export const BOSS_SPECS = Object.freeze({
@@ -141,6 +142,18 @@ export const BOSS_SPECS = Object.freeze({
     hitRadiusX: 5.5,
     hitRadiusY: 3.7,
     contactDamage: 34,
+  }),
+  cryo_leviathan: Object.freeze({
+    id: 'cryo_leviathan',
+    name: 'CRYO LEVIATHAN // GLACIAL DREADNOUGHT',
+    url: ASSET_URLS.BOSS_CRYO_LEVIATHAN,
+    scale: 0.37,
+    maxHp: 6400,
+    score: 8000,
+    clearCreditsBonus: 800,
+    hitRadiusX: 5.7,
+    hitRadiusY: 3.8,
+    contactDamage: 36,
   }),
 });
 
@@ -209,6 +222,7 @@ export class AssetLoader {
       this.loadGLB(ASSET_URLS.BOSS_VOID_HARBINGER),
       this.loadGLB(ASSET_URLS.BOSS_ASTEROID_CORE),
       this.loadGLB(ASSET_URLS.BOSS_NOVA_SOVEREIGN),
+      this.loadGLB(ASSET_URLS.BOSS_CRYO_LEVIATHAN),
     ]);
   }
 
@@ -847,18 +861,21 @@ export class AssetLoader {
   }
 
   /**
-   * Instantiates a boss 3D model ('void_harbinger' | 'asteroid_core' | 'nova_sovereign') facing Left (-X),
-   * with independently cloned PBR materials (supporting Hit Flash on Core_Glow / Hull_Main
+   * Instantiates a boss 3D model ('void_harbinger' | 'asteroid_core' | 'nova_sovereign' | 'cryo_leviathan')
+   * facing Left (-X), with independently cloned PBR materials (supporting Hit Flash on Core_Glow / Hull_Main
    * & Phase overdrive glow), triple rear thruster cones, and all 9 standard Empties.
    */
   createBossModel(bossId = 'void_harbinger') {
     const rawKey = String(bossId || 'void_harbinger').toLowerCase();
     const key =
-      rawKey === 'nova_sovereign'
-        ? 'nova_sovereign'
-        : rawKey === 'asteroid_core'
-          ? 'asteroid_core'
-          : 'void_harbinger';
+      rawKey === 'cryo_leviathan'
+        ? 'cryo_leviathan'
+        : rawKey === 'nova_sovereign'
+          ? 'nova_sovereign'
+          : rawKey === 'asteroid_core'
+            ? 'asteroid_core'
+            : 'void_harbinger';
+    const isCryoLeviathan = key === 'cryo_leviathan';
     const isNovaSovereign = key === 'nova_sovereign';
     const isAsteroidCore = key === 'asteroid_core';
     const spec = BOSS_SPECS[key];
@@ -868,11 +885,13 @@ export class AssetLoader {
     }
 
     const root = new THREE.Group();
-    root.name = isNovaSovereign
-      ? 'Boss_NovaSovereign_Root'
-      : isAsteroidCore
-        ? 'Boss_AsteroidCore_Root'
-        : 'Boss_VoidHarbinger_Root';
+    root.name = isCryoLeviathan
+      ? 'Boss_CryoLeviathan_Root'
+      : isNovaSovereign
+        ? 'Boss_NovaSovereign_Root'
+        : isAsteroidCore
+          ? 'Boss_AsteroidCore_Root'
+          : 'Boss_VoidHarbinger_Root';
 
     const modelClone = gltf.scene.clone(true);
     const clonedMaterials = [];
@@ -935,11 +954,13 @@ export class AssetLoader {
         const m = mat.clone();
         m.side = THREE.DoubleSide;
         if (m.emissive && m.emissive.getHex() !== 0x000000) {
-          m.emissiveIntensity = isNovaSovereign
-            ? Math.min(Math.max(m.emissiveIntensity ?? 1.1, 1.1), 1.85)
-            : isAsteroidCore
-              ? Math.min(Math.max(m.emissiveIntensity ?? 1.0, 1.0), 1.75)
-              : Math.min(Math.max(m.emissiveIntensity ?? 1.0, 1.0), 1.65);
+          m.emissiveIntensity = isCryoLeviathan
+            ? Math.min(Math.max(m.emissiveIntensity ?? 1.05, 1.05), 1.80)
+            : isNovaSovereign
+              ? Math.min(Math.max(m.emissiveIntensity ?? 1.1, 1.1), 1.85)
+              : isAsteroidCore
+                ? Math.min(Math.max(m.emissiveIntensity ?? 1.0, 1.0), 1.75)
+                : Math.min(Math.max(m.emissiveIntensity ?? 1.0, 1.0), 1.65);
         }
         m.envMapIntensity = 1.15;
         m.userData.baseEmissiveHex = m.emissive ? m.emissive.getHex() : 0x000000;
@@ -962,10 +983,10 @@ export class AssetLoader {
     // Attach imposing dreadnought thruster exhaust cones pointing +X
     const thrusterMeshes = [];
     if (thrusters.length > 0) {
-      const mainRadius = isNovaSovereign ? 1.52 : isAsteroidCore ? 1.35 : 1.15;
-      const mainLen = isNovaSovereign ? 6.4 : isAsteroidCore ? 5.8 : 5.4;
-      const sideRadius = isNovaSovereign ? 1.08 : isAsteroidCore ? 0.95 : 0.75;
-      const sideLen = isNovaSovereign ? 4.7 : isAsteroidCore ? 4.2 : 3.8;
+      const mainRadius = isCryoLeviathan ? 1.58 : isNovaSovereign ? 1.52 : isAsteroidCore ? 1.35 : 1.15;
+      const mainLen = isCryoLeviathan ? 6.6 : isNovaSovereign ? 6.4 : isAsteroidCore ? 5.8 : 5.4;
+      const sideRadius = isCryoLeviathan ? 1.12 : isNovaSovereign ? 1.08 : isAsteroidCore ? 0.95 : 0.75;
+      const sideLen = isCryoLeviathan ? 4.9 : isNovaSovereign ? 4.7 : isAsteroidCore ? 4.2 : 3.8;
 
       const mainJetGeo = new THREE.ConeGeometry(mainRadius, mainLen, 14, 1, true);
       mainJetGeo.rotateZ(-Math.PI / 2);
@@ -977,11 +998,13 @@ export class AssetLoader {
 
       for (const th of thrusters) {
         const isMain = th.name === 'FX_Thruster_Main';
-        const jetColor = isNovaSovereign
-          ? isMain ? 0xff3a1a : 0xff9420
-          : isAsteroidCore
-            ? isMain ? 0xff4d00 : 0xff8a1a
-            : isMain ? 0xff5a1f : 0xff8c24;
+        const jetColor = isCryoLeviathan
+          ? isMain ? 0x00c8ff : 0x5ceeff
+          : isNovaSovereign
+            ? isMain ? 0xff3a1a : 0xff9420
+            : isAsteroidCore
+              ? isMain ? 0xff4d00 : 0xff8a1a
+              : isMain ? 0xff5a1f : 0xff8c24;
         const jetMat = new THREE.MeshBasicMaterial({
           color: jetColor,
           transparent: true,
@@ -996,9 +1019,10 @@ export class AssetLoader {
       }
     }
 
-    // Optional Singularity Halo aura sphere attached to FX_Core for Boss_NovaSovereign
+    // Optional FX_Core Halo aura sphere (Nova Sovereign crimson-gold / Cryo Leviathan glacial cyan + frost ring)
     let coreAuraMesh = null;
     let coreAuraMat = null;
+    let coreFrostRing = null;
     if (isNovaSovereign && attachments.fxCore) {
       coreAuraMat = new THREE.MeshBasicMaterial({
         color: 0xff2e4d,
@@ -1009,6 +1033,27 @@ export class AssetLoader {
       });
       coreAuraMesh = new THREE.Mesh(new THREE.SphereGeometry(1.75, 12, 10), coreAuraMat);
       attachments.fxCore.add(coreAuraMesh);
+    } else if (isCryoLeviathan && attachments.fxCore) {
+      coreAuraMat = new THREE.MeshBasicMaterial({
+        color: 0x00d8ff,
+        transparent: true,
+        opacity: 0.26,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      coreAuraMesh = new THREE.Mesh(new THREE.SphereGeometry(1.85, 12, 10), coreAuraMat);
+      attachments.fxCore.add(coreAuraMesh);
+
+      const frostRingMat = new THREE.MeshBasicMaterial({
+        color: 0x90f2ff,
+        transparent: true,
+        opacity: 0.45,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      coreFrostRing = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.08, 8, 24), frostRingMat);
+      coreFrostRing.rotation.set(Math.PI * 0.35, Math.PI * 0.18, 0);
+      attachments.fxCore.add(coreFrostRing);
     }
 
     modelClone.scale.setScalar(spec.scale);
@@ -1023,6 +1068,7 @@ export class AssetLoader {
     root.userData.thrusterMeshes = thrusterMeshes;
     root.userData.coreAuraMesh = coreAuraMesh;
     root.userData.coreAuraMat = coreAuraMat;
+    root.userData.coreFrostRing = coreFrostRing;
     root.userData.modelClone = modelClone;
 
     return root;

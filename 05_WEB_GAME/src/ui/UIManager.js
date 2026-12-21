@@ -449,6 +449,11 @@ export class UIManager {
                 <span class="stage-pill-code">STG 3</span>
                 <span class="stage-pill-name">NOVA</span>
               </button>
+              <button class="stage-pill-btn locked" id="btn-stage-4" data-stage="4" type="button">
+                <span class="stage-pill-lock" id="stage-4-lock">&#128274;</span>
+                <span class="stage-pill-code">STG 4</span>
+                <span class="stage-pill-name">CRYO</span>
+              </button>
             </div>
             <button class="btn-confirm-launch" id="btn-launch" type="button" disabled>
               CONFIRM &amp; LAUNCH &bull; ยืนยันยาน
@@ -758,8 +763,10 @@ export class UIManager {
       btnStage1: this.container.querySelector('#btn-stage-1'),
       btnStage2: this.container.querySelector('#btn-stage-2'),
       btnStage3: this.container.querySelector('#btn-stage-3'),
+      btnStage4: this.container.querySelector('#btn-stage-4'),
       stage2Lock: this.container.querySelector('#stage-2-lock'),
       stage3Lock: this.container.querySelector('#stage-3-lock'),
+      stage4Lock: this.container.querySelector('#stage-4-lock'),
       camPresetBtns: Array.from(this.container.querySelectorAll('.cam-preset-btn')),
       btnLaunch: this.container.querySelector('#btn-launch'),
       btnTitleSettings: this.container.querySelector('#btn-title-settings'),
@@ -864,7 +871,7 @@ export class UIManager {
       this.gameState.confirmLaunch();
     });
 
-    for (const stBtn of [this.els.btnStage1, this.els.btnStage2, this.els.btnStage3]) {
+    for (const stBtn of [this.els.btnStage1, this.els.btnStage2, this.els.btnStage3, this.els.btnStage4]) {
       if (!stBtn) continue;
       stBtn.addEventListener('click', () => {
         const targetStage = Number(stBtn.dataset.stage) || 1;
@@ -1446,12 +1453,13 @@ export class UIManager {
   _syncGameplayHUD() {
     const { hullHp, hullMaxHp, score, waveNumber, autoFire, currentStage } = this.gameState;
     const pct = Math.max(0, Math.min(100, Math.round((hullHp / Math.max(1, hullMaxHp)) * 100)));
-    const stageNum = Math.max(1, Math.min(3, currentStage || 1));
+    const stageNum = Math.max(1, Math.min(4, currentStage || 1));
     const stageMeta = STAGES[stageNum] || STAGES[1];
 
     if (this.els.gpStagePill) {
       this.els.gpStagePill.classList.toggle('stage-2', stageNum === 2);
       this.els.gpStagePill.classList.toggle('stage-3', stageNum === 3);
+      this.els.gpStagePill.classList.toggle('stage-4', stageNum === 4);
     }
     if (this.els.gpStageText) {
       const waveStr = String(Math.max(1, waveNumber)).padStart(2, '0');
@@ -1495,7 +1503,7 @@ export class UIManager {
       this.els.goNewHighScore.classList.toggle('visible', Boolean(lastRunRewards?.isNewHighScore));
     }
     if (this.els.btnRetryStage1) {
-      const stageNum = Math.max(1, Math.min(3, this.gameState.currentStage || 1));
+      const stageNum = Math.max(1, Math.min(4, this.gameState.currentStage || 1));
       this.els.btnRetryStage1.textContent = `RETRY STAGE ${stageNum}`;
     }
   }
@@ -1516,12 +1524,14 @@ export class UIManager {
     const inStage = screen === SCREENS.GAMEPLAY;
     const isStage2 = currentStage === 2;
     const isStage3 = currentStage === 3;
-    const stageMeta = STAGES[isStage3 ? 3 : isStage2 ? 2 : 1];
+    const isStage4 = currentStage === 4;
+    const stageMeta = STAGES[isStage4 ? 4 : isStage3 ? 3 : isStage2 ? 2 : 1];
 
     if (this.els.bossWarningBanner) {
       this.els.bossWarningBanner.classList.toggle('visible', inStage && bossWarning);
       this.els.bossWarningBanner.classList.toggle('stage2-boss', isStage2);
       this.els.bossWarningBanner.classList.toggle('stage3-boss', isStage3);
+      this.els.bossWarningBanner.classList.toggle('stage4-boss', isStage4);
     }
     if (this.els.bossWarningTitle) {
       this.els.bossWarningTitle.textContent = bossWarningTitle || stageMeta.bossWarningTitle;
@@ -1534,8 +1544,9 @@ export class UIManager {
       this.els.bossHpHud.classList.toggle('visible', inStage && bossActive);
       this.els.bossHpHud.classList.toggle('stage2-boss', isStage2);
       this.els.bossHpHud.classList.toggle('stage3-boss', isStage3);
+      this.els.bossHpHud.classList.toggle('stage4-boss', isStage4);
       this.els.bossHpHud.classList.toggle('phase2', bossPhase >= 2);
-      this.els.bossHpHud.classList.toggle('phase3', isStage3 && bossPhase >= 3);
+      this.els.bossHpHud.classList.toggle('phase3', (isStage3 || isStage4) && bossPhase >= 3);
     }
 
     if (bossActive) {
@@ -1543,14 +1554,23 @@ export class UIManager {
       if (this.els.bossHpName) {
         this.els.bossHpName.textContent =
           bossName ||
-          (isStage3
-            ? 'NOVA SOVEREIGN // SINGULARITY CITADEL'
-            : isStage2
-              ? 'ASTEROID CORE // DREADNOUGHT'
-              : 'VOID HARBINGER');
+          (isStage4
+            ? 'CRYO LEVIATHAN // GLACIAL DREADNOUGHT'
+            : isStage3
+              ? 'NOVA SOVEREIGN // SINGULARITY CITADEL'
+              : isStage2
+                ? 'ASTEROID CORE // DREADNOUGHT'
+                : 'VOID HARBINGER');
       }
       if (this.els.bossPhaseBadge) {
-        if (isStage3) {
+        if (isStage4) {
+          this.els.bossPhaseBadge.textContent =
+            bossPhase >= 3
+              ? 'PHASE 3 // ABSOLUTE ZERO'
+              : bossPhase === 2
+                ? 'PHASE 2 // FROST RING'
+                : 'PHASE 1 // GLACIAL HULL';
+        } else if (isStage3) {
           this.els.bossPhaseBadge.textContent =
             bossPhase >= 3
               ? 'PHASE 3 // NOVA OVERDRIVE'
@@ -1573,21 +1593,35 @@ export class UIManager {
 
   _syncStageClearSummary() {
     const { score, enemiesDestroyed, lastRunRewards, currentStage } = this.gameState;
-    const stageNum = Math.max(1, Math.min(3, currentStage || 1));
+    const stageNum = Math.max(1, Math.min(4, currentStage || 1));
     const stageMeta = STAGES[stageNum] || STAGES[1];
-    const hasNext = stageNum <= 2;
+    const hasNext = stageNum <= 3;
 
     if (this.els.stageClearCard) {
       this.els.stageClearCard.classList.toggle('stage2-clear', stageNum === 2);
       this.els.stageClearCard.classList.toggle('stage3-clear', stageNum === 3);
+      this.els.stageClearCard.classList.toggle('stage4-clear', stageNum === 4);
     }
     if (this.els.scTrilogyBadge) {
-      this.els.scTrilogyBadge.classList.toggle('visible', stageNum === 3);
+      this.els.scTrilogyBadge.classList.toggle('visible', stageNum === 3 || stageNum === 4);
+      this.els.scTrilogyBadge.classList.toggle('stage4-crest', stageNum === 4);
+      if (stageNum === 4) {
+        this.els.scTrilogyBadge.innerHTML =
+          '&#9733; CRYO ORBIT CONQUERED &bull; TIER 4 CRYO TROPHY UNLOCKED &#9733;';
+      } else if (stageNum === 3) {
+        this.els.scTrilogyBadge.innerHTML =
+          '&#9733; STAGE 3 CLEARED &bull; TIER 3 TROPHY UNLOCKED &#9733;';
+      }
     }
     if (this.els.btnNextStage) {
       this.els.btnNextStage.textContent =
-        stageNum === 2 ? 'NEXT STAGE: NOVA CORE \u203a' : 'NEXT STAGE: ASTEROID BELT \u203a';
+        stageNum === 3
+          ? 'NEXT STAGE: CRYO ORBIT \u203a'
+          : stageNum === 2
+            ? 'NEXT STAGE: NOVA CORE \u203a'
+            : 'NEXT STAGE: ASTEROID BELT \u203a';
       this.els.btnNextStage.classList.toggle('go-btn-next-nova', stageNum === 2);
+      this.els.btnNextStage.classList.toggle('go-btn-next-cryo', stageNum === 3);
     }
 
     if (this.els.scEyebrow) {
@@ -1695,11 +1729,14 @@ export class UIManager {
       stage1Cleared,
       stage2Cleared,
       stage3Cleared,
+      stage4Cleared,
       stage2Unlocked,
       stage3Unlocked,
+      stage4Unlocked,
     } = this.gameState;
-    const stg2Unlocked = Boolean(stage1Cleared || stage2Unlocked || stage2Cleared || stage3Cleared);
-    const stg3Unlocked = Boolean(stage2Cleared || stage3Unlocked || stage3Cleared);
+    const stg2Unlocked = Boolean(stage1Cleared || stage2Unlocked || stage2Cleared || stage3Cleared || stage4Cleared);
+    const stg3Unlocked = Boolean(stage2Cleared || stage3Unlocked || stage3Cleared || stage4Cleared);
+    const stg4Unlocked = Boolean(stage3Cleared || stage4Unlocked || stage4Cleared);
 
     if (this.els.btnStage1) {
       this.els.btnStage1.classList.toggle('active', selectedStage === 1);
@@ -1727,6 +1764,17 @@ export class UIManager {
     if (this.els.stage3Lock) {
       this.els.stage3Lock.style.display = stg3Unlocked ? 'none' : '';
     }
+    if (this.els.btnStage4) {
+      this.els.btnStage4.classList.toggle('locked', !stg4Unlocked);
+      this.els.btnStage4.classList.toggle('active', stg4Unlocked && selectedStage === 4);
+      this.els.btnStage4.classList.toggle('cleared', Boolean(stage4Cleared));
+      this.els.btnStage4.title = stg4Unlocked
+        ? 'Select Stage 4: Cryo Orbit'
+        : 'Clear Stage 3 (Nova Sovereign) to unlock Stage 4';
+    }
+    if (this.els.stage4Lock) {
+      this.els.stage4Lock.style.display = stg4Unlocked ? 'none' : '';
+    }
   }
 
   setActiveCameraPreset(presetId) {
@@ -1737,10 +1785,13 @@ export class UIManager {
 
   showStageLockedHint(stageNum = 2) {
     if (!this.els.segCaption) return;
+    const n = Number(stageNum);
     this.els.segCaption.textContent =
-      Number(stageNum) >= 3
-        ? 'LOCKED • CLEAR STAGE 2 (ASTEROID CORE) TO UNLOCK STAGE 3: NOVA CORE'
-        : 'LOCKED • CLEAR STAGE 1 (VOID HARBINGER) TO UNLOCK STAGE 2: ASTEROID BELT';
+      n >= 4
+        ? 'LOCKED • CLEAR STAGE 3 (NOVA SOVEREIGN) TO UNLOCK STAGE 4: CRYO ORBIT'
+        : n === 3
+          ? 'LOCKED • CLEAR STAGE 2 (ASTEROID CORE) TO UNLOCK STAGE 3: NOVA CORE'
+          : 'LOCKED • CLEAR STAGE 1 (VOID HARBINGER) TO UNLOCK STAGE 2: ASTEROID BELT';
     if (this._stageHintTimer) clearTimeout(this._stageHintTimer);
     this._stageHintTimer = setTimeout(() => {
       if (this.gameState.screen === SCREENS.ASSEMBLING || this.gameState.screen === SCREENS.READY) {
@@ -1849,7 +1900,7 @@ export class UIManager {
   _showLaunchToast() {
     const shipId = this.gameState.selectedShip || 'VELOCITY';
     const meta = SHIP_CLASSES[shipId] || SHIP_CLASSES.VELOCITY;
-    const stageNum = Math.max(1, Math.min(3, this.gameState.selectedStage || 1));
+    const stageNum = Math.max(1, Math.min(4, this.gameState.selectedStage || 1));
     const stageMeta = STAGES[stageNum] || STAGES[1];
     if (this.els.launchToastTitle) {
       this.els.launchToastTitle.textContent = `${meta.name} CONFIRMED // LAUNCHING ${stageMeta.hudLabel}`;

@@ -2014,6 +2014,211 @@ export class AudioManager {
     });
   }
 
+  /**
+   * Crisp sub-zero ice crack railgun shot for Boss_CryoLeviathan (debounced 90ms).
+   */
+  playCryoRailgunShot() {
+    if (!this._canPlay()) return;
+    const nowMs = performance.now();
+    if (nowMs - (this._lastCryoRailTime || 0) < 90) return;
+    this._lastCryoRailTime = nowMs;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const jitter = 0.95 + Math.random() * 0.1;
+
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(140 * jitter, t);
+    sub.frequency.exponentialRampToValueAtTime(44, t + 0.14);
+    subGain.gain.setValueAtTime(0.0001, t);
+    subGain.gain.linearRampToValueAtTime(0.11, t + 0.006);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 0.18);
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(1950 * jitter, t);
+    hp.Q.value = 1.8;
+    hp.connect(this.sfxGain);
+
+    const crack = ctx.createOscillator();
+    const cg = ctx.createGain();
+    crack.type = 'sawtooth';
+    crack.frequency.setValueAtTime(1580 * jitter, t);
+    crack.frequency.exponentialRampToValueAtTime(260 * jitter, t + 0.13);
+    cg.gain.setValueAtTime(0.0001, t);
+    cg.gain.linearRampToValueAtTime(0.085, t + 0.005);
+    cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+    crack.connect(cg);
+    cg.connect(hp);
+    crack.start(t);
+    crack.stop(t + 0.17);
+
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'highpass';
+      bp.frequency.setValueAtTime(1600, t);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.095, t + 0.005);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      noise.start(t, Math.random() * 1.2, 0.16);
+    }
+  }
+
+  /**
+   * Resonant glacial pulse + crystalline ice triad for Cryo Leviathan Frost Ring (debounced 120ms).
+   */
+  playCryoFrostRing() {
+    if (!this._canPlay()) return;
+    const nowMs = performance.now();
+    if (nowMs - (this._lastCryoRingTime || 0) < 120) return;
+    this._lastCryoRingTime = nowMs;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(180, t);
+    sub.frequency.exponentialRampToValueAtTime(48, t + 0.34);
+    subGain.gain.setValueAtTime(0.0001, t);
+    subGain.gain.linearRampToValueAtTime(0.16, t + 0.015);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 0.40);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(3800, t);
+    filter.connect(this.sfxGain);
+
+    [880, 1318.5, 1760].forEach((freq, idx) => {
+      const st = t + idx * 0.04;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, st);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.94, st + 0.30);
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.linearRampToValueAtTime(0.062 - idx * 0.012, st + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.32);
+      osc.connect(g);
+      g.connect(filter);
+      osc.start(st);
+      osc.stop(st + 0.35);
+    });
+  }
+
+  /**
+   * Rising icy harmonic resonance (0.95s) during Boss_CryoLeviathan Absolute Zero Beam telegraph.
+   */
+  playCryoBeamCharge() {
+    if (!this._canPlay()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'lowpass';
+    bp.Q.value = 3.2;
+    bp.frequency.setValueAtTime(720, t);
+    bp.frequency.exponentialRampToValueAtTime(3400, t + 0.92);
+    bp.connect(this.sfxGain);
+
+    const osc1 = ctx.createOscillator();
+    const g1 = ctx.createGain();
+    osc1.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(260, t);
+    osc1.frequency.exponentialRampToValueAtTime(1580, t + 0.92);
+    g1.gain.setValueAtTime(0.0001, t);
+    g1.gain.linearRampToValueAtTime(0.095, t + 0.78);
+    g1.gain.exponentialRampToValueAtTime(0.0001, t + 0.96);
+    osc1.connect(g1);
+    g1.connect(bp);
+    osc1.start(t);
+    osc1.stop(t + 0.98);
+
+    const osc2 = ctx.createOscillator();
+    const g2 = ctx.createGain();
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(520, t);
+    osc2.frequency.exponentialRampToValueAtTime(2360, t + 0.92);
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.linearRampToValueAtTime(0.068, t + 0.78);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.96);
+    osc2.connect(g2);
+    g2.connect(bp);
+    osc2.start(t);
+    osc2.stop(t + 0.98);
+  }
+
+  /**
+   * Freezing sub-zero glacial beam roar (1.10s) for Boss_CryoLeviathan Absolute Zero Beam.
+   */
+  playCryoBeamFire() {
+    if (!this._canPlay()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(140, t);
+    sub.frequency.exponentialRampToValueAtTime(58, t + 1.05);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1420, t);
+    lp.frequency.exponentialRampToValueAtTime(340, t + 1.08);
+
+    subGain.gain.setValueAtTime(0.0001, t);
+    subGain.gain.linearRampToValueAtTime(0.18, t + 0.03);
+    subGain.gain.setValueAtTime(0.15, t + 0.82);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 1.10);
+
+    sub.connect(lp);
+    lp.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 1.14);
+
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      noise.loop = true;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.6;
+      bp.frequency.setValueAtTime(1900, t);
+      bp.frequency.exponentialRampToValueAtTime(620, t + 1.05);
+
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.14, t + 0.04);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 1.08);
+
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      noise.start(t);
+      noise.stop(t + 1.12);
+    }
+  }
+
   stopBGM(fadeSeconds = 1.0) {
     this._clearBossSequenceTimer();
     this.desiredBgmKey = null;

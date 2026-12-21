@@ -1,8 +1,8 @@
 # PROJECT NOVA — Project Handoff & Milestone Summary
 
-**Milestone Checkpoint:** Full 3-Ship Roster (`VELOCITY` + `TITAN` + `PHANTOM`), Full 3-Stage Trilogy (`Stage 1: Orbit` + `Stage 2: Asteroid Belt` + `Stage 3: Nova Core`), 3 Bosses (`Boss_VoidHarbinger` + `Boss_AsteroidCore` + `Boss_NovaSovereign`), Hangar `STG 1–3` Selector & Tier 3 Trophy Monument, Trilogy Finale Victory Screen, Smart Turntable Camera & Living Hangar, Rebalanced Ships (`3C`), Mobile Landscape Responsive PWA (`844×390` / `740×320`)  
-**Build Verification:** `npm run build` PASS (Vite 6, 29 modules, 0 errors; + Node ESM `GameState` progression & balance check PASS)  
-**Deployment Status:** Live Online on **Cloudflare Pages** (local commits `e27695c` + `3B-2/3C` ready to push after live playtest)  
+**Milestone Checkpoint:** Full 3-Ship Roster (`VELOCITY` + `TITAN` + `PHANTOM`), **4 Playable Stages (`Stage 1: Orbit` + `Stage 2: Asteroid Belt` + `Stage 3: Nova Core` + `Stage 4: Cryo Orbit`)**, **4 Bosses (`Boss_VoidHarbinger` + `Boss_AsteroidCore` + `Boss_NovaSovereign` + `Boss_CryoLeviathan`)**, Hangar `STG 1–4` Selector & Tier 4 Trophy Monument, Stage 4 Victory Screen, Smart Turntable Camera & Living Hangar, Mobile Landscape Responsive PWA (`844×390` / `740×320`)  
+**Build Verification:** `npm run build` PASS (Vite 6, 29 modules, 0 errors; + Node ESM `GameState` Stage 1–4 progression & persistence tests PASS)  
+**Deployment Status:** Live Online on **Cloudflare Pages** (local commits `d3b5d19` + `4B-2` ready to push after live `npm run dev` playtest)  
 **Workspace Root:** `D:\workflow\PROJECT_NOVA`
 
 ---
@@ -10,7 +10,7 @@
 ## 1. Completed Core Game Loop (`05_WEB_GAME/` — Three.js + Vite)
 
 **End-to-End Playable Loop:**  
-`TITLE (Hexagonal Energy Portal)` → `3D Interactive Hangar Bay 01 (VELOCITY / TITAN / PHANTOM + Upgrades + STG 1/2/3 Selector + Camera Presets)` → `CONFIRM & LAUNCH` → `STAGE 1: ORBIT (Waves 1–3 → Void Harbinger)` → `STAGE 2: ASTEROID BELT (Asteroids + Waves 1–3 → Asteroid Core)` → `STAGE 3: NOVA CORE (Plasma Mines + Elite Waves 1–3 → 3-Phase Boss_NovaSovereign)` → `TRILOGY VICTORY / STAGE CLEAR (+Credits + Tier 3 3D Trophy Unlock)` / `GAME OVER` → `NEXT STAGE / PLAY AGAIN / RETRY` or `RETURN TO HANGAR`
+`TITLE (Parallax Diorama + Hexagonal Energy Portal)` → `3D Interactive Hangar Bay 01 (VELOCITY / TITAN / PHANTOM + Upgrades + STG 1–4 Selector + Camera Presets)` → `CONFIRM & LAUNCH` → `STAGE 1: ORBIT (Waves 1–3 → Void Harbinger)` → `STAGE 2: ASTEROID BELT (Asteroids + Waves 1–3 → Asteroid Core)` → `STAGE 3: NOVA CORE (Plasma Mines + Elite Waves 1–3 → Boss_NovaSovereign)` → **`STAGE 4: CRYO ORBIT (Glacial Ice Ring & Crystal Shards + Cryo-Elite Waves 1–3 → 3-Phase Boss_CryoLeviathan)`** → `STAGE CLEAR (+Credits + Tier 4 3D Cryo Trophy Unlock)` / `GAME OVER` → `NEXT STAGE / PLAY AGAIN / RETRY` or `RETURN TO HANGAR`
 
 ### A. Title Screen Parallax Diorama & 3D Interactive Hangar (`TitleScene.js`, `HangarScene.js`, `main.js`)
 - **Title Screen Parallax Diorama:** Lightweight 3-layer 3D space diorama + left-aligned dark-vignette HUD (`PROJECT NOVA // V1.5`, glowing `PLAY ❯` primary CTA + `HANGAR` / `AUDIO` / `OPTIONS` / `CREDITS`), interactive pointer parallax (`prefers-reduced-motion: reduce` disables parallax/animation), and seamless Hexagonal Energy Portal fly-through (`Ship_Velocity` hologram revealed on Play/Hangar):
@@ -22,7 +22,7 @@
 - **Smart Turntable + Clamped Interior Camera:** Horizontal drag anywhere on the canvas rotates the docked ship/turntable **360° with smooth inertia** so the camera never collides with or clips through the back wall. Vertical drag pitches safely, mouse wheel / 2-finger pinch zooms (`minDistance: 6.0`, `maxDistance: 14.0`), and right-pan is strictly clamped inside a **Safe Interior Box** derived dynamically from `Hangar_Bay.glb`'s `Box3` (`X: [-10.45, +10.45]`, `Y: [1.05, 6.35]`, `Z: [-7.40, +7.45]`, ~0.95–1.0m wall clearance).
 - **Dynamic FOV & Camera Preset Pills:** Dynamic Hangar FOV adapts per viewport (`53°` Desktop / `61°` Mobile Landscape `<= 960px` or `<= 540px H` / `64°` Ultra-short `<= 380px H`, with `+0.22m` mobile target lift). Compact top-left **`[ WIDE ]` `[ HERO ]` `[ REAR ]` `[ TROPHY ]`** pills (re-tuned for the `0.74x` ships; `WIDE` pulls back to `(-9.85, 5.20, 7.25)`) trigger smooth cubic easing and cancel immediately on manual drag/zoom.
 - **8-Target Raycaster:** `SHIP_VELOCITY`, `SHIP_TITAN`, `SHIP_PHANTOM`, `LANDING_PAD`, `BAY_WINDOW`, `TROPHY_STAND`, `BANNER_SLOT_01`, `BANNER_SLOT_02` (all decorative FX disable `raycast`).
-- **Living Hangar Atmosphere:** `ACESFilmicToneMapping`, calibrated `UnrealBloomPass`, `RoomEnvironment` PMREM, GLSL **Volumetric Spotlight Cone** over `TROPHY_STAND`, **Ship-Reactive Rim Light & Rotating Holographic `LANDING_PAD` Ring** (`#00E5FF` / `#FF6B10` / `#C84BFF`), **`140` Ambient Dust Motes** (single draw call), periodic idle `MAINT_DRONE` scan & `WELDING_ARM_RIG` sparks, interior `FogExp2` (`0.0095`), and **Stage-Synced `BAY_WINDOW` Vista** (`STG 1 ORBIT` cyan-teal / `STG 2 ASTEROID` violet-orange with `14` low-poly drifting asteroids / **`STG 3 NOVA CORE` crimson-gold nebula + distant rotating Singularity Halo Citadel silhouette**).
+- **Living Hangar Atmosphere:** `ACESFilmicToneMapping`, calibrated `UnrealBloomPass`, `RoomEnvironment` PMREM, GLSL **Volumetric Spotlight Cone** over `TROPHY_STAND`, **Ship-Reactive Rim Light & Rotating Holographic `LANDING_PAD` Ring** (`#00E5FF` / `#FF6B10` / `#C84BFF`), **`140` Ambient Dust Motes** (single draw call), periodic idle `MAINT_DRONE` scan & `WELDING_ARM_RIG` sparks, interior `FogExp2` (`0.0095`), and **Stage-Synced `BAY_WINDOW` Vista** (`STG 1 ORBIT` cyan-teal / `STG 2 ASTEROID` violet-orange with `14` low-poly drifting asteroids / `STG 3 NOVA CORE` crimson-gold nebula + Singularity Halo / **`STG 4 CRYO ORBIT` glacial cyan nebula + tilted orbital ice ring + `12` faceted crystal shards**).
 - **Hangar Story Props (`_buildHangarStoryProps()`, Slate/Gunmetal PBR + cyan/amber LEDs, `raycast`/`castShadow` disabled):** Tool cabinets & diagnostic consoles (`3`), parts racks with spare nozzles/armor/missile crates (`2`), energy crate clusters (`3`), and **`InstancedMesh` pad safety bollards** (`8` at `r = 5.35m`).
 - **SHIP UPGRADES Panel Fix:** The old bug was a CSS specificity clash (`.ship-upgrades-panel.visible` beat the mobile hide rule, so the panel stayed open). Now controlled by a single **`.is-open`** class (starts closed on mobile landscape, open on desktop), with a visible **`[ ⚡ UPGRADES ]`** toggle and a **`×` close button (`36×36px`)** using `stopPropagation()` on `pointerdown`/`touchstart`/`click`; also closes with **`Esc`** or by tapping empty canvas on mobile.
 
@@ -42,14 +42,15 @@
 
 - **Responsive Dual Controls:** Keyboard (`WASD` / Arrow Keys) + Mouse/Touch drag-follow (`touch-action: none` mobile-ready) + Auto-Fire toggle (`[F]` key / HUD button) + **PHANTOM Phase Shift** (`[Shift]` / `[E]` on keyboard or Safe-Area bottom-right **`[ PHASE ]`** thumb button on mobile).
 
-### C. Hangar Progression, Stage Selector & Tier 3 Trophy Monument (`GameState.js`, `HangarScene.js`, `UIManager.js`)
-- **Persistent Progression (`localStorage`):** Automatically saves Pilot **Credits (`CR`)**, **High Score**, **`stage1Cleared`**, **`stage2Unlocked`**, **`stage2Cleared`**, **`stage3Unlocked`**, **`stage3Cleared`** victory flags, and **LV.1–3 Upgrades** (`HULL ARMOR`, `WEAPON OUTPUT`, `THRUSTER DRIVE` — `300 CR` for LV.2, `700 CR` for LV.3).
-- **Hangar 3-Stage Selector:** Compact **`[ STG 1: ORBIT ]` | `[ STG 2: ASTEROID ]` | `[ STG 3: NOVA ]`** selector mounted directly above `CONFIRM & LAUNCH`. `STG 2` unlocks on Stage 1 clear; `STG 3` unlocks on Stage 2 clear (`BAY_WINDOW` telemetry & Hangar vista sync live).
+### C. Hangar Progression, 4-Stage Selector & Tier 4 Trophy Monument (`GameState.js`, `HangarScene.js`, `UIManager.js`)
+- **Persistent Progression (`localStorage`):** Automatically saves Pilot **Credits (`CR`)**, **High Score**, **`stage1Cleared`–`stage4Cleared`**, **`stage2Unlocked`–`stage4Unlocked`** victory flags, and **LV.1–3 Upgrades** (`HULL ARMOR`, `WEAPON OUTPUT`, `THRUSTER DRIVE` — `300 CR` for LV.2, `700 CR` for LV.3).
+- **Hangar 4-Stage Selector:** Compact **`[ STG 1: ORBIT ]` | `[ STG 2: ASTEROID ]` | `[ STG 3: NOVA ]` | `[ STG 4: CRYO ]`** selector mounted directly above `CONFIRM & LAUNCH`. Each clear unlocks the next stage (`BAY_WINDOW` telemetry, Hangar vista & fog sync live).
 - **Dynamic Per-Ship Scaling:** Upgrade multipliers apply live on top of the selected ship's Base Stats (`VELOCITY`, `TITAN`, or `PHANTOM`) and trigger a 3D glowing pulse ring + `playUpgradeSuccess()` on upgrade.
-- **3-Tier Cascading Victory Trophies on `TROPHY_STAND`:**
+- **4-Tier Cascading Victory Trophies on `TROPHY_STAND`:**
   - **Tier 1 (Stage 1):** Clearing Stage 1 awards `+200 CR` Bonus and unlocks the rotating gold-cyan **3D Stage 1 Victory Crest**.
-  - **Tier 2 (Stage 2):** Clearing Stage 2 awards `+400 CR` Bonus and unlocks the elevated **Neon Violet Core Crystal + Industrial Orange Wireframe Cage** (`Stage2_AsteroidCore_Trophy_Accent`).
-  - **Tier 3 (Stage 3 — `Stage3_NovaSovereign_Trophy_Crown`):** Clearing Stage 3 (`Boss_NovaSovereign` defeated) awards **`SOVEREIGN BONUS +6,000`** + **`+600 CR`** Clear Bonus and unlocks the crowning **Crimson Singularity Core + Dual Intersected Solar Gold Halo Rings + Imperial Crown Prongs** on `TROPHY_STAND`, shifts the volumetric spotlight cone to Imperial Crimson-Gold, and displays the **Trilogy Finale Victory Screen** (`TRILOGY COMPLETE // ALL SECTORS LIBERATED`).
+  - **Tier 2 (Stage 2):** Clearing Stage 2 awards `+400 CR` Bonus and unlocks the elevated **Neon Violet Core Crystal + Industrial Orange Wireframe Cage**.
+  - **Tier 3 (Stage 3):** Clearing Stage 3 awards `+6,000` Score + `+600 CR` Bonus and unlocks the **Crimson Singularity Core + Dual Solar Gold Halo Rings + Imperial Crown Prongs**.
+  - **Tier 4 (Stage 4 — `Stage4_CryoLeviathan_Trophy_Prism`):** Clearing Stage 4 (`Boss_CryoLeviathan` shattered) awards **`LEVIATHAN BONUS +8,000`** + **`+800 CR`** Clear Bonus and unlocks the towering **Glacial Diamond Prism + Counter-Rotating Frost Ring + 4 Arctic Ice Spires** (`trophyLightConeMat` shifts to Arctic Diamond Cyan) with the **Stage 4 Cryo Orbit Victory Screen**.
 
 ### D. Mobile Landscape Responsive UI & PWA (`main.css`, `UIManager.js`, `index.html`, `manifest.webmanifest`)
 - **Full Mobile Landscape Support (`<= 960px` / `<= 540px` H, tested for `844×390` & `740×320`):**
@@ -64,10 +65,18 @@
   - **Destructible 3D Asteroids (Object Pool: `16`):** Low-poly Icosahedron/Dodecahedron PBR basalt rocks (`45–70 HP`) drifting & tumbling right-to-left (`-X`), featuring hit-flash, particle bursts, player impact knockback bounce, and rebalanced drops (`10.0s` grace period, `8%` chance, `8.0s` cooldown, max `2` active orbs, HP-weighted odds). Background spawn rate throttles cleanly during the boss battle.
 - **Stage 3 — Nova Core / Singularity Citadel (`STAGE 3 // NOVA CORE`):**
   - Imperial Crimson (`#FF2E4D`) & Solar Gold (`#FFD166`) parallax nebula with scrolling energy pylons (`Stage3_NovaCore_FX`), Elite Gunships & Turrets (`1.25x HP`, crimson emissive tint), and **Destructible Plasma Mines (Object Pool: `12`)** that detonate with `4.0m` AoE shockwaves (`60 DMG` vs enemies / `90 DMG` vs boss) and `playMineBlast()`.
+- **Stage 4 — Cryo Orbit / Glacial Dreadnought (`STAGE 4 // CRYO ORBIT`):**
+  - Arctic midnight-blue & glacial cyan (`#66F2FF`) atmosphere with tilted orbital ice ring, `14` floating glacier crystal shards, `160` drifting frost motes (`Stage4_CryoOrbit_FX`), floating destructible cryo ice blocks, and Cryo-Elite Waves 1–3 (`1.25x HP`, cyan emissive tint).
 - **Stage 3 Boss (`Boss_NovaSovereign.glb` — Singularity Citadel, `5,400 HP`, Scale `0.39`, 3 Phases, All 9 Empties Bound):** Triggers after Stage 3 Wave 3 (`⚠ WARNING // NOVA SOVEREIGN DETECTED ⚠`):
   - **Phase 1 (`100%–66% HP`):** Alternates 5-Way Crimson-Gold Crown Spread (`Muzzle_Main`), 3-Round Twin Imperial Railguns (`Muzzle_Railgun_L/R`), and Twin Side Plasma Mines (`Muzzle_Side_L/R`).
   - **Phase 2 // SINGULARITY HALO (`66%–33% HP`):** Adds **Sovereign Singularity Beam** from `Muzzle_Main` (`0.95s` crimson telegraph → `1.10s` crimson-gold beam), **10-Way Singularity Nova Ring** from `FX_Core` (`playNovaRingPulse()`), Twin Railguns, and Enraged Side Plasma Mines + Helper orb drop.
   - **Phase 3 // NOVA OVERDRIVE (`< 33% HP`):** Accelerates movement (`1.72x`), pulses `FX_Core` & `FX_Thruster_Main/L/R` (`1.42x`), and cycles Singularity Beam, **Dual-Wave Staggered Nova Rings** (`FX_Core`), and Rapid 4-Round Spread Railguns + Side Mines + Shield/Heal Helper orb drop → 7 Chain Explosions + **`SOVEREIGN BONUS +6,000`** + **`+600 CR`** Clear Bonus + `stage3Cleared = true`.
+- **Stage 4 — Cryo Orbit / Glacial Dreadnought (`STAGE 4 // CRYO ORBIT`):**
+  - Arctic midnight-blue & glacial cyan (`#66F2FF`) atmosphere with tilted orbital ice ring, `14` floating glacier crystal shards, `160` drifting frost motes (`Stage4_CryoOrbit_FX`), floating destructible cryo ice blocks, and Cryo-Elite Waves 1–3 (`1.25x HP`, cyan emissive tint).
+- **Stage 4 Boss (`Boss_CryoLeviathan.glb` — Glacial Dreadnought, `6,400 HP`, Scale `0.37`, 3 Phases, All 9 Empties Bound):** Triggers after Stage 4 Wave 3 (`⚠ WARNING // CRYO LEVIATHAN DETECTED ⚠`, glacial cyan HUD theme):
+  - **Phase 1 // GLACIAL HULL (`100%–66% HP`):** Alternates 5-Way Glacial Spread (`Muzzle_Main` + `playCryoFrostRing()`), 3-Round Twin Cryo Railguns (`Muzzle_Railgun_L/R` + `playCryoRailgunShot()`), and Twin Side Cryo Ice Shards (`Muzzle_Side_L/R`).
+  - **Phase 2 // FROST RING (`66%–33% HP`):** Adds **Absolute Zero Cryo Beam** from `Muzzle_Main` (`0.98s` icy telegraph → `1.10s` glacial beam via `playCryoBeamCharge()`/`playCryoBeamFire()`), **10-Way Glacial Frost Ring** from `FX_Core`, Twin Cryo Railguns, and Enraged Side Cryo Shards + flanking frost bolts + Helper orb drop.
+  - **Phase 3 // ABSOLUTE ZERO (`< 33% HP`):** Accelerates movement (`1.72x`), pulses `FX_Core` frost ring (`2.8 rad/s`) & triple glacial thrusters (`FX_Thruster_Main/L/R` at `1.45x`), and cycles Absolute Zero Beam, **Dual Staggered Frost Rings** (`FX_Core`), and Rapid 4-Round Spread Cryo Railguns + Side Cryo Shards + Shield/Heal Helper orb drop → 7 Chain Explosions + **`LEVIATHAN BONUS +8,000`** + **`+800 CR`** Clear Bonus + `stage4Cleared = true`.
 - **3 Active Enemy Classes (Pre-allocated Object Pools, Facing `-X` Left):**
   | Enemy | GLB (`public/assets/models/enemies/`) | Scene Scale | HP | Score | Drop Rate | Behavior |
   | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
@@ -84,7 +93,7 @@
 ### F. Hybrid Procedural Audio & Synthwave Soundtrack (`AudioManager.js`, `SynthBGM.js`)
 - **Procedural 4-Track Synthwave Sequencer (`SynthBGM.js`):** Lookahead scheduler (`bgm_title` 120 BPM, `bgm_hangar` 85 BPM, `bgm_stage1` 130 BPM, `bgm_boss` 150 BPM) with `~1.0s` crossfade and optional `.mp3` override in `public/assets/audio/bgm/`.
 - **Dual Audio Mixer:** Independent **MUSIC** and **FX** sliders + Master Mute (`localStorage` persisted) + `[ TEST BOSS WARNING ]` diagnostic button.
-- **Complete Procedural SFX Suite:** UI Hover/Click/Hologram, Start Portal Warp, Hangar Ambience, Nano-Assembly + Complete Chime, Upgrade Success, Launch Ignition, Velocity Twin Laser (`playLaserShot`), **Titan Heavy Plasma Cannon (`playHeavyCannonShot`)**, **Titan Twin Missile Launch (`playMissileLaunch`)**, **Phantom Needles (`playPhantomNeedleShot`)**, **Phantom Piercing Railgun (`playRailgunShot`)**, **Phantom Phase Shift (`playPhaseShift`)**, Enemy Hit/Explosion, Player Hit, Power-Up Pickups, Shield Break, Boss Warning Siren, **Boss Heavy Flak (`playBossFlakShot`)**, **Stage 3 Plasma Mine Blast (`playMineBlast`)**, **Sovereign Singularity Nova Ring (`playNovaRingPulse`)**, Boss Beam Charge/Fire, and Victory Chime.
+- **Complete Procedural SFX Suite:** UI Hover/Click/Hologram, Start Portal Warp, Hangar Ambience, Nano-Assembly + Complete Chime, Upgrade Success, Launch Ignition, Velocity Twin Laser (`playLaserShot`), **Titan Heavy Plasma Cannon (`playHeavyCannonShot`)**, **Titan Twin Missile Launch (`playMissileLaunch`)**, **Phantom Needles (`playPhantomNeedleShot`)**, **Phantom Piercing Railgun (`playRailgunShot`)**, **Phantom Phase Shift (`playPhaseShift`)**, Enemy Hit/Explosion, Player Hit, Power-Up Pickups, Shield Break, Boss Warning Siren, **Boss Heavy Flak (`playBossFlakShot`)**, **Stage 3 Plasma Mine Blast (`playMineBlast`)**, **Sovereign Singularity Nova Ring (`playNovaRingPulse`)**, **Cryo Leviathan (`playCryoRailgunShot`, `playCryoFrostRing`, `playCryoBeamCharge`, `playCryoBeamFire`)**, Boss Beam Charge/Fire, and Victory Chime.
 
 ---
 
@@ -99,7 +108,8 @@
 | **Enemies** | `ScoutDrone.glb`, `StrikerGunship.glb`, `MountedTurret.glb` | `448` / `638` / `512` | Lightweight | Live in Stage 1–2 Waves |
 | **Boss 01** | `Boss_VoidHarbinger.glb` | `2,280` (`PASS`) | `136 KB` | Live in Stage 1 Boss Fight |
 | **Boss 02** | `Boss_AsteroidCore.glb` (Asteroid Dreadnought, 9 Empties) | `3,344` (`PASS`) | `200.47 KB` | Live in Stage 2 Boss Fight |
-| **Boss 03** | **`Boss_NovaSovereign.glb`** (Singularity Citadel, 7 Meshes, 9 Empties) | **`4,580` (`PASS`)** | **`257.90 KB`** | **Live in Stage 3 Final Boss Fight** |
+| **Boss 03** | **`Boss_NovaSovereign.glb`** (Singularity Citadel, 7 Meshes, 9 Empties) | **`4,580` (`PASS`)** | **`257.90 KB`** | **Live in Stage 3 Boss Fight** |
+| **Boss 04** | **`Boss_CryoLeviathan.glb`** (Glacial Dreadnought, 7 Meshes, 9 Empties) | **`4,492` (`PASS`)** | **`254.47 KB`** | **Live in Stage 4 Boss Fight** |
 
 ---
 
@@ -120,9 +130,9 @@ npm run build
 ---
 
 ## 4. Next Phase Roadmap
-**Current Status:** All 3 playable ships (`VELOCITY` / `TITAN` / `PHANTOM`, rebalanced in `3C`) + complete 3-stage trilogy (`Stage 1: Orbit` + `Stage 2: Asteroid Belt` + `Stage 3: Nova Core`) + 3 bosses (`Boss_VoidHarbinger` + `Boss_AsteroidCore` + `Boss_NovaSovereign`) + 3-Tier `TROPHY_STAND` + Trilogy Finale Victory Screen + PWA icons + `844×390` / `740×320` responsive layout complete. Verified via `npm run build` (0 errors) and Node ESM `GameState` verification. Local commits `e27695c` (3B-1) + `3B-2/3C` awaiting live `npm run dev` playtest prior to `git push`.
+**Current Status:** All 3 playable ships (`VELOCITY` / `TITAN` / `PHANTOM`) + **4 Stages (`Stage 1: Orbit` through `Stage 4: Cryo Orbit`)** + **4 Bosses (`Boss_VoidHarbinger`, `Boss_AsteroidCore`, `Boss_NovaSovereign`, `Boss_CryoLeviathan`)** + **4-Tier `TROPHY_STAND`** + PWA icons + `844×390` / `740×320` responsive layout complete. Verified via `npm run build` (0 errors) and Node ESM `GameState` verification. Local commits `d3b5d19` (4B-1) + `4B-2` awaiting live `npm run dev` playtest prior to `git push`.
 
-1. **Live Local Playtest (`npm run dev`) & Final Push:**
-   - Playtest Stage 3 waves, `Boss_NovaSovereign` 3-phase fight (all 9 Empties), `STG 3` selector & Stage 3 `BAY_WINDOW` vista, Tier 3 Trophy on `TROPHY_STAND`, Trilogy Victory Screen, and `844×390` / `740×320` mobile landscape layout before `git push` to deploy Cloudflare Pages.
-2. **Post-Trilogy Expansion (Optional Future Milestones):**
-   - Endless Survival / Boss Rush mode, dedicated Stage 2 / Stage 3 synthwave tracks, and online leaderboards.
+1. **Live Local Playtest (`npm run dev`) & Push:**
+   - Playtest Stage 4 (`STG 4 | CRYO` selector, `BAY_WINDOW` Cryo Orbit vista, Waves 1–3, `Boss_CryoLeviathan` 3-phase fight across all 9 Empties, Tier 4 Cryo Prism Trophy on `TROPHY_STAND`, Stage 3 → Stage 4 transition, and `844×390` / `740×320` mobile landscape layout) before `git push` to deploy Cloudflare Pages.
+2. **Next Phase (Stage 5 — Dyson Reactor & Final Boss `Boss_DysonCore`):**
+   - Concept art `Stage5_DysonReactor.jpeg`, `Boss_DysonCore.jpeg`, `Boss_DysonCore_blueprint.jpeg`, and `Shield_Pylons.jpeg` ready in `00_PROJECT_DOCS/Concept_Art/`.
