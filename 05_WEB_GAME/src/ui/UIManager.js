@@ -209,13 +209,19 @@ export class UIManager {
       <section class="screen-layer active" id="layer-title">
         <header class="title-top-bar">
           <div class="title-corner-tag">
-            <div class="corner-bevel-box">SECTOR TRILOGY // READY TO LAUNCH</div>
+            <div class="corner-bevel-box">CAMPAIGN STG 1&ndash;5 // READY TO LAUNCH</div>
             <div class="corner-hatch"></div>
           </div>
 
           <div class="title-top-right">
             <div class="title-top-actions">
-              <span class="version-pill">V1.5</span>
+              <button class="title-util-btn" id="btn-audio" type="button" title="Toggle Audio">
+                <span id="audio-btn-text">&#128266; AUDIO: ON</span>
+              </button>
+              <button class="title-util-btn" id="btn-credits" type="button" title="Credits">
+                <span>CREDITS</span>
+              </button>
+              <span class="version-pill">v1.5.0</span>
               <button class="icon-square-btn btn-fullscreen-toggle" id="btn-title-fullscreen" type="button" title="Toggle Fullscreen">
                 <span class="fs-icon">&#x26F6;</span>
               </button>
@@ -229,7 +235,7 @@ export class UIManager {
             <div class="logo-lens-flare"></div>
             <div class="logo-project">PROJECT</div>
             <div class="logo-nova">NOVA</div>
-            <div class="logo-subtitle">SPACE SHOOTER &bull; V1.5</div>
+            <div class="logo-subtitle">SPACE SHOOTER</div>
             <div class="logo-chevron-crest bottom">&#x2304;</div>
           </div>
 
@@ -240,17 +246,17 @@ export class UIManager {
             </button>
 
             <div class="title-menu-secondary">
+              <button class="title-menu-btn" id="btn-title-stages" type="button">
+                <span>STG 1-5</span>
+              </button>
               <button class="title-menu-btn" id="btn-title-hangar" type="button">
                 <span>HANGAR</span>
               </button>
-              <button class="title-menu-btn" id="btn-audio" type="button">
-                <span id="audio-btn-text">&#128266; AUDIO: ON</span>
+              <button class="title-menu-btn" id="btn-title-upgrade" type="button">
+                <span>UPGRADE</span>
               </button>
               <button class="title-menu-btn" id="btn-title-settings" type="button">
                 <span>OPTIONS</span>
-              </button>
-              <button class="title-menu-btn" id="btn-credits" type="button">
-                <span>CREDITS</span>
               </button>
             </div>
           </nav>
@@ -763,7 +769,9 @@ export class UIManager {
       btnRetryStage1: this.container.querySelector('#btn-retry-stage1'),
       btnGoHangar: this.container.querySelector('#btn-go-hangar'),
       btnStart: this.container.querySelector('#btn-start'),
+      btnTitleStages: this.container.querySelector('#btn-title-stages'),
       btnTitleHangar: this.container.querySelector('#btn-title-hangar'),
+      btnTitleUpgrade: this.container.querySelector('#btn-title-upgrade'),
       btnBack: this.container.querySelector('#btn-back'),
       btnStage1: this.container.querySelector('#btn-stage-1'),
       btnStage2: this.container.querySelector('#btn-stage-2'),
@@ -839,6 +847,7 @@ export class UIManager {
     // Subtle Sci-Fi hover tick across all interactive HUD controls
     const hoverSelectors = [
       '.corner-action-btn',
+      '.title-util-btn',
       '.title-menu-btn',
       '.btn-start-frame',
       '.btn-back',
@@ -862,10 +871,69 @@ export class UIManager {
       if (this.callbacks.onStart) this.callbacks.onStart();
     });
 
+    if (this.els.btnTitleStages) {
+      this.els.btnTitleStages.addEventListener('click', () => {
+        if (this.audio) this.audio.playHologramOpen('cyan');
+        const clearedFlags = {
+          1: this.gameState.stage1Cleared,
+          2: this.gameState.stage2Cleared,
+          3: this.gameState.stage3Cleared,
+          4: this.gameState.stage4Cleared,
+          5: this.gameState.stage5Cleared,
+        };
+        const unlockedFlags = {
+          1: true,
+          2: this.gameState.stage2Unlocked,
+          3: this.gameState.stage3Unlocked,
+          4: this.gameState.stage4Unlocked,
+          5: this.gameState.stage5Unlocked,
+        };
+        const rows = [1, 2, 3, 4, 5]
+          .map((num) => {
+            const st = STAGES[num];
+            const isCleared = Boolean(clearedFlags[num]);
+            const isUnlocked = Boolean(unlockedFlags[num]);
+            const badgeClass = isCleared ? 'cleared' : isUnlocked ? 'unlocked' : 'locked';
+            const badgeText = isCleared ? 'CLEARED' : isUnlocked ? 'UNLOCKED' : 'LOCKED';
+            return `
+              <div class="modal-row campaign-sector-row">
+                <span>STG ${num} // ${st.shortName}</span>
+                <span class="sector-status-badge ${badgeClass}">${badgeText}</span>
+              </div>
+            `;
+          })
+          .join('');
+        this._openModal(
+          'CAMPAIGN SECTORS // STG 1–5',
+          `
+            <div class="campaign-sector-list">${rows}</div>
+            <button id="btn-modal-enter-hangar" class="corner-action-btn campaign-enter-btn" type="button">
+              [ ENTER HANGAR &amp; SELECT STAGE &#x276F; ]
+            </button>
+          `
+        );
+        const enterBtn = this.container.querySelector('#btn-modal-enter-hangar');
+        if (enterBtn) {
+          enterBtn.addEventListener('click', () => {
+            if (this.audio) this.audio.playClick();
+            this._closeModal();
+            if (this.callbacks.onStart) this.callbacks.onStart();
+          });
+        }
+      });
+    }
+
     if (this.els.btnTitleHangar) {
       this.els.btnTitleHangar.addEventListener('click', () => {
         if (this.audio) this.audio.playClick();
         if (this.callbacks.onStart) this.callbacks.onStart();
+      });
+    }
+
+    if (this.els.btnTitleUpgrade) {
+      this.els.btnTitleUpgrade.addEventListener('click', () => {
+        if (this.audio) this.audio.playClick();
+        if (this.callbacks.onStart) this.callbacks.onStart({ openUpgrades: true });
       });
     }
 
@@ -1079,7 +1147,7 @@ export class UIManager {
           </div>
 
           <div class="modal-row"><span>GRAPHICS QUALITY</span><strong style="color:#42ecff;">HIGH (3D WEBGL + BLOOM)</strong></div>
-          <div class="modal-row"><span>BUILD MILESTONE</span><span>STAGE 1 // AUDIO &amp; COMBAT V1.4</span></div>
+          <div class="modal-row"><span>BUILD MILESTONE</span><span>CAMPAIGN STG 1–5 // V1.5.0</span></div>
         `
       );
 
@@ -1185,8 +1253,8 @@ export class UIManager {
         `
           <div class="modal-row"><span>UNIVERSE &amp; DESIGN</span><strong>PROJECT NOVA TEAM</strong></div>
           <div class="modal-row"><span>3D ENGINE</span><strong style="color:#42ecff;">THREE.JS + VITE + BLENDER 5.3</strong></div>
-          <div class="modal-row"><span>3D ASSETS</span><span>HANGAR_BAY + HANGAR_PROPS + VELOCITY V2 + TITAN + PHANTOM</span></div>
-          <div class="modal-row"><span>VERSION</span><strong style="color:#ffe28a;">V1.2 &bull; &copy; 2026</strong></div>
+          <div class="modal-row"><span>3D ASSETS</span><span>HANGAR BAY + VELOCITY V2 + TITAN + PHANTOM + 5 BOSSES</span></div>
+          <div class="modal-row"><span>VERSION</span><strong style="color:#ffe28a;">V1.5.0 &bull; &copy; 2026</strong></div>
         `
       );
     });

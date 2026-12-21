@@ -1,9 +1,10 @@
 /**
  * TitleScene.js
- * Layered 3D Parallax Diorama Title Scene:
- *  - Far Background: Starfield, nebulas, distant drifting asteroids & slowly rotating Dyson Core mega-ring
- *  - Midground: Procedural 3D Cryo Leviathan dreadnought (icy cyan-steel) floating smoothly
- *  - Foreground: Real 3D Boss_NovaSovereign.glb (crimson-gold) with pulsing Singularity core + thruster FX
+ * Layered 4-Depth 3D Parallax Diorama Title Scene:
+ *  - Deep Background (0.10x): 2,400-star field + 4 space nebula sprites
+ *  - Far Background (0.26x): Real Boss_DysonCore.glb + counter-rotating Dyson outer mega-rings + distant asteroids
+ *  - Midground (0.56x): Real 3D Boss_CryoLeviathan.glb (glacial cyan-steel) floating smoothly
+ *  - Foreground (1.00x): Real 3D Boss_NovaSovereign.glb (crimson-gold) with pulsing Singularity core + thruster FX
  *  - Interactive mouse/touch parallax with full prefers-reduced-motion support
  *  - Preserves Holographic Ship_Velocity & Hex_Energy_Portal for seamless FLY_THROUGH -> Hangar Bay
  */
@@ -41,29 +42,29 @@ export class TitleScene {
     this.heroRestRotY = Math.PI * 0.80;
     this.gateZ = -27.5;
 
-    // 3 Parallax Depth Layers
+    // 4 Parallax Depth Layers (Deep 0.10x | Far 0.26x | Mid 0.56x | Foreground 1.00x)
+    this.deepLayer = new THREE.Group();
+    this.deepLayer.name = 'Title_Parallax_Deep';
     this.farLayer = new THREE.Group();
     this.farLayer.name = 'Title_Parallax_Far';
     this.midLayer = new THREE.Group();
     this.midLayer.name = 'Title_Parallax_Mid';
     this.fgLayer = new THREE.Group();
     this.fgLayer.name = 'Title_Parallax_Foreground';
-    this.group.add(this.farLayer, this.midLayer, this.fgLayer);
+    this.group.add(this.deepLayer, this.farLayer, this.midLayer, this.fgLayer);
 
     // Animated references
     this.starfield = null;
     this.dysonGroup = null;
     this.dysonRings = [];
-    this.dysonCoreMat = null;
+    this.dysonBossRoot = null;
     this.dysonCoronaSprite = null;
-    this.cryoGroup = null;
-    this.cryoCoreMat = null;
-    this.cryoThrusters = [];
+    this.cryoRoot = null;
     this.sovereignRoot = null;
-    this.sovereignBasePos = new THREE.Vector3(4.8, -1.75, 4.4);
-    this.sovereignBaseRot = new THREE.Euler(0.26, 0.58, 0.16);
-    this.cryoBasePos = new THREE.Vector3(0.55, 1.50, -8.5);
-    this.cryoBaseRot = new THREE.Euler(0.22, 0.52, 0.14);
+    this.sovereignBasePos = new THREE.Vector3(4.95, -1.75, 4.6);
+    this.sovereignBaseRot = new THREE.Euler(0.25, 0.60, 0.15);
+    this.cryoBasePos = new THREE.Vector3(-1.2, 1.75, -7.8);
+    this.cryoBaseRot = new THREE.Euler(0.24, 0.56, 0.14);
 
     this.asteroids = [];
     this.fgAsteroids = [];
@@ -87,7 +88,6 @@ export class TitleScene {
     this._buildStarfield();
     this._buildDysonCoreDiorama();
     this._buildAsteroids();
-    this._buildCryoLeviathanDiorama();
     this._buildForegroundAsteroids();
     this._buildEnergyPortal();
   }
@@ -136,19 +136,54 @@ export class TitleScene {
     this.heroTrail = { group: trailGroup, material: trailMat, left: trailL, right: trailR };
     this.world.add(this.heroShip);
 
-    // 2. Foreground Hero Dreadnought: Real 3D Boss_NovaSovereign.glb
-    this._initDioramaSovereign();
+    // 2. Real 3D Diorama Boss Cast (Far DysonCore -> Mid CryoLeviathan -> FG NovaSovereign)
+    this._initDioramaBosses();
   }
 
-  _initDioramaSovereign() {
-    if (this.sovereignRoot) return;
-    const sov = this.assetLoader.createBossModel('nova_sovereign');
-    sov.position.copy(this.sovereignBasePos);
-    sov.rotation.copy(this.sovereignBaseRot);
-    // createBossModel already scales inner GLB by 0.39 -> multiply by 0.85 (~9.4m showcase dreadnought)
-    sov.scale.setScalar(0.85);
-    this.fgLayer.add(sov);
-    this.sovereignRoot = sov;
+  _initDioramaBosses() {
+    // Far Layer: Real Boss_DysonCore.glb subtle inside far mega-ring halo
+    if (!this.dysonBossRoot && this.dysonGroup) {
+      const dyson = this.assetLoader.createBossModel('dyson_core');
+      dyson.rotation.set(0.22, 0.35, 0.08);
+      dyson.scale.setScalar(1.12);
+      const ud = dyson.userData || {};
+      // Keep far DysonCore atmospherically subtle under distant solar corona
+      for (const m of ud.materials || []) {
+        if (m.transparent === false) {
+          m.transparent = true;
+          m.opacity = 0.86;
+        }
+        if (m.emissive && m.emissive.getHex() !== 0x000000) {
+          m.emissiveIntensity = Math.min(m.emissiveIntensity ?? 1.2, 1.35);
+          m.userData.baseEmissiveIntensity = m.emissiveIntensity;
+        }
+      }
+      for (const th of ud.thrusterMeshes || []) {
+        th.mesh.visible = false;
+      }
+      this.dysonGroup.add(dyson);
+      this.dysonBossRoot = dyson;
+    }
+
+    // Midground Layer: Real Boss_CryoLeviathan.glb (icy cyan-steel) left-center
+    if (!this.cryoRoot) {
+      const cryo = this.assetLoader.createBossModel('cryo_leviathan');
+      cryo.position.copy(this.cryoBasePos);
+      cryo.rotation.copy(this.cryoBaseRot);
+      cryo.scale.setScalar(0.78);
+      this.midLayer.add(cryo);
+      this.cryoRoot = cryo;
+    }
+
+    // Foreground Layer: Real Boss_NovaSovereign.glb (crimson-gold) crisp bottom-right
+    if (!this.sovereignRoot) {
+      const sov = this.assetLoader.createBossModel('nova_sovereign');
+      sov.position.copy(this.sovereignBasePos);
+      sov.rotation.copy(this.sovereignBaseRot);
+      sov.scale.setScalar(0.88);
+      this.fgLayer.add(sov);
+      this.sovereignRoot = sov;
+    }
   }
 
   setDioramaFlythroughMode(active) {
@@ -219,42 +254,49 @@ export class TitleScene {
     const px = this.smoothPointer.x;
     const py = this.smoothPointer.y;
 
-    // Interactive 3-Layer Depth Parallax (Far 0.18x | Mid 0.50x | Foreground 1.00x)
+    // Interactive 4-Layer Depth Parallax (Deep 0.10x | Far 0.26x | Mid 0.56x | Foreground 1.00x)
     if (isTitleActive && !this.flythroughMode) {
-      this.farLayer.position.set(px * 0.50, -py * 0.26, 0);
-      this.midLayer.position.set(px * 1.25, -py * 0.62, 0);
-      this.fgLayer.position.set(px * 2.20, -py * 1.05, 0);
+      this.deepLayer.position.set(px * 0.28, -py * 0.15, 0);
+      this.farLayer.position.set(px * 0.72, -py * 0.36, 0);
+      this.midLayer.position.set(px * 1.45, -py * 0.72, 0);
+      this.fgLayer.position.set(px * 2.45, -py * 1.15, 0);
     } else {
+      this.deepLayer.position.set(0, 0, 0);
       this.farLayer.position.set(0, 0, 0);
       this.midLayer.position.set(0, 0, 0);
       this.fgLayer.position.set(0, 0, 0);
     }
 
-    // Far Layer: gentle starfield drift + slow Dyson Core counter-rotating gyroscopic rings
+    // Deep Layer: gentle starfield drift
     if (this.starfield && !reduced) {
       this.starfield.rotation.y = elapsed * 0.005;
       this.starfield.rotation.x = Math.sin(elapsed * 0.03) * 0.012;
     }
 
-    if (this.dysonGroup && this.dysonGroup.visible) {
-      if (!reduced) {
-        this.dysonRings.forEach((ring, idx) => {
-          ring.mesh.rotation.x = ring.baseRot.x + elapsed * ring.speedX;
-          ring.mesh.rotation.y = ring.baseRot.y + elapsed * ring.speedY;
-          ring.mesh.rotation.z = ring.baseRot.z + elapsed * ring.speedZ;
-          void idx;
-        });
-        if (this.dysonCoronaSprite) {
-          const coronaPulse = 0.94 + Math.sin(elapsed * 2.4) * 0.06;
-          this.dysonCoronaSprite.scale.set(17.5 * coronaPulse, 17.5 * coronaPulse, 1);
-        }
-        if (this.dysonCoreMat) {
-          this.dysonCoreMat.emissiveIntensity = 1.65 + Math.sin(elapsed * 2.8) * 0.25;
+    // Far Layer: Dyson Core outer mega-rings + Boss_DysonCore.glb halo rings
+    if (this.dysonGroup && this.dysonGroup.visible && !reduced) {
+      for (const ring of this.dysonRings) {
+        ring.mesh.rotation.x = ring.baseRot.x + elapsed * ring.speedX;
+        ring.mesh.rotation.y = ring.baseRot.y + elapsed * ring.speedY;
+        ring.mesh.rotation.z = ring.baseRot.z + elapsed * ring.speedZ;
+      }
+      if (this.dysonCoronaSprite) {
+        const coronaPulse = 0.94 + Math.sin(elapsed * 2.2) * 0.06;
+        this.dysonCoronaSprite.scale.set(21.5 * coronaPulse, 21.5 * coronaPulse, 1);
+      }
+      if (this.dysonBossRoot) {
+        const dud = this.dysonBossRoot.userData || {};
+        if (dud.coreSolarRingA) dud.coreSolarRingA.rotation.z = elapsed * 0.38;
+        if (dud.coreSolarRingB) dud.coreSolarRingB.rotation.x = elapsed * 0.32;
+        if (dud.coreAuraMesh && dud.coreAuraMat) {
+          const s = 1.0 + Math.sin(elapsed * 2.8) * 0.1;
+          dud.coreAuraMesh.scale.setScalar(s);
+          dud.coreAuraMat.opacity = 0.20 + Math.sin(elapsed * 2.8) * 0.06;
         }
       }
     }
 
-    // Far drifting asteroid debris
+    // Far & Foreground drifting asteroid debris
     if (!reduced) {
       for (const ast of this.asteroids) {
         ast.mesh.position.x += ast.velocity.x * dt;
@@ -276,28 +318,38 @@ export class TitleScene {
       }
     }
 
-    // Midground Layer: Cryo Leviathan gentle icy float + subtle pointer bank
-    if (this.cryoGroup && this.midLayer.visible) {
+    // Midground Layer: Real Boss_CryoLeviathan.glb gentle icy float + frost ring + thrusters
+    if (this.cryoRoot && this.midLayer.visible) {
+      const cud = this.cryoRoot.userData || {};
       if (reduced) {
-        this.cryoGroup.position.copy(this.cryoBasePos);
-        this.cryoGroup.rotation.copy(this.cryoBaseRot);
+        this.cryoRoot.position.copy(this.cryoBasePos);
+        this.cryoRoot.rotation.copy(this.cryoBaseRot);
       } else {
-        this.cryoGroup.position.set(
-          this.cryoBasePos.x + Math.cos(elapsed * 0.75) * 0.16,
-          this.cryoBasePos.y + Math.sin(elapsed * 1.15) * 0.24,
+        this.cryoRoot.position.set(
+          this.cryoBasePos.x + Math.cos(elapsed * 0.72) * 0.18,
+          this.cryoBasePos.y + Math.sin(elapsed * 1.12) * 0.24,
           this.cryoBasePos.z
         );
-        this.cryoGroup.rotation.set(
-          this.cryoBaseRot.x - py * 0.045 + Math.sin(elapsed * 0.9) * 0.025,
-          this.cryoBaseRot.y + px * 0.065,
-          this.cryoBaseRot.z + Math.cos(elapsed * 0.85) * 0.02
+        this.cryoRoot.rotation.set(
+          this.cryoBaseRot.x - py * 0.045 + Math.sin(elapsed * 0.88) * 0.024,
+          this.cryoBaseRot.y + px * 0.068,
+          this.cryoBaseRot.z + Math.cos(elapsed * 0.82) * 0.02
         );
-        if (this.cryoCoreMat) {
-          this.cryoCoreMat.emissiveIntensity = 1.65 + Math.sin(elapsed * 3.8) * 0.3;
+        const cryoPulse = 1.25 + Math.sin(elapsed * 3.6) * 0.35;
+        for (const m of cud.coreMaterials || []) {
+          if (m.emissive) m.emissiveIntensity = cryoPulse;
         }
-        const cryoFlicker = 0.85 + Math.sin(elapsed * 34) * 0.15;
-        for (const th of this.cryoThrusters) {
-          th.scale.set(1, cryoFlicker, 1);
+        if (cud.coreFrostRing) {
+          cud.coreFrostRing.rotation.z = elapsed * 0.85;
+        }
+        if (cud.coreAuraMesh && cud.coreAuraMat) {
+          const cs = 1.0 + Math.sin(elapsed * 3.6) * 0.12;
+          cud.coreAuraMesh.scale.setScalar(cs);
+          cud.coreAuraMat.opacity = 0.22 + Math.sin(elapsed * 3.6) * 0.07;
+        }
+        const cryoFlicker = 0.86 + Math.sin(elapsed * 34) * 0.14;
+        for (const th of cud.thrusterMeshes || []) {
+          th.mesh.scale.set(1, 1, cryoFlicker);
         }
       }
     }
@@ -426,7 +478,7 @@ export class TitleScene {
     });
 
     this.starfield = new THREE.Points(geo, mat);
-    this.farLayer.add(this.starfield);
+    this.deepLayer.add(this.starfield);
 
     const makeNebulaSprite = (rgba0, rgbaMid, pos, scale) => {
       const c = document.createElement('canvas');
@@ -450,41 +502,31 @@ export class TitleScene {
       );
       spr.position.set(...pos);
       spr.scale.set(scale[0], scale[1], 1);
-      this.farLayer.add(spr);
+      this.deepLayer.add(spr);
     };
 
     makeNebulaSprite('rgba(0, 165, 225, 0.28)', 'rgba(14, 58, 132, 0.12)', [-12, 6, -85], [92, 64]);
-    makeNebulaSprite('rgba(245, 165, 58, 0.28)', 'rgba(128, 56, 18, 0.12)', [24, 10, -76], [88, 60]);
+    makeNebulaSprite('rgba(16, 118, 124, 0.24)', 'rgba(8, 52, 64, 0.10)', [10, 12, -82], [86, 58]);
+    makeNebulaSprite('rgba(245, 165, 58, 0.30)', 'rgba(128, 56, 18, 0.12)', [24, 10, -76], [92, 62]);
     makeNebulaSprite('rgba(220, 42, 68, 0.22)', 'rgba(92, 16, 36, 0.10)', [18, -10, -68], [76, 52]);
   }
 
   /**
-   * Far Background Mega-Structure: Dyson Core gyroscopic rings encircling a glowing solar star.
+   * Far Background Mega-Structure: Dyson Core gyroscopic outer rings encircling Boss_DysonCore.glb.
    */
   _buildDysonCoreDiorama() {
     const dyson = new THREE.Group();
     dyson.name = 'Diorama_Dyson_Core';
-    dyson.position.set(14.1, 6.2, -34.0);
-
-    // Central Solar Star + soft radial corona
-    this.dysonCoreMat = new THREE.MeshStandardMaterial({
-      color: 0xffd166,
-      emissive: 0xff9a1f,
-      emissiveIntensity: 1.7,
-      roughness: 0.25,
-      metalness: 0.05,
-    });
-    const sunCore = new THREE.Mesh(new THREE.SphereGeometry(2.75, 24, 18), this.dysonCoreMat);
-    dyson.add(sunCore);
+    dyson.position.set(12.6, 5.4, -30.5);
 
     const coronaCanvas = document.createElement('canvas');
     coronaCanvas.width = 256;
     coronaCanvas.height = 256;
     const ctx = coronaCanvas.getContext('2d');
     const grad = ctx.createRadialGradient(128, 128, 8, 128, 128, 128);
-    grad.addColorStop(0.0, 'rgba(255, 246, 200, 0.92)');
-    grad.addColorStop(0.28, 'rgba(255, 178, 56, 0.52)');
-    grad.addColorStop(0.65, 'rgba(220, 90, 20, 0.16)');
+    grad.addColorStop(0.0, 'rgba(255, 246, 200, 0.85)');
+    grad.addColorStop(0.28, 'rgba(255, 178, 56, 0.45)');
+    grad.addColorStop(0.65, 'rgba(220, 90, 20, 0.14)');
     grad.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 256, 256);
@@ -493,34 +535,33 @@ export class TitleScene {
       new THREE.SpriteMaterial({
         map: new THREE.CanvasTexture(coronaCanvas),
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.78,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
-    this.dysonCoronaSprite.scale.set(17.5, 17.5, 1);
+    this.dysonCoronaSprite.scale.set(21.5, 21.5, 1);
     dyson.add(this.dysonCoronaSprite);
 
-    // 3 Nested Gunmetal + Solar-Gold Mega-Rings
+    // 2 Faint Architectural Gunmetal + Solar-Gold Outer Mega-Rings framing Boss_DysonCore
     const hullMat = new THREE.MeshStandardMaterial({
-      color: 0x2a3444,
-      metalness: 0.72,
-      roughness: 0.40,
+      color: 0x263140,
+      metalness: 0.74,
+      roughness: 0.44,
       transparent: true,
-      opacity: 0.84,
+      opacity: 0.52,
     });
     const goldTrimMat = new THREE.MeshBasicMaterial({
       color: 0xffb84d,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.36,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
 
     const ringSpecs = [
-      { r: 7.4, tube: 0.36, seg: 40, rot: [0.45, 0.25, 0.1], spd: [0.02, 0.055, 0.03] },
-      { r: 10.6, tube: 0.46, seg: 48, rot: [-0.52, 0.38, 0.65], spd: [-0.015, -0.04, 0.025] },
-      { r: 14.0, tube: 0.55, seg: 56, rot: [0.22, -0.28, 0.35], spd: [0.01, 0.022, -0.018] },
+      { r: 12.8, tube: 0.44, seg: 48, rot: [-0.46, 0.32, 0.58], spd: [-0.014, -0.036, 0.02] },
+      { r: 17.5, tube: 0.54, seg: 56, rot: [0.22, -0.26, 0.32], spd: [0.009, 0.020, -0.014] },
     ];
 
     this.dysonRings = [];
@@ -532,12 +573,12 @@ export class TitleScene {
       rGroup.add(frame);
 
       const trim = new THREE.Mesh(
-        new THREE.TorusGeometry(cfg.r - cfg.tube * 0.68, cfg.tube * 0.26, 6, cfg.seg),
+        new THREE.TorusGeometry(cfg.r - cfg.tube * 0.68, cfg.tube * 0.24, 6, cfg.seg),
         goldTrimMat
       );
       rGroup.add(trim);
 
-      // Architectural anchor pylons spaced around each Dyson Ring
+      // Architectural anchor pylons spaced around each outer Dyson Ring
       const pylonCount = 6;
       const pylonGeo = new THREE.BoxGeometry(cfg.tube * 2.2, cfg.tube * 2.8, cfg.tube * 2.4);
       for (let p = 0; p < pylonCount; p++) {
@@ -558,124 +599,11 @@ export class TitleScene {
       });
     }
 
-    const dysonLight = new THREE.PointLight(0xffb84d, 9.0, 48, 1.4);
+    const dysonLight = new THREE.PointLight(0xffb84d, 9.0, 52, 1.4);
     dyson.add(dysonLight);
 
     this.dysonGroup = dyson;
     this.farLayer.add(dyson);
-  }
-
-  /**
-   * Midground Dreadnought: Procedural low-poly Cryo Leviathan (icy cyan-steel + crystal wings).
-   * Built facing -X (same convention as Nova Bosses) and angled toward lower-left camera view.
-   */
-  _buildCryoLeviathanDiorama() {
-    const cryo = new THREE.Group();
-    cryo.name = 'Diorama_Cryo_Leviathan';
-    cryo.position.copy(this.cryoBasePos);
-    cryo.rotation.copy(this.cryoBaseRot);
-
-    const armorMat = new THREE.MeshStandardMaterial({
-      color: 0x5c768e,
-      metalness: 0.72,
-      roughness: 0.32,
-      flatShading: true,
-    });
-    const darkSteelMat = new THREE.MeshStandardMaterial({
-      color: 0x263547,
-      metalness: 0.76,
-      roughness: 0.38,
-      flatShading: true,
-    });
-    const iceMat = new THREE.MeshStandardMaterial({
-      color: 0x7ae8ff,
-      emissive: 0x1690d8,
-      emissiveIntensity: 0.85,
-      metalness: 0.25,
-      roughness: 0.18,
-      transparent: true,
-      opacity: 0.88,
-      flatShading: true,
-    });
-    this.cryoCoreMat = new THREE.MeshStandardMaterial({
-      color: 0xb6f8ff,
-      emissive: 0x38dcff,
-      emissiveIntensity: 1.75,
-      roughness: 0.12,
-      metalness: 0.1,
-    });
-
-    const addBox = (w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      m.position.set(x, y, z);
-      m.rotation.set(rx, ry, rz);
-      cryo.add(m);
-    };
-
-    // Main faceted glacial dreadnought hull (-X front -> +X rear, ~10.8m long)
-    addBox(6.8, 1.35, 2.35, armorMat, 0.8, 0.0, 0.0);
-    addBox(4.4, 0.95, 1.65, darkSteelMat, 1.6, 0.65, 0.0);
-    addBox(2.0, 0.85, 1.15, armorMat, 2.6, 1.25, 0.0);
-    addBox(0.18, 0.24, 0.88, this.cryoCoreMat, 1.56, 1.32, 0.0); // Bridge visor
-
-    // Twin forked Cryo Pincer Prow Prongs reaching -X
-    for (const s of [-1, 1]) {
-      addBox(4.8, 0.52, 0.82, armorMat, -2.8, 0.02, s * 1.12, 0, s * 0.08, 0);
-      addBox(2.4, 0.34, 0.44, darkSteelMat, -4.6, 0.0, s * 1.02, 0, s * 0.12, 0);
-      addBox(3.4, 0.14, 0.18, this.cryoCoreMat, -2.8, 0.28, s * 0.86, 0, s * 0.08, 0);
-    }
-
-    // Exposed Glowing Icy Cyan Reactor Orb nestled between twin prongs
-    const coreOrb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.92, 1), this.cryoCoreMat);
-    coreOrb.position.set(-1.35, 0.15, 0.0);
-    cryo.add(coreOrb);
-
-    // Swept Crystalline Ice Wing Shards (left & right clusters) + Wing Turrets
-    const shardGeo = new THREE.ConeGeometry(0.42, 2.45, 5);
-    for (const s of [-1, 1]) {
-      addBox(2.8, 0.72, 1.75, darkSteelMat, 1.2, 0.15, s * 2.05);
-      addBox(1.9, 0.22, 0.22, armorMat, -0.4, 0.38, s * 2.25);
-      for (let k = 0; k < 4; k++) {
-        const shard = new THREE.Mesh(shardGeo, iceMat);
-        shard.position.set(1.4 + k * 0.58, 0.12 + (k % 2) * 0.22, s * (2.9 + k * 0.52));
-        shard.rotation.set(s * (1.05 + k * 0.14), 0, -0.48 - k * 0.08);
-        shard.scale.setScalar(0.82 + (3 - k) * 0.12);
-        cryo.add(shard);
-      }
-      // Dorsal rear ice crest fin
-      const fin = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.85, 4), iceMat);
-      fin.position.set(2.9, 1.55, s * 0.92);
-      fin.rotation.set(s * 0.36, 0, -0.35);
-      cryo.add(fin);
-    }
-
-    // Twin Rear Cryo Engines + Additive Cyan Exhaust Cones pointing +X
-    const jetGeo = new THREE.ConeGeometry(0.55, 2.8, 10, 1, true);
-    jetGeo.rotateZ(-Math.PI / 2);
-    jetGeo.translate(1.4, 0, 0);
-    const jetMat = new THREE.MeshBasicMaterial({
-      color: 0x38dcff,
-      transparent: true,
-      opacity: 0.65,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    this.cryoThrusters = [];
-    for (const s of [-1, 1]) {
-      const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.56, 1.4, 8), darkSteelMat);
-      noz.rotation.z = Math.PI / 2;
-      noz.position.set(4.3, 0.08, s * 0.95);
-      cryo.add(noz);
-
-      const jet = new THREE.Mesh(jetGeo, jetMat);
-      jet.position.set(4.95, 0.08, s * 0.95);
-      cryo.add(jet);
-      this.cryoThrusters.push(jet);
-    }
-
-    this.cryoGroup = cryo;
-    this.midLayer.add(cryo);
   }
 
   _buildAsteroids() {
@@ -726,7 +654,7 @@ export class TitleScene {
   }
 
   /**
-   * 4 dark sharp foreground rock silhouettes in bottom-right & corner edges for strong 3D parallax depth.
+   * 5 dark sharp foreground rock silhouettes in bottom-right & corner edges for strong 3D parallax depth.
    */
   _buildForegroundAsteroids() {
     const fgMat = new THREE.MeshStandardMaterial({
@@ -740,6 +668,7 @@ export class TitleScene {
       { pos: [2.2, -5.3, 5.6], r: 0.72 },
       { pos: [10.2, 4.1, 3.8], r: 0.84 },
       { pos: [-7.2, -5.1, 5.4], r: 0.64 },
+      { pos: [-1.1, 4.5, 4.2], r: 0.42 },
     ];
     this.fgAsteroids = [];
     specs.forEach((sp, i) => {

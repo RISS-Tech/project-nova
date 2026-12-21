@@ -96,8 +96,8 @@ class ProjectNovaApp {
     this.world.environmentIntensity = 0.52;
     pmremGenerator.dispose();
 
-    // Camera configured for crisp 16:9 framing (48° in deep space, widens smoothly to 58° in Hangar)
-    this.camera = new THREE.PerspectiveCamera(TITLE_FOV, window.innerWidth / window.innerHeight, 0.1, 450);
+    // Camera configured for crisp 16:9 framing (48° desktop / 51° mobile landscape in space)
+    this.camera = new THREE.PerspectiveCamera(this._getTitleFov(), window.innerWidth / window.innerHeight, 0.1, 450);
 
     // Build Scenes (HangarScene at World (0,0,0), TitleScene at Z = +56, GameplayScene for Stage 1)
     this.titleScene = new TitleScene(this.world, this.assetLoader);
@@ -210,6 +210,7 @@ class ProjectNovaApp {
     this._buildFlyThroughCurves();
 
     this.launchPulse = 0;
+    this._openUpgradesOnHangarEnter = false;
 
     // Brief Launch Surge Transition (Hangar CONFIRM & LAUNCH -> Stage 1 GameplayScene)
     this.launchTransition = {
@@ -223,7 +224,7 @@ class ProjectNovaApp {
     // UI Manager
     this.ui = new UIManager(this.uiContainer, this.gameState, {
       audio: this.audio,
-      onStart: () => this.startFlyThrough(),
+      onStart: (opts) => this.startFlyThrough(opts),
       onBack: () => this.returnToTitle(),
       onSelectShip: (shipId) => this.selectShipInHangar(shipId),
       onSelectStage: (stageNum) => this.selectStageInHangar(stageNum),
@@ -368,8 +369,9 @@ class ProjectNovaApp {
     return s === SCREENS.HANGAR || s === SCREENS.ASSEMBLING || s === SCREENS.READY;
   }
 
-  startFlyThrough() {
+  startFlyThrough(opts = {}) {
     if (this.gameState.screen !== SCREENS.TITLE) return;
+    this._openUpgradesOnHangarEnter = Boolean(opts && opts.openUpgrades);
 
     // On mobile/touch devices, non-blockingly request fullscreen when player taps START
     const isMobileViewport =
@@ -422,6 +424,10 @@ class ProjectNovaApp {
       this.audio.playLockedBeep();
       this.ui.showStageLockedHint(stageNum);
     }
+  }
+
+  _getTitleFov() {
+    return window.innerHeight <= 540 || window.innerWidth <= 960 ? 51 : TITLE_FOV;
   }
 
   _getHangarFov() {
@@ -512,6 +518,7 @@ class ProjectNovaApp {
   returnToTitle() {
     this.flyThrough.active = false;
     this.flyThrough.swappedToHangar = false;
+    this._openUpgradesOnHangarEnter = false;
     this.launchTransition.active = false;
     this.launchTransition.swapped = false;
     this.shipDrag.active = false;
@@ -529,7 +536,7 @@ class ProjectNovaApp {
 
     this.titleScene.group.visible = true;
     this.titleScene.resetHeroToTitle();
-    this.camera.fov = TITLE_FOV;
+    this.camera.fov = this._getTitleFov();
     this.camera.updateProjectionMatrix();
     this.camera.position.copy(this.titleCamPos);
     this.camera.lookAt(this.titleCamLook);
@@ -792,6 +799,10 @@ class ProjectNovaApp {
         this.ui.setActiveCameraPreset('HERO');
 
         this.gameState.setScreen(SCREENS.HANGAR);
+        if (this._openUpgradesOnHangarEnter) {
+          this._openUpgradesOnHangarEnter = false;
+          this.ui.setUpgradesPanelOpen(true);
+        }
         this._syncHangarFog();
       }
     }
@@ -1053,6 +1064,8 @@ class ProjectNovaApp {
       this.camera.aspect = w / h;
       if (this._isInHangar()) {
         this.camera.fov = this._getHangarFov();
+      } else if (this.gameState.screen === SCREENS.TITLE) {
+        this.camera.fov = this._getTitleFov();
       }
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);

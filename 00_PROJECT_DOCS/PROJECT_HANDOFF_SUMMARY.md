@@ -2,7 +2,7 @@
 
 **Milestone Checkpoint:** Full 3-Ship Roster (`VELOCITY` + `TITAN` + `PHANTOM`), **Complete 5-Stage Campaign (`Stage 1: Orbit` + `Stage 2: Asteroid Belt` + `Stage 3: Nova Core` + `Stage 4: Cryo Orbit` + `Stage 5: Dyson Reactor`)**, **All 5 Bosses (`Boss_VoidHarbinger` + `Boss_AsteroidCore` + `Boss_NovaSovereign` + `Boss_CryoLeviathan` + `Boss_DysonCore`)**, Hangar `STG 1–5` Selector & Tier 5 Trophy Monument, Grand Finale Victory Screen, Smart Turntable Camera & Living Hangar, Mobile Landscape Responsive PWA (`844×390` / `740×320`)  
 **Build Verification:** `npm run build` PASS (Vite 6, 29 modules, 0 errors; + Node ESM `GameState` Stage 1–5 progression, persistence & balance tests PASS)  
-**Deployment Status:** Live Online on **Cloudflare Pages** (local commits `eeedbfa` + `5B-2` ready to push after live `npm run dev` playtest)  
+**Deployment Status:** Campaign Stage 1–5 live on **Cloudflare Pages** (`d976d30`); **Title Screen 4-Layer Parallax Diorama upgrade** ready locally for `npm run dev` playtest prior to push  
 **Workspace Root:** `D:\workflow\PROJECT_NOVA`
 
 ---
@@ -12,11 +12,12 @@
 **End-to-End Playable Loop:**  
 `TITLE (Parallax Diorama + Hexagonal Energy Portal)` → `3D Interactive Hangar Bay 01 (VELOCITY / TITAN / PHANTOM + Upgrades + STG 1–5 Selector + Camera Presets)` → `CONFIRM & LAUNCH` → `STAGE 1: ORBIT` → `STAGE 2: ASTEROID BELT` → `STAGE 3: NOVA CORE` → `STAGE 4: CRYO ORBIT` → **`STAGE 5: DYSON REACTOR (Bronze Megastructure Rings + Dyson-Elite Waves 1–3 → 3-Phase Boss_DysonCore)`** → `GRAND FINALE VICTORY (+Credits + Tier 5 3D Dyson Star Trophy Unlock)` / `GAME OVER` → `NEXT STAGE / PLAY AGAIN / RETRY` or `RETURN TO HANGAR`
 
-### A. Title Screen Parallax Diorama & 3D Interactive Hangar (`TitleScene.js`, `HangarScene.js`, `main.js`)
-- **Title Screen Parallax Diorama:** Lightweight 3-layer 3D space diorama + left-aligned dark-vignette HUD (`PROJECT NOVA // V1.5`, glowing `PLAY ❯` primary CTA + `HANGAR` / `AUDIO` / `OPTIONS` / `CREDITS`), interactive pointer parallax (`prefers-reduced-motion: reduce` disables parallax/animation), and seamless Hexagonal Energy Portal fly-through (`Ship_Velocity` hologram revealed on Play/Hangar):
-  - **Far Background (`0.18x`):** 2,400-star cosmic sphere, blue/gold/crimson nebula sprites, distant asteroids, and upper-right counter-rotating **Dyson Core** 3-ring mega-structure around a glowing solar star.
-  - **Midground (`0.50x`):** Procedural **Cryo Leviathan** dreadnought in icy cyan-steel floating & banking left-center.
-  - **Foreground (`1.00x`):** Real 3D **`Boss_NovaSovereign.glb`** bottom-right in crimson-gold with pulsing Singularity core + thruster exhaust & foreground rock silhouettes.
+### A. Title Screen Parallax Diorama & 3D Interactive Hangar (`TitleScene.js`, `HangarScene.js`, `main.js`, `UIManager.js`)
+- **Title Screen 4-Layer 3D Parallax Diorama (`TitleScene.js`):** Lightweight 4-depth 3D diorama + left-aligned dark-vignette HUD (`PROJECT NOVA // SPACE SHOOTER`, glowing `PLAY ❯` CTA + `STG 1-5` campaign modal / `HANGAR` / `UPGRADE` / `OPTIONS`, plus top-right `AUDIO` / `CREDITS` / `v1.5.0` / `Fullscreen`), interactive pointer parallax (with `prefers-reduced-motion: reduce` support, responsive Title FOV `48°` desktop / `51°` mobile landscape), and seamless Hexagonal Energy Portal fly-through (`Ship_Velocity` hologram revealed on Play/Hangar/Upgrade):
+  - **Deep Background (`0.10x`):** 2,400-star cosmic sphere + 4 radial space nebula sprites (cyan, sea-teal, molten solar-gold, crimson).
+  - **Far Background (`0.26x`):** Real **`Boss_DysonCore.glb`** mounted inside 2 faint counter-rotating gunmetal/solar-gold Dyson outer mega-rings + soft radial solar corona + 18 distant drifting asteroids.
+  - **Midground (`0.56x`):** Real **`Boss_CryoLeviathan.glb`** (icy cyan-steel) floating & banking smoothly on the left-center with frost ring pulse + cyan thrusters.
+  - **Foreground (`1.00x`):** Real **`Boss_NovaSovereign.glb`** bottom-right in crimson-gold with pulsing Singularity core + thruster exhaust & 5 dark foreground rock silhouettes.
 - **3D Hangar Bay Hub `(0, 0, 0)`:** `Hangar_Bay.glb` with **all 3 ships (`Ship_Velocity.glb` v2, `Ship_Titan.glb`, and `Ship_Phantom.glb`)** parked flush on `LANDING_PAD` (`Y = 0.000m`) at a **Hangar-only display scale of `0.74x`** (`HANGAR_SHIP_SCALE = 0.74`; `GameplayScene` scale and `.glb`/`.blend` files untouched; callout anchors, Nano-Assembly scan bounds, pad rings, `MAINT_DRONE` aim and `WELDING_ARM_RIG` weld target all rescaled to match), rigged `WELDING_ARM_RIG` on floor (`Y = -0.200m`) with `Torch_Tip` sparks, and patrolling rigged `MAINT_DRONE` (`Bone_Drone_Root → Claw_Arm_L / Claw_Arm_R`).
 - **Tri-Ship Nano-Assembly & Theme Switching:** All 3 ship cards (**`[ VELOCITY ]`**, **`[ TITAN ]`**, **`[ PHANTOM ]`**) are **unlocked** by default. Selecting a card swaps the active 3D ship & real hologram wireframe on `LANDING_PAD`, runs the animated Nano-Assembly scan (`#00E5FF` Cyan for `VELOCITY` / `#FF6B10` Crimson-Orange for `TITAN` / `#C84BFF` Neon Violet-Magenta for `PHANTOM`), ignites ship-specific thruster plumes, and dynamically updates HUD callouts, 28-LED segmented bar, and Upgrades panel.
 - **Smart Turntable + Clamped Interior Camera:** Horizontal drag anywhere on the canvas rotates the docked ship/turntable **360° with smooth inertia** so the camera never collides with or clips through the back wall. Vertical drag pitches safely, mouse wheel / 2-finger pinch zooms (`minDistance: 6.0`, `maxDistance: 14.0`), and right-pan is strictly clamped inside a **Safe Interior Box** derived dynamically from `Hangar_Bay.glb`'s `Box3` (`X: [-10.45, +10.45]`, `Y: [1.05, 6.35]`, `Z: [-7.40, +7.45]`, ~0.95–1.0m wall clearance).
@@ -136,9 +137,9 @@ npm run build
 ---
 
 ## 4. Next Phase Roadmap
-**Current Status:** Complete 3 playable ships (`VELOCITY` / `TITAN` / `PHANTOM`) + **Full 5-Stage Campaign (`Stage 1: Orbit` through `Stage 5: Dyson Reactor`)** + **All 5 Bosses (`Boss_VoidHarbinger`, `Boss_AsteroidCore`, `Boss_NovaSovereign`, `Boss_CryoLeviathan`, `Boss_DysonCore`)** + **5-Tier `TROPHY_STAND`** + **Grand Finale Victory Screen** + PWA icons + `844×390` / `740×320` responsive layout complete. Verified via `npm run build` (0 errors) and Node ESM `GameState` verification. Local commits `eeedbfa` (5B-1) + `5B-2` awaiting live `npm run dev` playtest prior to `git push`.
+**Current Status:** Complete 3 playable ships (`VELOCITY` / `TITAN` / `PHANTOM`) + **Full 5-Stage Campaign (`Stage 1: Orbit` through `Stage 5: Dyson Reactor`)** deployed (`d976d30`), plus **4-Layer 3D Parallax Diorama Title Screen** (real `Boss_DysonCore.glb`, `Boss_CryoLeviathan.glb`, `Boss_NovaSovereign.glb`, mockup-aligned left menu `PLAY / STG 1-5 / HANGAR / UPGRADE / OPTIONS`, responsive `844×390` & `740×320`) verified via `npm run build` (0 errors) locally prior to `git push`.
 
 1. **Live Local Playtest (`npm run dev`) & Push:**
-   - Playtest Stage 5 (`STG 5 | DYSON` selector, `BAY_WINDOW` Dyson Reactor vista, Dyson-Elite Waves 1–3, `Boss_DysonCore` 3-phase fight across all 9 Empties, Tier 5 Dyson Star Trophy on `TROPHY_STAND`, Stage 4 → Stage 5 flow, Grand Finale Victory screen, and `844×390` / `740×320` mobile landscape 5-pill selector layout) before `git push` to deploy Cloudflare Pages.
+   - Playtest the upgraded Title Screen on desktop and mobile landscape (`844×390` / `740×320`: 4-layer diorama depth, `STG 1-5` modal, `UPGRADE` shortcut into Hangar drawer, pointer parallax, and `prefers-reduced-motion`) before `git push` to deploy Cloudflare Pages.
 2. **Post-Campaign Expansion (Optional Future Milestones):**
    - Endless Survival / Boss Rush mode, stage-specific synthwave BGM variations, and online leaderboards.
