@@ -1,0 +1,33 @@
+MESH | Core_Glow | tris=1020 | verts=1692 | mats=5
+MESH | Engine_Main | tris=408 | verts=738 | mats=5
+MESH | Hull_Main | tris=1448 | verts=2924 | mats=8
+MESH | Turret_Pod_L | tris=368 | verts=672 | mats=6
+MESH | Turret_Pod_R | tris=368 | verts=672 | mats=6
+MESH | Wing_L | tris=440 | verts=952 | mats=8
+MESH | Wing_R | tris=440 | verts=952 | mats=8
+EMPTY | FX_Core | loc=(-5.200, 0.350, 0.000)
+EMPTY | FX_Thruster_L | loc=(13.750, 0.100, -4.650)
+EMPTY | FX_Thruster_Main | loc=(13.900, 0.250, 0.000)
+EMPTY | FX_Thruster_R | loc=(13.750, 0.100, 4.650)
+EMPTY | Muzzle_Main | loc=(-8.400, 0.350, 0.000)
+EMPTY | Muzzle_Railgun_L | loc=(-18.250, 0.050, -3.650)
+EMPTY | Muzzle_Railgun_R | loc=(-18.250, 0.050, 3.650)
+EMPTY | Muzzle_Side_L | loc=(-3.400, 1.550, -7.400)
+EMPTY | Muzzle_Side_R | loc=(-3.400, 1.550, 7.400)
+TOTAL_TRIS: 4492
+TOTAL_VERTS: 8602
+TOTAL_MATERIALS: 10
+DIMS_X_Y_Z: 32.220m x 10.868m x 30.213m
+BOUNDS_X: [-18.310, 13.910]
+BOUNDS_Y: [-3.400, 7.468]
+BOUNDS_Z: [-15.107, 15.107]
+GLB_SIZE_KB: 254.47 KB
+GLB_SIZE_BYTES: 260580
+BLEND_SIZE_KB: 140.29 KB
+BLEND_SIZE_BYTES: 143658
+BUDGET_CHECK (BOSS): PASS (4492 / 5000 tris)
+AUDIT_STATUS: OK
+FACING_AXIS_BLENDER: -X (Left in 2.5D view), +Z Up
+FACING_AXIS_GLTF: -X (Left in 2.5D view), +Y Up
+SCALE_VS_NOVA_SOVEREIGN: Length X 1.127x (32.220/28.583), Height Y 1.089x (10.868/9.980), Wingspan Z 0.905x (30.213/33.400)
+SCALE_VS_VOID_HARBINGER: Length X 1.444x (32.220/22.310), Height Y 1.536x (10.868/7.074), Wingspan Z 1.151x (30.213/26.250)
