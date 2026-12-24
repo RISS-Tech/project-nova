@@ -11,6 +11,7 @@
 import { SCREENS, SHIP_CLASSES, STAGES, UPGRADE_CONFIG } from '../core/GameState.js';
 
 const SEGMENT_COUNT = 28;
+const PORTFOLIO_URL = 'https://rissabside.pages.dev/';
 
 const SHIP_SVGS = {
   VELOCITY: `
@@ -41,15 +42,18 @@ export class UIManager {
     this.gameState = gameState;
     this.callbacks = callbacks;
     this.audio = callbacks.audio || null;
+    this.pwaInstall = callbacks.pwaInstall || null;
 
     this.els = {};
     this._toastTimer = null;
+    this._globalToastTimer = null;
     this._wasInHangar = false;
     this.upgradesPanelOpen = !this._isCompactViewport();
 
     this._renderDOM();
     this._bindEvents();
     this._subscribeState();
+    this._subscribePWA();
     this._syncAudioUI();
     this._syncProgressionUI();
     this._syncStageSelectorUI();
@@ -215,6 +219,9 @@ export class UIManager {
 
           <div class="title-top-right">
             <div class="title-top-actions">
+              <button class="title-util-btn btn-pwa-install" id="btn-title-install" type="button" title="Install PROJECT NOVA App">
+                <span>&#8681; INSTALL APP</span>
+              </button>
               <button class="title-util-btn" id="btn-audio" type="button" title="Toggle Audio">
                 <span id="audio-btn-text">&#128266; AUDIO: ON</span>
               </button>
@@ -263,7 +270,16 @@ export class UIManager {
         </div>
 
         <footer class="title-bottom-bar">
-          <div class="title-bottom-left-tag">v1.5.0</div>
+          <div class="title-bottom-left-tag">
+            <a
+              class="title-portfolio-link"
+              id="link-title-portfolio"
+              href="${PORTFOLIO_URL}"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="More Projects by RissABside"
+            >MORE BY RISSABSIDE &#x2197;</a>
+          </div>
           <div class="title-bottom-center-hint">TAP TO START / ENTER HANGAR</div>
           <div class="title-bottom-right">PILOT ID: NOVA-01 &bull; &copy; 2026 PROJECT NOVA</div>
         </footer>
@@ -345,6 +361,10 @@ export class UIManager {
 
             <button class="corner-action-btn btn-mobile-upgrades" id="btn-toggle-upgrades" type="button" title="Ship Upgrades">
               <span>&#9889; UPGRADES</span>
+            </button>
+
+            <button class="corner-action-btn btn-pwa-install" id="btn-hangar-install" type="button" title="Install PROJECT NOVA App">
+              <span>&#8681; INSTALL APP</span>
             </button>
 
             <button class="icon-square-btn" id="btn-hangar-settings" type="button" title="Settings">
@@ -681,9 +701,17 @@ export class UIManager {
             <button class="go-btn go-btn-hangar" id="btn-clear-hangar" type="button">
               RETURN TO HANGAR
             </button>
+            <button class="go-btn go-btn-share" id="btn-share-result" type="button">
+              &#x2197; SHARE RESULT
+            </button>
           </div>
         </div>
       </section>
+
+      <!-- Global HUD Toast (Clipboard Copy / PWA Installed Feedback) -->
+      <div class="nova-global-toast" id="nova-global-toast" role="status" aria-live="polite">
+        COPIED TO CLIPBOARD!
+      </div>
 
       <!-- Energy Portal Warp Flash Veil (Hex Portal -> Hangar transition) -->
       <div class="portal-flash-veil" id="portal-flash-veil"></div>
@@ -754,6 +782,9 @@ export class UIManager {
       btnNextStage: this.container.querySelector('#btn-next-stage'),
       btnPlayAgain: this.container.querySelector('#btn-play-again'),
       btnClearHangar: this.container.querySelector('#btn-clear-hangar'),
+      btnShareResult: this.container.querySelector('#btn-share-result'),
+      pwaInstallBtns: Array.from(this.container.querySelectorAll('.btn-pwa-install')),
+      globalToast: this.container.querySelector('#nova-global-toast'),
       gpStagePill: this.container.querySelector('.gp-stage-pill'),
       gpStageText: this.container.querySelector('#gp-stage-text'),
       gpHpFill: this.container.querySelector('#gp-hp-fill'),
@@ -1013,6 +1044,20 @@ export class UIManager {
       if (this.callbacks.onReturnToHangar) this.callbacks.onReturnToHangar();
     });
 
+    if (this.els.btnShareResult) {
+      this.els.btnShareResult.addEventListener('click', () => {
+        if (this.audio) this.audio.playClick();
+        this._shareVictoryResult();
+      });
+    }
+
+    for (const installBtn of this.els.pwaInstallBtns || []) {
+      installBtn.addEventListener('click', () => {
+        if (this.audio) this.audio.playClick();
+        this._handleInstallClick();
+      });
+    }
+
     for (const btn of this.els.upgradeBtns) {
       btn.addEventListener('click', () => {
         if (btn.disabled) return;
@@ -1097,6 +1142,31 @@ export class UIManager {
       const musicPct = Math.round(this.gameState.musicVolume * 100);
       const fxPct = Math.round(this.gameState.fxVolume * 100);
 
+      const pwaState = this.pwaInstall
+        ? this.pwaInstall.getState()
+        : { isStandalone: false, canPromptInstall: false, isIosSafari: false };
+      let pwaRowHTML = '';
+      if (pwaState.isStandalone) {
+        pwaRowHTML =
+          '<div class="modal-row"><span>APP MODE</span><strong style="color:#42ecff;">INSTALLED (FULLSCREEN PWA)</strong></div>';
+      } else if (pwaState.canPromptInstall) {
+        pwaRowHTML = `
+          <div class="modal-row">
+            <span>INSTALL WEB APP</span>
+            <button id="btn-modal-pwa-install" class="corner-action-btn btn-modal-install" type="button">
+              [ &#8681; INSTALL APP ]
+            </button>
+          </div>
+        `;
+      } else if (pwaState.isIosSafari) {
+        pwaRowHTML = `
+          <div class="modal-row modal-row-stack">
+            <span>INSTALL ON iOS SAFARI</span>
+            <span class="ios-install-tip">Tap <strong>Share (&#x2399;)</strong> &rarr; <strong>Add to Home Screen</strong> for Fullscreen Landscape</span>
+          </div>
+        `;
+      }
+
       this._openModal(
         'SYSTEM SETTINGS // AUDIO MIXER',
         `
@@ -1146,10 +1216,19 @@ export class UIManager {
             </button>
           </div>
 
+          ${pwaRowHTML}
           <div class="modal-row"><span>GRAPHICS QUALITY</span><strong style="color:#42ecff;">HIGH (3D WEBGL + BLOOM)</strong></div>
           <div class="modal-row"><span>BUILD MILESTONE</span><span>CAMPAIGN STG 1–5 // V1.5.0</span></div>
         `
       );
+
+      const modalInstallBtn = this.container.querySelector('#btn-modal-pwa-install');
+      if (modalInstallBtn) {
+        modalInstallBtn.addEventListener('click', () => {
+          if (this.audio) this.audio.playClick();
+          this._handleInstallClick();
+        });
+      }
 
       const toggleBtn = this.container.querySelector('#btn-modal-audio-toggle');
       if (toggleBtn) {
@@ -1254,6 +1333,15 @@ export class UIManager {
           <div class="modal-row"><span>UNIVERSE &amp; DESIGN</span><strong>PROJECT NOVA TEAM</strong></div>
           <div class="modal-row"><span>3D ENGINE</span><strong style="color:#42ecff;">THREE.JS + VITE + BLENDER 5.3</strong></div>
           <div class="modal-row"><span>3D ASSETS</span><span>HANGAR BAY + VELOCITY V2 + TITAN + PHANTOM + 5 BOSSES</span></div>
+          <div class="modal-row">
+            <span>PORTFOLIO</span>
+            <a
+              class="credits-portfolio-link"
+              href="${PORTFOLIO_URL}"
+              target="_blank"
+              rel="noopener noreferrer"
+            >MORE BY RISSABSIDE &#x2197;</a>
+          </div>
           <div class="modal-row"><span>VERSION</span><strong style="color:#ffe28a;">V1.5.0 &bull; &copy; 2026</strong></div>
         `
       );
@@ -2035,5 +2123,133 @@ export class UIManager {
 
   _hideLaunchToast() {
     this.els.launchToast.classList.remove('visible');
+  }
+
+  // ===========================================================================
+  // PWA Install (Web-First + Optional Install) & Victory Share Result
+  // ===========================================================================
+
+  _subscribePWA() {
+    if (!this.pwaInstall) return;
+    this.pwaInstall.subscribe((state) => this._syncPWAInstallUI(state));
+  }
+
+  _syncPWAInstallUI(state) {
+    const show = Boolean(state && state.showInstallButton && !state.isStandalone);
+    for (const btn of this.els.pwaInstallBtns || []) {
+      btn.classList.toggle('visible', show);
+      btn.setAttribute('aria-hidden', String(!show));
+      btn.title = state?.isIosSafari
+        ? 'Install PROJECT NOVA on iOS Safari'
+        : 'Install PROJECT NOVA App (Fullscreen Landscape)';
+    }
+    const modalBtn = this.container.querySelector('#btn-modal-pwa-install');
+    if (modalBtn && (!show || state?.isStandalone)) {
+      const row = modalBtn.closest('.modal-row');
+      if (row) {
+        row.innerHTML =
+          '<span>APP MODE</span><strong style="color:#42ecff;">INSTALLED (FULLSCREEN PWA)</strong>';
+      }
+    }
+  }
+
+  async _handleInstallClick() {
+    if (!this.pwaInstall) return;
+    const res = await this.pwaInstall.triggerInstall();
+    if (res.outcome === 'accepted') {
+      this.showGlobalToast('PROJECT NOVA INSTALLED!');
+    } else if (res.outcome === 'ios-guide') {
+      if (this.audio) this.audio.playHologramOpen('cyan');
+      this._openModal(
+        'INSTALL PROJECT NOVA // iOS SAFARI',
+        `
+          <div class="modal-row modal-row-stack">
+            <span>STEP 1 // OPEN SHARE MENU</span>
+            <span class="ios-install-tip">Tap the <strong>Share (&#x2399;)</strong> button in Safari&apos;s toolbar.</span>
+          </div>
+          <div class="modal-row modal-row-stack">
+            <span>STEP 2 // ADD TO HOME SCREEN</span>
+            <span class="ios-install-tip">Select <strong>&ldquo;Add to Home Screen&rdquo;</strong> to launch in Fullscreen Landscape mode &amp; play offline.</span>
+          </div>
+        `
+      );
+    }
+  }
+
+  _buildShareResultText() {
+    const stageNum = Math.max(1, Math.min(5, this.gameState.currentStage || 1));
+    const stageMeta = STAGES[stageNum] || STAGES[1];
+    const rawShip = this.gameState.selectedShip;
+    const shipId = rawShip && SHIP_CLASSES[rawShip] ? rawShip : 'VELOCITY';
+    const scoreStr = Math.floor(this.gameState.score || 0).toLocaleString();
+
+    return [
+      'PROJECT NOVA // MISSION CLEARED!',
+      `STAGE: ${stageMeta.hudLabel}`,
+      `SHIP: ${shipId}`,
+      `SCORE: ${scoreStr}`,
+      `PLAY MORE: ${PORTFOLIO_URL}`,
+    ].join('\n');
+  }
+
+  async _copyTextToClipboard(text) {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fallback to execCommand below
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async _shareVictoryResult() {
+    const shareText = this._buildShareResultText();
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'PROJECT NOVA // Mission Result',
+          text: shareText,
+        });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          return;
+        }
+        // Fall through to Clipboard fallback if native share fails
+      }
+    }
+
+    const copied = await this._copyTextToClipboard(shareText);
+    this.showGlobalToast(copied ? 'COPIED TO CLIPBOARD!' : 'RESULT READY TO SHARE');
+  }
+
+  showGlobalToast(message) {
+    const el = this.els.globalToast;
+    if (!el) return;
+    el.textContent = message;
+    el.classList.remove('visible');
+    void el.offsetWidth;
+    el.classList.add('visible');
+    if (this._globalToastTimer) clearTimeout(this._globalToastTimer);
+    this._globalToastTimer = setTimeout(() => {
+      el.classList.remove('visible');
+    }, 2400);
   }
 }

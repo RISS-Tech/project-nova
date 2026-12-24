@@ -235,6 +235,135 @@ body {
   box-shadow: 0 0 12px rgba(42, 226, 255, 0.32);
 }
 
+/* Non-intrusive PWA Install Button (hidden by default; shown on beforeinstallprompt / iOS Safari) */
+.title-util-btn.btn-pwa-install,
+.corner-action-btn.btn-pwa-install,
+.btn-pwa-install {
+  display: none;
+  border-color: rgba(42, 226, 255, 0.62);
+  color: #8df8ff;
+  background: rgba(8, 34, 54, 0.84);
+}
+
+.title-util-btn.btn-pwa-install.visible,
+.corner-action-btn.btn-pwa-install.visible,
+.btn-pwa-install.visible {
+  display: inline-flex;
+}
+
+.btn-pwa-install:hover {
+  border-color: #ffe28a;
+  color: #fff6dc;
+  background: rgba(18, 52, 78, 0.94);
+  box-shadow: 0 0 14px rgba(42, 226, 255, 0.42);
+}
+
+.btn-modal-install {
+  border-color: rgba(42, 226, 255, 0.65);
+  color: #8df8ff;
+  font-family: var(--font-display);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.modal-row-stack {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+
+.ios-install-tip {
+  font-size: 0.82rem;
+  color: #9ee8ff;
+  line-height: 1.4;
+}
+
+.ios-install-tip strong {
+  color: #ffe28a;
+}
+
+/* RissABside Portfolio Links (subtle utility styling, never competes with PLAY CTA) */
+.title-portfolio-link {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  color: rgba(168, 224, 248, 0.88);
+  text-decoration: none;
+  border: 1px solid rgba(94, 210, 255, 0.28);
+  background: rgba(6, 16, 32, 0.56);
+  border-radius: 3px;
+  font-family: var(--font-display);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  transition: color 0.18s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.title-portfolio-link:hover {
+  color: #ffe28a;
+  border-color: rgba(240, 184, 64, 0.65);
+  background: rgba(14, 30, 52, 0.86);
+  box-shadow: 0 0 12px rgba(240, 184, 64, 0.24);
+}
+
+.credits-portfolio-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  color: #ffe28a;
+  text-decoration: none;
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  background: rgba(14, 36, 62, 0.82);
+  border: 1px solid rgba(240, 184, 64, 0.58);
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  transition: color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.credits-portfolio-link:hover {
+  color: #ffffff;
+  border-color: #42ecff;
+  background: rgba(18, 52, 84, 0.94);
+  box-shadow: 0 0 14px rgba(42, 226, 255, 0.36);
+}
+
+/* Global HUD Toast (Clipboard Copy / App Installed — renders above Victory modal) */
+.nova-global-toast {
+  position: fixed;
+  top: max(18px, calc(env(safe-area-inset-top) + 12px));
+  left: 50%;
+  transform: translateX(-50%) translateY(-14px);
+  padding: 9px 22px;
+  pointer-events: none;
+  z-index: 70;
+  background: rgba(5, 16, 32, 0.95);
+  border: 1.5px solid #42ecff;
+  border-bottom: 2.5px solid #ffd875;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.72), 0 0 22px rgba(42, 226, 255, 0.45);
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 10px 100%, 0 50%);
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #e8fcff;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.22s ease, transform 0.24s ease, visibility 0.22s ease;
+}
+
+.nova-global-toast.visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
 .btn-fullscreen-toggle {
   pointer-events: auto;
 }
@@ -2050,8 +2179,25 @@ body {
   box-shadow: 0 0 28px rgba(255, 179, 0, 0.56);
 }
 
+.stageclear-actions {
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .stageclear-actions.has-next .go-btn-next {
   grid-column: 1 / -1;
+}
+
+.go-btn-share {
+  color: #d8fbff;
+  background: linear-gradient(180deg, rgba(12, 48, 74, 0.92) 0%, rgba(7, 26, 46, 0.96) 100%);
+  border: 1.5px solid rgba(94, 228, 255, 0.78);
+  box-shadow: 0 0 16px rgba(42, 226, 255, 0.28);
+}
+
+.go-btn-share:hover {
+  color: #ffffff;
+  border-color: #ffe28a;
+  box-shadow: 0 0 26px rgba(42, 226, 255, 0.56), 0 0 14px rgba(240, 184, 64, 0.32);
 }
 
 .go-btn-next {
@@ -2677,7 +2823,7 @@ body {
 
 .stageclear-card {
   pointer-events: auto;
-  width: min(520px, 92vw);
+  width: min(560px, 92vw);
   max-height: calc(100dvh - 24px);
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -3078,6 +3224,10 @@ body {
     gap: 6px;
   }
 
+  .title-top-actions {
+    gap: 5px;
+  }
+
   .corner-action-btn {
     padding: 4px 8px;
     font-size: 0.68rem;
@@ -3173,6 +3323,12 @@ body {
     gap: 8px;
     padding-top: 2px;
     font-size: 0.56rem;
+  }
+
+  .title-portfolio-link {
+    padding: 2px 6px;
+    font-size: 0.54rem;
+    letter-spacing: 0.08em;
   }
 
   .title-bottom-right {
@@ -3590,7 +3746,7 @@ body {
   }
 
   .stageclear-actions {
-    gap: 7px;
+    gap: 6px;
   }
 
   .gameover-title,
@@ -3608,8 +3764,16 @@ body {
   }
 
   .go-btn {
-    padding: 7px 10px;
-    font-size: 0.64rem;
+    padding: 7px 8px;
+    font-size: 0.62rem;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
+
+  .nova-global-toast {
+    padding: 7px 16px;
+    font-size: 0.66rem;
+    letter-spacing: 0.12em;
   }
 }
 
@@ -3618,6 +3782,12 @@ body {
   .title-util-btn {
     padding: 2px 5px;
     font-size: 0.5rem;
+  }
+  .title-top-actions {
+    gap: 4px;
+  }
+  .hangar-top-right {
+    gap: 4px;
   }
   .title-left-column {
     width: 190px;
@@ -3655,7 +3825,23 @@ body {
     display: none;
   }
   .title-bottom-bar {
+    grid-template-columns: auto 1fr;
     font-size: 0.52rem;
+  }
+  .title-portfolio-link {
+    padding: 1px 5px;
+    font-size: 0.5rem;
+    letter-spacing: 0.06em;
+  }
+  .corner-bevel-box {
+    padding: 3px 7px;
+    font-size: 0.56rem;
+    letter-spacing: 0.06em;
+  }
+  .hangar-top-right .corner-action-btn {
+    padding: 3px 6px;
+    font-size: 0.58rem;
+    letter-spacing: 0.05em;
   }
   .currency-pill {
     padding: 3px 6px;
@@ -3726,8 +3912,9 @@ body {
     padding: 4px 5px;
   }
   .go-btn {
-    padding: 6px 8px;
-    font-size: 0.58rem;
+    padding: 5px 6px;
+    font-size: 0.54rem;
+    letter-spacing: 0.05em;
   }
 
   .gp-phase-btn {

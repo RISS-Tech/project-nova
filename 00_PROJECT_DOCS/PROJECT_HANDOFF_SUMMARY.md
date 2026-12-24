@@ -1,8 +1,8 @@
 # PROJECT NOVA — Project Handoff & Milestone Summary
 
-**Milestone Checkpoint:** Full 3-Ship Roster (`VELOCITY` + `TITAN` + `PHANTOM`), **Complete 5-Stage Campaign (`Stage 1: Orbit` + `Stage 2: Asteroid Belt` + `Stage 3: Nova Core` + `Stage 4: Cryo Orbit` + `Stage 5: Dyson Reactor`)**, **All 5 Bosses (`Boss_VoidHarbinger` + `Boss_AsteroidCore` + `Boss_NovaSovereign` + `Boss_CryoLeviathan` + `Boss_DysonCore`)**, Hangar `STG 1–5` Selector & Tier 5 Trophy Monument, Grand Finale Victory Screen, Smart Turntable Camera & Living Hangar, Mobile Landscape Responsive PWA (`844×390` / `740×320`)  
-**Build Verification:** `npm run build` PASS (Vite 6, 29 modules, 0 errors; + Node ESM `GameState` Stage 1–5 progression, persistence & balance tests PASS)  
-**Deployment Status:** Campaign Stage 1–5 live on **Cloudflare Pages** (`d976d30`); **Title Screen 4-Layer Parallax Diorama upgrade** ready locally for `npm run dev` playtest prior to push  
+**Milestone Checkpoint:** Full 3-Ship Roster (`VELOCITY` + `TITAN` + `PHANTOM`), **Complete 5-Stage Campaign (`Stage 1: Orbit` + `Stage 2: Asteroid Belt` + `Stage 3: Nova Core` + `Stage 4: Cryo Orbit` + `Stage 5: Dyson Reactor`)**, **All 5 Bosses (`Boss_VoidHarbinger` + `Boss_AsteroidCore` + `Boss_NovaSovereign` + `Boss_CryoLeviathan` + `Boss_DysonCore`)**, Hangar `STG 1–5` Selector & Tier 5 Trophy Monument, Grand Finale Victory Screen + **`[ SHARE RESULT ]`**, Smart Turntable Camera & Living Hangar, **Phase 1A Fullscreen Landscape PWA (`vite-plugin-pwa` + Workbox `.glb` CacheFirst + `[ INSTALL APP ]`) & RissABside Portfolio Loop (`https://rissabside.pages.dev/`)** (`844×390` / `740×320`)  
+**Build Verification:** `npm run build` PASS (Vite 6, 30 modules, 0 errors; `PWA v2.0.0` `dist/manifest.webmanifest` + `dist/sw.js` + `11` precache entries + automated PWA/Share/Manifest checks PASS)  
+**Deployment Status:** Campaign Stage 1–5 live on **Cloudflare Pages** (`d976d30`); **Title Screen 4-Layer Parallax Diorama + Phase 1A Fullscreen Landscape PWA, Share Result & RissABside Links** committed locally for `npm run preview` playtest prior to `git push`  
 **Workspace Root:** `D:\workflow\PROJECT_NOVA`
 
 ---
@@ -54,11 +54,17 @@
   - **Tier 4 (Stage 4):** **Glacial Diamond Prism + Counter-Rotating Frost Ring + 4 Arctic Ice Spires** (`+8,000` Score + `+800 CR` Bonus).
   - **Tier 5 (Stage 5 — `Stage5_DysonCore_Trophy_Star`):** Clearing Stage 5 (`Boss_DysonCore` annihilated) awards **`DYSON FINALE BONUS +12,000`** + **`+1,200 CR`** Clear Bonus and unlocks the crowning **Miniature Molten Solar Star Core + Dual Counter-Rotating Bronze-Gold Gyro Rings** (`trophyLightConeMat` shifts to Imperial Solar Gold `#FFE066`/`#FFA818`) with the **Grand Finale Victory Screen** (`GRAND FINALE COMPLETE // ALL 5 SECTORS LIBERATED`).
 
-### D. Mobile Landscape Responsive UI & PWA (`main.css`, `UIManager.js`, `index.html`, `manifest.webmanifest`)
-- **Full Mobile Landscape Support (`<= 960px` / `<= 540px` H, tested for `844×390` & `740×320`):**
+### D. Mobile Landscape Responsive UI, Phase 1A Fullscreen PWA & Share Loop (`vite.config.js`, `PWAInstall.js`, `main.css`, `UIManager.js`, `index.html`)
+- **Full Mobile Landscape Support (`<= 960px` / `<= 540px` H, tuned for `844×390` & `740×320`):**
   - Uses **`100dvh`** dynamic viewport height and **`env(safe-area-inset-*)`** Safe Area padding for notched phones.
   - Compact single-row Hangar bottom dock (3 ship cards + segmented bar + launch button with zero overlap), collapsible mobile **Upgrades Drawer** toggle, and slim edge-anchored Gameplay HUD.
-- **PWA Manifest & Fullscreen Toggle:** Configured `manifest.webmanifest` (`display: fullscreen`, `orientation: landscape`) plus dedicated **Fullscreen Toggle (`⛶`)** buttons across Title, Hangar, and Gameplay HUD (with safe non-blocking fullscreen request on touch `START`).
+- **Phase 1A Fullscreen Landscape PWA (`vite-plugin-pwa` + Workbox):**
+  - Generated `dist/manifest.webmanifest` (`name`/`short_name`: `"PROJECT NOVA"`, `display: "fullscreen"`, `orientation: "landscape"`, `theme_color`/`background_color`: `"#050a14"`) and standard + maskable PNG icons (`192×192`, `512×512`, `apple-touch-icon`, `favicon-32`) in `05_WEB_GAME/public/icons/`.
+  - Generated `dist/sw.js` with precaching for core app shell (`11` entries, `maximumFileSizeToCacheInBytes: 10 MB`) and **`CacheFirst` runtime caching** (`project-nova-glb-models-v1`) for `/assets/models/*.glb` so 3D models load fast and play offline, plus Cloudflare Pages `_headers` rules for `/sw.js` (`no-cache`) and `/manifest.webmanifest`.
+  - **Non-Intrusive `[ INSTALL APP ]` (`PWAInstall.js`):** Hidden by default; appears in Title & Hangar top-right bars and `OPTIONS` modal only when `beforeinstallprompt` fires (Chromium/Android) or on iOS Safari (opens 2-step Add to Home Screen guide + inline tip in `OPTIONS`), and hides automatically in `standalone`/`fullscreen` installed mode.
+- **RissABside Traffic Loop & Victory `[ SHARE RESULT ]` (`UIManager.js`):**
+  - Added subtle `"MORE BY RISSABSIDE ↗"` links (`target="_blank" rel="noopener noreferrer"` → `https://rissabside.pages.dev/`) in the Title Screen bottom utility bar (never competing with `PLAY ❯`) and inside the `CREDITS` modal.
+  - Added **`[ ↗ SHARE RESULT ]`** on the Victory Screen across **all 5 stages (`Stage 1–5`)**: invokes native Web Share API (`navigator.share`) on mobile or falls back to Clipboard copy with global HUD toast **`COPIED TO CLIPBOARD!`** containing game title, cleared stage (`STAGE 1–5 // ...`), ship (`VELOCITY` / `TITAN` / `PHANTOM`), total score, and `https://rissabside.pages.dev/`.
 
 ### E. Stages 1–3, Destructible Asteroids & Plasma Mines, Bosses & Power-Ups (`GameplayScene.js`)
 - **Stage 1 — Orbital Perimeter (`STAGE 1 // ORBIT`):** Blue orbital horizon + planet vista, Waves 1–3, followed by `Boss_VoidHarbinger`.
@@ -137,9 +143,9 @@ npm run build
 ---
 
 ## 4. Next Phase Roadmap
-**Current Status:** Complete 3 playable ships (`VELOCITY` / `TITAN` / `PHANTOM`) + **Full 5-Stage Campaign (`Stage 1: Orbit` through `Stage 5: Dyson Reactor`)** deployed (`d976d30`), plus **4-Layer 3D Parallax Diorama Title Screen** (real `Boss_DysonCore.glb`, `Boss_CryoLeviathan.glb`, `Boss_NovaSovereign.glb`, mockup-aligned left menu `PLAY / STG 1-5 / HANGAR / UPGRADE / OPTIONS`, responsive `844×390` & `740×320`) verified via `npm run build` (0 errors) locally prior to `git push`.
+**Current Status:** Complete 3 playable ships (`VELOCITY` / `TITAN` / `PHANTOM`) + **Full 5-Stage Campaign (`Stage 1: Orbit` through `Stage 5: Dyson Reactor`)** deployed (`d976d30`), plus **4-Layer 3D Parallax Diorama Title Screen** and **Phase 1A Fullscreen Landscape PWA (`vite-plugin-pwa`, Workbox `.glb` CacheFirst, `[ INSTALL APP ]`), Victory `[ SHARE RESULT ]` (Stage 1–5), and RissABside Portfolio Links (`https://rissabside.pages.dev/`)** committed locally (`npm run build` 0 errors) prior to `git push`.
 
-1. **Live Local Playtest (`npm run dev`) & Push:**
-   - Playtest the upgraded Title Screen on desktop and mobile landscape (`844×390` / `740×320`: 4-layer diorama depth, `STG 1-5` modal, `UPGRADE` shortcut into Hangar drawer, pointer parallax, and `prefers-reduced-motion`) before `git push` to deploy Cloudflare Pages.
+1. **Live Preview Playtest (`npm run preview`) & Push:**
+   - Playtest PWA installability, offline `.glb` caching, `[ INSTALL APP ]` visibility/auto-hide, `"MORE BY RISSABSIDE ↗"` links, `[ SHARE RESULT ]` Web Share / Clipboard toast, and `844×390` / `740×320` mobile landscape layout on `npm run preview` before `git push` to deploy Cloudflare Pages.
 2. **Post-Campaign Expansion (Optional Future Milestones):**
    - Endless Survival / Boss Rush mode, stage-specific synthwave BGM variations, and online leaderboards.

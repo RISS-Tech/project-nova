@@ -1,5 +1,12 @@
 # Cloudflare Pages custom headers for PROJECT NOVA
 
+/sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json
+  Cache-Control: public, max-age=3600
+
 /*.glb
   Content-Type: model/gltf-binary
   Cache-Control: public, max-age=31536000, immutable

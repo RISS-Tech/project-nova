@@ -2,10 +2,11 @@
 Generate crisp high-resolution PWA & Apple Touch icons for PROJECT NOVA
 using 4x supersampling (2048x2048 -> LANCZOS downsample).
 
-Outputs to D:\\workflow\\PROJECT_NOVA\\05_WEB_GAME\\public\\assets\\icons\\:
+Outputs to D:\\workflow\\PROJECT_NOVA\\05_WEB_GAME\\public\\icons\\:
   - icon-192.png (192x192, any)
   - icon-512.png (512x512, any)
-  - icon-maskable-512.png (512x512, opaque #070B14 full-bleed with ~19% safe zone)
+  - icon-maskable-192.png (192x192, opaque #050a14 full-bleed with ~19% safe zone)
+  - icon-maskable-512.png (512x512, opaque #050a14 full-bleed with ~19% safe zone)
   - apple-touch-icon.png (180x180)
   - favicon-32.png (32x32)
 """
@@ -15,8 +16,8 @@ import os
 from PIL import Image, ImageDraw, ImageFilter
 
 
-OUT_DIR = r"D:\workflow\PROJECT_NOVA\05_WEB_GAME\public\assets\icons"
-BG_NAVY = (7, 11, 20, 255)        # #070B14
+OUT_DIR = r"D:\workflow\PROJECT_NOVA\05_WEB_GAME\public\icons"
+BG_NAVY = (5, 10, 20, 255)        # #050a14
 CYAN = (0, 229, 255, 255)         # #00E5FF
 CYAN_SOFT = (118, 244, 255, 255)
 AMBER = (255, 122, 26, 255)       # #FF7A1A
@@ -227,13 +228,22 @@ def main():
     master_any.resize((180, 180), Image.Resampling.LANCZOS).save(os.path.join(OUT_DIR, "apple-touch-icon.png"))
     master_any.resize((32, 32), Image.Resampling.LANCZOS).save(os.path.join(OUT_DIR, "favicon-32.png"))
 
-    # Maskable icon — full opaque #070B14 background with ~19% safe zone around emblem
+    # Maskable icons — full opaque #050a14 background with ~19% safe zone around emblem
     master_mask = make_master_icon(2048, content_scale=0.66)
     mask_512 = master_mask.resize((512, 512), Image.Resampling.LANCZOS).convert("RGB")
     mask_512.save(os.path.join(OUT_DIR, "icon-maskable-512.png"))
+    mask_192 = master_mask.resize((192, 192), Image.Resampling.LANCZOS).convert("RGB")
+    mask_192.save(os.path.join(OUT_DIR, "icon-maskable-192.png"))
 
     print("Generated PWA icons successfully in:", OUT_DIR)
-    for fn in ("icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png", "favicon-32.png"):
+    for fn in (
+        "icon-192.png",
+        "icon-512.png",
+        "icon-maskable-192.png",
+        "icon-maskable-512.png",
+        "apple-touch-icon.png",
+        "favicon-32.png",
+    ):
         p = os.path.join(OUT_DIR, fn)
         print(f"  {fn}: {os.path.getsize(p)} bytes")
 

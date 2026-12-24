@@ -18,6 +18,7 @@ import './styles/main.css';
 import { GameState, SCREENS, SHIP_CLASSES } from './core/GameState.js';
 import { AssetLoader } from './core/AssetLoader.js';
 import { AudioManager } from './core/AudioManager.js';
+import { PWAInstallManager } from './core/PWAInstall.js';
 import { TitleScene } from './scenes/TitleScene.js';
 import { HangarScene } from './scenes/HangarScene.js';
 import { GameplayScene } from './scenes/GameplayScene.js';
@@ -66,6 +67,7 @@ class ProjectNovaApp {
 
     this.gameState = new GameState();
     this.assetLoader = new AssetLoader();
+    this.pwaInstall = new PWAInstallManager();
     this.audio = new AudioManager({
       enabled: this.gameState.audioEnabled,
       musicVolume: this.gameState.musicVolume,
@@ -224,6 +226,7 @@ class ProjectNovaApp {
     // UI Manager
     this.ui = new UIManager(this.uiContainer, this.gameState, {
       audio: this.audio,
+      pwaInstall: this.pwaInstall,
       onStart: (opts) => this.startFlyThrough(opts),
       onBack: () => this.returnToTitle(),
       onSelectShip: (shipId) => this.selectShipInHangar(shipId),
